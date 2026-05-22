@@ -1,0 +1,32 @@
+# Goal 文档结构
+
+Goal 文档按 ECS 代码的四个层级归档：
+
+```text
+Infrastructure -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Infrastructure
+Domain         -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Domain
+Service        -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Service
+Presentation   -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Presentation
+```
+
+`docs/Path` 使用同一套层级。一个模块原则上对应一个 Goal 文档和一个 Path 文档：
+
+```text
+Goal = 目标语义、边界、验收方向
+Path = 当前实现路径、依赖链、实际流程、测试清单
+OpenSpec = 从当前状态到目标状态的一次变更
+```
+
+跨层 roadmap 保留在 `docs/Goal/layered-implementation-roadmap.md`，但它不能替代模块文档。模块边界以四层目录中的模块文档为准。
+
+当前行为作用域决策：
+
+```text
+Body 是行为、传力、push、位移面对的作用单位
+单个可作用实体和组合刚体都应解析为 Body
+Tree 管 ownership / 保存边界 / 删除边界
+Graph 管 relation edge / 传播路径 / 连接事实
+Subject 不作为独立领域层存在
+行为侧产生 request / intent，resolver 把目标解析到 Body / Tree / Graph 需要的视图
+Commit 或具体规则系统才写权威事实
+```
