@@ -1,0 +1,239 @@
+# Relation Protocol 路径
+
+## 目的
+
+Relation Protocol 是 Relation 域内的对外 CRUD / Query 门面。
+
+它解决：
+
+```text
+外部不直接拼 Tree / Graph / Body 的底层请求和 dirty tag
+外部通过 RelationCrud 表达 Tree、Graph、Body source 变更
+协议层只创建 request / command，不直接写最终权威事实
+Relation 内部系统继续负责事实落地、生命周期和派生索引
+```
+
+它不解决：
+
+```text
+Behavior Resolver
+Gameplay Request
+Motion Resolve
+Commit
+Presentation materialization
+runtime scope registry
+EventBus
+独立缓存管线
+```
+
+## 当前代码路径
+
+```text
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Protocol/RelationCrud.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Protocol/RelationProtocolComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Protocol/RelationProtocolGenericRegistrations.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/ScopedBodySourceCommandSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/BodySourceCommandSystems.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
+```
+
+## 依赖了谁
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Relation Protocol 组件、系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Tree attach / detach / move / destroy subtree command 只落成 Tree lifecycle request，TreeLifecycleSystem 仍是 Tree 权威事实写入者。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Graph create / retag / destroy command 只落成 Graph lifecycle request，GraphLifecycleSystem 仍是 GraphEdge 与 edge semantic tag 的权威写入者。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body source declare / revoke command 只改变 `BodySourceTag<TScope>`，后续 scoped Body 仍由 Body lifecycle materialize。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Protocol 使用 EntityLifecycle 判断目标可用性，Graph destroy 继续通过 GraphLifecycleSystem 和 Deferred Destroy 落地。
+
+## 被谁依赖
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body 对外 source 声明收口到 Relation Protocol 的 declare / revoke request，避免外部直接写 `BodySourceTag<TScope>`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior / Resolver 后续只能通过 Relation Protocol 提交 Relation 变更，不直接写底层 Relation 事实、dirty tag 或生命周期细节。
+
+## 当前对外写入口
+
+```text
+RelationCrud.Attach(parent, child)
+RelationCrud.Detach(child)
+RelationCrud.MoveSubtree(newParent, child)
+RelationCrud.DestroySubtree(root)
+
+RelationCrud.CreateEdge(a, b).WithEdgeTag<TEdgeTag>()
+RelationCrud.RetagEdge(edge).WithEdgeTag<TEdgeTag>()
+RelationCrud.DestroyEdge(edge)
+
+RelationCrud.DeclareBodySource<TScope>(source)
+RelationCrud.RevokeBodySource<TScope>(source)
+```
+
+`TScope` 当前只允许：
+
+```text
+RigidBodyScopeTag
+HealthBodyScopeTag
+```
+
+`TEdgeTag` 当前只允许 Relation Graph 已批准的 edge semantic：
+
+```text
+StructureEdgeTag
+HardEdgeTag
+HealthEdgeTag
+RopeEdgeTag
+CircuitEdgeTag
+ContactEdgeTag
+DeleteBoundaryEdgeTag
+```
+
+不引入 runtime registry。未批准的泛型类型会在 helper 层拒绝。
+
+## 当前流程
+
+```text
+RelationCrud.Attach(parent, child)
+-> 创建 TreeAttachRequest(parent, child)
+-> 不写 TreeChild / TreeDirtyTag / Tree event
+-> TreeLifecycleSystem 在 ActiveGameplay 阶段消费 request 并写 Tree 权威事实
+```
+
+```text
+RelationCrud.CreateEdge(a, b).WithEdgeTag<HardEdgeTag>()
+-> 创建 GraphCreateRequest(a, b)
+-> request entity 上携带 HardEdgeTag
+-> 不写 GraphEdge
+-> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge 并复制 edge tags
+```
+
+```text
+RelationCrud.RetagEdge(edge).WithEdgeTag<HardEdgeTag>()
+-> 创建 GraphRetagRequest(edge)
+-> request entity 上携带目标完整 edge semantic 集合
+-> 不直接改 edge entity
+-> GraphLifecycleSystem 以 request 上的 edge tags 作为目标全集更新 Graph edge
+```
+
+```text
+RelationCrud.DestroyEdge(edge)
+-> 创建 GraphDestroyRequest(edge)
+-> 不写 PendingDestroy / DestroyRequest
+-> GraphLifecycleSystem 调用 EntityLifecycle.TryRequestDestroy
+-> DeferredDestroySystem 在 Cleanup 阶段标记 PendingDestroy 并最终销毁
+```
+
+```text
+RelationCrud.DeclareBodySource<TScope>(source)
+-> 创建 BodySourceDeclareRequest<TScope>(source)
+-> 不写 BodySourceTag<TScope> / BodyDirtyTag<TScope>
+-> scoped Body source command system 在 ActiveGameplay 阶段验证 EntityLifecycle.CanUse
+-> 写 BodySourceTag<TScope>
+-> 写 BodyDirtyTag<TScope>
+-> 后续 Body lifecycle materialize Body<TScope> / BodyMember
+```
+
+```text
+RelationCrud.RevokeBodySource<TScope>(source)
+-> 创建 BodySourceRevokeRequest<TScope>(source)
+-> 不直接改 BodyMember
+-> scoped Body source command system 在 ActiveGameplay 阶段验证 EntityLifecycle.CanUse
+-> 移除 BodySourceTag<TScope>
+-> 写 BodyDirtyTag<TScope>
+-> 后续 Body lifecycle reconcile scoped Body
+```
+
+## Query 边界
+
+外部 Behavior / Resolver 可以读取：
+
+```text
+TreeFirstChild
+TreeChild
+GraphEdge
+edge semantic tags
+GraphIncidentEdge
+BodyTag
+BodyTag<TScope>
+BodyMember
+Tree / Body lifecycle transient event
+```
+
+外部 Behavior / Resolver 不应依赖或写入：
+
+```text
+TreeDirtyTag
+BodyDirtyTag<TScope>
+ScopedBody* generic core systems
+GraphIncidentIndexBuildSystem
+TransientEventWriter
+EntityLifecycle.TryRequestDestroy
+PendingDestroy
+DestroyRequest
+```
+
+`GraphIncidentEdge` 是只读派生索引，不是 Graph 权威事实。Graph 权威事实仍是 `GraphEdge` 加 edge semantic components。
+
+## 当前边界
+
+```text
+Relation Protocol 不写 TreeChild
+Relation Protocol 不写 GraphEdge
+Relation Protocol 不写 BodyMember
+Relation Protocol 不写 PendingDestroy
+Relation Protocol 不创建 transient event
+Relation Protocol 不新增 Behavior Resolver
+Relation Protocol 不新增 EventBus
+Relation Protocol 不新增 runtime scope registry
+Relation Protocol 不新增独立缓存管线
+```
+
+## 当前问题
+
+```text
+Relation Protocol 只有最小 CRUD helper，没有 resolver 查询 helper。
+Body lifecycle 旧底层测试仍可以直接设置 BodySourceTag<TScope> 来覆盖内部事实系统。
+非法 Relation Protocol request 当前静默消费，不产生 rejected event / trace。
+```
+
+## 下一步
+
+```text
+1. 后续 Behavior Resolver 接入时只消费 Relation Protocol 和 public read-only facts。
+2. 如果需要 query helper，只提供只读判断，不写 Relation 权威事实。
+3. 如果需要 rejected trace，通过独立 OpenSpec 设计统一失败结果或 trace。
+```
+
+## 测试清单
+
+```text
+CrudAttach_CreatesTreeAttachRequestOnly
+CrudDetach_CreatesTreeDetachRequestOnly
+CrudMoveSubtree_CreatesTreeMoveSubtreeRequestOnly
+CrudDestroySubtree_CreatesTreeDestroySubtreeRequestOnly
+CrudCreateEdgeWithGenericTag_CreatesGraphCreateRequestOnly
+CrudRetagEdgeWithGenericTag_CreatesGraphRetagRequestOnly
+CrudDestroyEdge_CreatesGraphDestroyRequestOnly
+CrudDeclareBodySource_CreatesDeclareRequestOnly
+RigidDeclareRequest_ActiveGameplayWritesSourceAndDirty
+RigidDeclareRequest_WaitsWithoutActiveGameplay
+RigidDeclareRequest_PendingTargetIsConsumedWithoutSource
+RigidDeclareRequest_MissingTargetIsConsumedWithoutSource
+RigidRevokeRequest_RemovesSourceAndMarksDirty
+RigidRevokeRequest_PendingTargetIsConsumedWithoutRemovingSource
+RigidRevokeRequest_MissingTargetIsConsumedWithoutDirty
+DeclareAndRevoke_DoNotWriteBodyMember
+HealthDeclare_DoesNotDirtyRigidScope
+CrudHelper_DoesNotWriteInternalDirtyTags
+RetagBuilder_DeclaresFullSemanticSet
+GraphDestroy_StillUsesDeferredDestroy
+```
+
+## 手动端到端验证
+
+```text
+1. 在测试 world 或临时调试系统中创建 A / B 两个可用 entity。
+2. 使用 RelationCrud.DeclareBodySource<RigidBodyScopeTag>(A / B) 提交 rigid source 声明。
+3. 使用 RelationCrud.CreateEdge(A, B).WithEdgeTag<HardEdgeTag>() 提交 hard edge。
+4. 推进 ActiveGameplay，让 Body source command system 写 BodySourceTag<RigidBodyScopeTag>，GraphLifecycleSystem 写 GraphEdge。
+5. 推进 Body source dirty / graph dirty / lifecycle，确认生成一个包含 A / B 的 Body<RigidBodyScopeTag>。
+6. 确认外部过程没有直接写 TreeDirtyTag、BodyDirtyTag<TScope>、GraphEdge、BodyMember、PendingDestroy 或 transient event。
+```

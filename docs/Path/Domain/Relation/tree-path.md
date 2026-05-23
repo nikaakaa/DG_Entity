@@ -1,4 +1,4 @@
-# Tree 路径
+﻿# Tree 路径
 
 ## 目的
 
@@ -21,8 +21,8 @@ Tree 是 Relation 域内的结构边界维护层。
 
 ```text
 GridPosition
-RelationEdge
-RelationGroup
+GraphEdge
+派生传播缓存
 运动求解
 行为展开
 真实删除 subtree
@@ -50,7 +50,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/TreeLifecycleSystemTests.cs
 ## 被谁依赖
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Relation Graph 使用 Tree 作为当前 Structure boundary / subtree 删除边界
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 计划通过 TreeChild / Tree root 解析结构目标和边界
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Body\body-path.md：Body 不表达 ownership，Tree 提供结构身份、保存边界和删除边界；Body resolver 需要能从 Tree 查结构上下文
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body 不表达 ownership，Tree 提供结构身份、保存边界和删除边界；Body resolver 需要能从 Tree 查结构上下文
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 通过 Tree lifecycle request 收口外部 Tree 写入口，TreeLifecycleSystem 仍负责写 Tree 权威事实
 
 ## 当前组件
 
@@ -89,6 +90,17 @@ child.NextSibling = oldFirstChild
 child 遍历顺序只表达当前链表顺序，不表达业务顺序。
 
 ## 当前流程
+
+外部写入口已经收口到 Relation Protocol：
+
+```text
+RelationCrud.Attach(parent, child) -> TreeAttachRequest
+RelationCrud.Detach(child) -> TreeDetachRequest
+RelationCrud.MoveSubtree(newParent, child) -> TreeMoveSubtreeRequest
+RelationCrud.DestroySubtree(root) -> TreeDestroySubtreeRequest
+```
+
+Protocol helper 只创建 request，不直接写 `TreeChild`、`TreeDirtyTag` 或 Tree transient event。
 
 TreeLifecycleSystem 的执行入口：
 

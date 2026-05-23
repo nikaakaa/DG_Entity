@@ -1,4 +1,4 @@
-# Simulation Tick 路径
+﻿# Simulation Tick 路径
 
 ## 目的
 
@@ -33,10 +33,12 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：TreeLifecycleSystem 只在 TickPipelineEvent 包含 ActiveGameplay 时消费结构请求。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Relation 生命周期和行为传播请求应按 TickPipelineEvent 阶段消费，避免无输入帧偷偷改关系事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Graph 生命周期和 incident index 应按 TickPipelineEvent 阶段消费，避免无输入帧偷偷改关系事实或索引。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Deferred Destroy 使用当前 World 的 SimulationTick 决定标记 tick 和真实销毁 tick，并只在 Cleanup 阶段消费。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 使用 SimulationTick 判断主动推进阶段、等待 tick、超时和结果回链。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Body\body-path.md：RelationBodySourceDirtySystem 和 RelationBodyLifecycleSystem 只在 TickPipelineEvent 包含 ActiveGameplay 或 Cleanup 时工作，且 Body lifecycle 需要 BodyDirtyTag 驱动，避免无授权帧或无输入变化时改变 Body。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在授权 TickPipelineEvent 阶段工作，且 Body lifecycle 需要对应 `BodyDirtyTag<TScope>` 驱动，避免无授权帧或无输入变化时改变 Body。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：PresentationMaterializationSystem 第一版需要在明确 tick / presentation 更新位置运行；后续 BehaviorPresentationEmissionSystem 和 BehaviorPresentationCueBridgeSystem 需要在 TickEnd / EventCleanup 前后的明确顺序运行。
 
 ## 当前组件
 
@@ -143,43 +145,46 @@ TreeLifecycleSystem
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 时消费 TreeAttach / Detach / MoveSubtree 请求
 
-RelationLifecycleSystem
+GraphLifecycleSystem
 -> TickDomainSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 时消费 RelationCreate / Retag / Destroy 请求
+-> 仅当 Flags 包含 ActiveGameplay 时消费 GraphCreate / Retag / Destroy 请求
 
-RelationIncidentIndexBuildSystem
+RigidBodySourceCommandSystem / HealthBodySourceCommandSystem
+-> TickDomainSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 ActiveGameplay 时消费 BodySourceDeclareRequest<TScope> / BodySourceRevokeRequest<TScope>
+
+GraphIncidentIndexBuildSystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时重建 RelationIncidentEdge buffer
+-> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时重建 GraphIncidentEdge buffer
 
-RelationGroupDirtyFromDestroySystem
--> TickEndSystemGroup
--> RequireForUpdate<TickPipelineEvent>
--> RequireForUpdate<EntityDestroyingEvent>
--> 仅当 Flags 包含 Cleanup 时，把 hard relation edge / relation endpoint 的 EntityDestroyingEvent 转成 RigidRelationGroupDirtyTag
-
-RelationGroupCacheBuildSystem
--> TickEndSystemGroup
--> RequireForUpdate<TickPipelineEvent>
--> RequireForUpdate<RigidRelationGroupDirtyTag>
--> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时，按 HardRelationTag 自动重建 rigid RelationGroup 缓存
-
-RelationBodyDirtyFromDestroySystem
+RigidBodyDirtyFromDestroySystem / HealthBodyDirtyFromDestroySystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> RequireForUpdate<EntityDestroyingEvent>
--> 仅当 Flags 包含 Cleanup 时，把 hard relation edge / endpoint / BodySource 的 EntityDestroyingEvent 转成 BodyDirtyTag
+-> 仅当 Flags 包含 Cleanup 时，把对应 scope 的 source / edge / endpoint EntityDestroyingEvent 转成 BodyDirtyTag<TScope>
 
-RelationBodySourceDirtySystem
+RigidBodySourceDirtySystem / HealthBodySourceDirtySystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时，把 BodySource 覆盖缺失或旧 BodyMember 指向不可用 source 的状态转成 BodyDirtyTag
+-> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时，把 BodySourceTag<TScope> 覆盖缺失或旧 BodyMember 指向不可用 source 的状态转成 BodyDirtyTag<TScope>
 
-RelationBodyLifecycleSystem
+RigidBodyGraphDirtySystem / HealthBodyGraphDirtySystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 且存在 BodyDirtyTag 时，从 BodySourceTag 和 HardRelationTag relation facts reconcile Body / BodyMember
+-> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时，把 scope 对应 `GraphEdge + edge tag` 与当前 BodyMember 覆盖不一致的状态转成 BodyDirtyTag<TScope>
+
+RigidBodyLifecycleSystem / HealthBodyLifecycleSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 且存在 BodyDirtyTag<TScope> 时，从 BodySourceTag<TScope> 和 scope edge facts reconcile Body<TScope> / BodyMember
+
+PresentationMaterializationSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 只消费 presentation view / cue 和 prefab catalog；第一版允许测试手动创建 view / cue
 
 DeferredDestroySystem
 -> TickCommitSystemGroup
@@ -187,6 +192,20 @@ DeferredDestroySystem
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 Cleanup 时处理 DestroyRequest 和 PendingDestroy
 -> RequestedTick / DestroyOnTick / EntityDestroyedEvent.Tick 均读取 SimulationTick.Value
+```
+
+后续表现输入接入：
+
+```text
+BehaviorPresentationEmissionSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 晚于 Tree / Graph / Body / displacement 提交后发出 presentation view
+
+BehaviorPresentationCueBridgeSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 在 EventCleanupSystem 前桥接 transient events 或 behavior result 为 presentation cue
 ```
 
 没有对应 flag 时，请求保留，不会被每帧偷消费。
@@ -243,12 +262,10 @@ EventCleanupSystem_DestroysTickPipelineEvent
 DeferredDestroySystem_DefaultCleanupPipelineCanMarkPendingDestroy
 DeferredDestroySystem_WaitsWithoutCleanupFlag
 IncidentIndex_WaitsForActiveGameplayOrCleanupFlag
-RelationGroupCacheBuildSystem_WaitsWithoutDirty
-RelationGroupCacheBuildSystem_CreatesGroupFromCreatedRelationEdges
-RelationGroupDirtyFromDestroySystem_MarksDirtyWhenHardRelationEdgeBecomesPendingDestroy
-BodyLifecycle_WaitsWithoutActiveGameplayOrCleanupFlag
-BodyLifecycle_WaitsWithoutDirty
-BodySourceDirty_MarksDirtyForNewBodySource
-BodySourceDirty_MarksDirtyWhenBodyMemberLosesBodySource
-BodySourceDirty_MarksDirtyWhenBodyMemberPendingDestroy
+GenericBodyScope_WaitsWithoutAuthorizedTick
+GenericBodyScope_WaitsWithoutScopedDirty
+RigidBodyScope_DirtyOnlyRebuildsRigidScope
+HealthBodyScope_DirtyOnlyRebuildsHealthScope
+RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
+HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
 ```

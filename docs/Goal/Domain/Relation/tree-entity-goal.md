@@ -1,4 +1,4 @@
-# 组合体 Entity 架构目标
+﻿# 组合体 Entity 架构目标
 
 ## 目标
 
@@ -200,11 +200,11 @@ public struct RopeConnection : IComponentData
 }
 ```
 
-Body 是行为和传递系统面对的作用单位。HardConnection / HardRelationTag 可以把多个具体实体合并成一个 HardBody；单个可 pushable 实体也应拥有 SingleEntityBody。
+Body 是行为和传递系统面对的作用单位。HardConnection / HardEdgeTag 可以把多个具体实体合并成一个 HardBody；单个可 pushable 实体也应拥有 SingleEntityBody。
 
 ```text
 HardConnection 是权威输入
-RelationEdge / HardConnection / RopeConnection / CircuitConnection 是权威输入
+GraphEdge / HardConnection / RopeConnection / CircuitConnection 是权威输入
 Body 是由结构和关系事实维护出来的作用单位
 结构变化时标脏
 识别或重建系统刷新 Tree / Graph / Body
@@ -551,7 +551,7 @@ HardConnection 是属于 tree tree，还是独立图？
 理由：HardConnection 是约束，不是 ownership。以后 rope 可以跨结构，hard 也可能用于临时焊接，不能混进父子。
 
 HardConnection 是否需要 Body 父子？
-推荐：不要手写 Body 父子。玩家造结构时只建连接边；Body lifecycle 从 HardConnection / HardRelationTag 维护 Body。
+推荐：不要手写 Body 父子。玩家造结构时只建连接边；Body lifecycle 从 HardConnection / HardEdgeTag 维护 Body。
 理由：Body 是作用单位，不是 ownership。Tree 父子仍然只表达结构归属。
 
 RopeConnection 是否改变 tree ownership？

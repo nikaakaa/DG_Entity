@@ -1,39 +1,40 @@
 ## Context
 
-当前底层已经具备：
+当前 Relation / Behavior 仍在演进。表现层需要尽早提供可视化测试能力，但不能为了可视化去直接读取 `TreeChild`、`GraphEdge`、`BodyMember`、`BodySourceTag<TScope>` 等当前底层组件，否则 Presentation 会变成第二套 Relation 解释器，并且会阻塞并行开发。
+
+第一版只搭建稳定输入契约和 materialization：
 
 ```text
-GridPosition / GridPresenceTag / GridBlockerTag
-RelationEdge / RelationGroup / RelationGroupMember
-Body / BodyMember 目标语义
-PendingDestroy / EntityLifecycle.CanUse
-TickPipelineEvent / TickEndSystemGroup
-TransientEventWriter / TransientEventTag / EventCleanupSystem
-domain displacement result event
-com.unity.entities.graphics
+手动测试输入或未来 Service / Behavior 输入
+-> BehaviorPresentation*View / Presentation*Cue
+-> PresentationMaterializationSystem
+-> ECS presentation entity
+```
+
+真实上游接入后仍使用同一组 view / cue：
+
+```text
+Relation public facts / Behavior result
+-> BehaviorPresentationEmissionSystem / CueBridgeSystem
+-> BehaviorPresentation*View / Presentation*Cue
+-> PresentationMaterializationSystem
 ```
 
 表现层不是 GameObject proxy。游戏实体渲染应走 ECS entity，UGUI 以后作为 UI 层单独接入，不混进实体渲染链路。
 
-本变更只搭建最小表现层骨架，让后续可视化测试能看到：
-
-```text
-Domain entity 当前在哪里
-Relation edge 当前连接谁
-Body 位移或 domain displacement 是否成功或失败
-Entity 是否进入销毁表现
-```
-
 ## Goals / Non-Goals
 
 - Goals:
-  - 建立 ECS-to-ECS 表现投影：Domain entity / relation edge 投影成 Presentation entity。
-  - 表现层只读领域事实，不写 `GridPosition`、`RelationEdge`、`RelationGroup` 或 destroy 请求。
-  - 通过 Baker 烘焙表现 prefab / catalog，运行时不手写 GameObject 代理。
+  - 定义 presentation view / cue 输入契约，让测试和后续 Service / Behavior 可以用同一组组件喂给表现层。
+  - 实现 ECS-to-ECS materialization：Presentation 只消费 view / cue 和 prefab catalog，创建或更新 presentation entity。
+  - 通过 Baker 烘焙表现 prefab / catalog，运行时不手写 GameObject proxy。
   - 让表现 entity 使用 Entities Graphics 兼容的数据形状，预留 GPU instancing。
-  - 将 transient event 转成表现 cue，用于可视化测试和后续动画驱动。
-  - 保证没有事件时也能从当前 ECS facts 重建表现状态。
+  - EditMode 测试可以手动创建 node / relation / scoped body debug view 和 cue 来验证显示链路。
+  - 保证 Presentation 不读取 Tree / Relation Graph / Body 当前底层组件，不写任何 Domain fact。
 - Non-Goals:
+  - 不实现真实 `BehaviorPresentationEmissionSystem`。
+  - 不实现真实 `BehaviorPresentationCueBridgeSystem`。
+  - 不读取 `GridPosition`、Tree、Relation Graph、`Body<TScope>` / BodyMember 来生成表现语义。
   - 不实现 UGUI。
   - 不实现完整动画插值、timeline、特效池或音频。
   - 不新增 EventBus、callback 订阅或事件树。
@@ -43,26 +44,26 @@ Entity 是否进入销毁表现
 
 ## Decisions
 
-- Decision: 表现实体由 ECS 表现投影维护，而不是 GameObject 代理。
+- Decision: 第一版输入可以由 EditMode 测试直接创建。
+  - Reason: 这样表现层可以并行开发，并用 fake view / cue 验证 materialization，不等待 Relation / Behavior 完成。
+
+- Decision: `BehaviorPresentation*View` 是跨 Service / Behavior 与 Presentation 的数据契约，不代表本 change 必须实现真实 Behavior emission。
+  - Reason: 先稳定消费侧和数据形状，后续上游只需要发同样组件，不需要改 Presentation。
+
+- Decision: 表现实体由 ECS materialization 维护，而不是 GameObject 代理。
   - Reason: 项目方向是实体直接 ECS 渲染；GameObject proxy 会形成第二套生命周期和引用路径。
 
 - Decision: Domain entity 和 Presentation entity 分离。
   - Reason: Domain entity 承载权威玩法事实；Presentation entity 承载渲染组件、表现状态和 cue。表现实体可以被销毁并重建，不影响领域事实。
 
 - Decision: 第一版使用烘焙出来的表现 prefab / catalog。
-  - Reason: 用户确认肯定烘焙；表现 prefab 应由 Authoring/Baker 把 Mesh、Material 和默认表现配置转成 ECS 可实例化资源，运行时只按 catalog 选择并实例化。
+  - Reason: 表现 prefab 应由 Authoring / Baker 把 Mesh、Material 和默认表现配置转成 ECS 可实例化资源，运行时只按 catalog 选择并实例化。
 
-- Decision: GPU instancing 通过共享 Mesh/Material 加 per-instance 组件扩展。
+- Decision: GPU instancing 通过共享 Mesh / Material 加 per-instance 组件扩展。
   - Reason: Entities Graphics 已在项目依赖中。第一版不做性能优化，但表现数据形状必须避免每个实体运行时生成独立材质或网格。
 
-- Decision: 表现状态从当前 facts 重建，表现 cue 从 transient event 派生。
-  - Reason: transient event 生命周期短，适合描述“刚发生什么”；长期画面状态必须能从 `GridPosition`、`RelationEdge` 等当前事实恢复。
-
-- Decision: 表现层第一版只桥接明确已有的事件。
-  - Reason: displacement result、`EntityDestroyingEvent`、`EntityDestroyedEvent`、Tree lifecycle events 通过 transient event writer 进入表现层。Relation create/destroy result event 尚未存在，不在本变更中补一套新事件分类。
-
-- Decision: 系统顺序放在 tick 末端，事件清理之前。
-  - Reason: 表现投影需要看到本 tick 已提交的 `GridPosition` / relation facts；表现桥接必须在 `EventCleanupSystem` 前读取 transient events。
+- Decision: Cue 是瞬时表现输入，不是长期状态。
+  - Reason: 成功 / 失败、销毁中、已销毁等适合驱动反馈；长期位置、关系和调试状态必须来自 presentation view。
 
 ## Proposed Data Shape
 
@@ -70,6 +71,25 @@ Entity 是否进入销毁表现
 PresentationPrefabCatalog
 -> NodePrefab
 -> RelationPrefab
+
+BehaviorPresentationNodeView
+-> Source
+-> Body
+-> TreeRoot
+-> GridPosition
+-> StableId
+-> Tick
+
+BehaviorPresentationRelationView
+-> SourceEdge
+-> A
+-> B
+-> Tick
+
+BehaviorPresentationBodyView<TScope>
+-> SourceBody
+-> MemberCount
+-> Tick
 
 PresentationSource
 -> Source
@@ -103,31 +123,37 @@ PresentationDestroyedCue
 -> Tick
 ```
 
-真实实现时可以按编译依赖拆成多个文件，但第一版不引入复杂抽象。
+`BehaviorPresentationBodyView<TScope>` 第一版只用于调试显示，不支持交互选择，不作为行为入口或权威事实。
 
 ## Flow
+
+第一版：
 
 ```text
 Authoring prefab
 -> Baker
 -> PresentationPrefabCatalog / ECS presentation prefab
 
-TickEndSystemGroup
--> RelationGroupCacheBuildSystem
--> Body / displacement systems
--> PresentationProjectionSystem
-   -> 扫描可用 GridPosition entity
-   -> 为缺失表现的 domain entity 实例化 node presentation entity
-   -> 更新 node LocalTransform / PresentationNodeState
-   -> 扫描可用 RelationEdge
-   -> 为缺失表现的 relation edge 实例化 relation presentation entity
-   -> 更新 relation PresentationRelationState
-   -> 清理或标记源事实不可用的 presentation entity
--> PresentationCueBridgeSystem
-   -> 读取 domain displacement result
-   -> 读取 EntityDestroyingEvent / EntityDestroyedEvent
-   -> 生成 presentation cue
--> EventCleanupSystem
+EditMode test / debug bootstrap / future Service Behavior
+-> 创建 BehaviorPresentationNodeView
+-> 创建 BehaviorPresentationRelationView
+-> 创建 BehaviorPresentationBodyView<TScope>
+-> 创建 PresentationDisplacementCue / DestroyingCue / DestroyedCue
+-> PresentationMaterializationSystem
+   -> 只消费 presentation view / cue 和 prefab catalog
+   -> 为缺失表现的 source 实例化 catalog 中的 ECS prefab
+   -> 写 PresentationSource / PresentationNodeState / PresentationRelationState / LocalTransform
+   -> 不读取 Tree / Graph / Body
+   -> 不写 Domain facts
+```
+
+后续独立接入：
+
+```text
+Relation public read-only facts / Behavior result
+-> BehaviorPresentationEmissionSystem
+-> BehaviorPresentationCueBridgeSystem
+-> 同一组 presentation view / cue
 ```
 
 ## Prefab / GPU Instancing Direction
@@ -145,7 +171,7 @@ PresentationPrefabCatalogAuthoring
 运行时策略：
 
 ```text
-Projection system 只 EntityManager.Instantiate catalog 中的 ECS prefab
+Presentation materialization system 只 EntityManager.Instantiate catalog 中的 ECS prefab
 不运行时创建 Mesh
 不运行时复制 Material
 不使用 GameObject.Instantiate
@@ -154,42 +180,41 @@ Projection system 只 EntityManager.Instantiate catalog 中的 ECS prefab
 GPU instancing 预留：
 
 ```text
-同类 node 使用同一个 Mesh/Material
+同类 node 使用同一个 Mesh / Material
 不同实例只改 LocalTransform 和少量 per-instance presentation data
 后续颜色、选中、高亮、失败闪烁等走 material property component 或 cue 系统
 ```
 
 ## Risks / Trade-offs
 
-- Risk: 第一版 projection 重建 / 扫描方式性能不是最终形态。
-  - Mitigation: 先服务可视化测试和语义验证；有实体数量和性能数据后再引入增量索引。
+- Risk: 第一版没有真实 Relation / Behavior 上游，容易误以为表现链路已经完成端到端。
+  - Mitigation: 文档和测试明确第一版只验证 materialization；真实 emission / bridge 后续单独接入。
 
 - Risk: 表现 cue 和长期状态混淆。
-  - Mitigation: spec 明确 cue 只表示瞬时表现意图，长期状态必须来自 projection state。
+  - Mitigation: spec 明确 cue 只表示瞬时表现意图，长期状态必须来自 presentation view 和 materialized state。
 
 - Risk: 烘焙 prefab catalog 太早绑定具体美术资源。
-  - Mitigation: 第一版只要求最小 node / relation prefab 槽位，具体 mesh/material 可以使用测试资源。
+  - Mitigation: 第一版只要求最小 node / relation prefab 槽位，具体 mesh / material 可以使用测试资源。
 
-- Risk: displacement result 当前不含 from/to。
-  - Mitigation: 第一版 cue 只承载成功/失败；移动视觉位置由 projection 读取更新后的 `GridPosition`，后续如需插值再独立扩展 result 或 presentation history。
+- Risk: 后续 Behavior emission 扫描方式可能不是最终性能路径。
+  - Mitigation: 本 change 不实现真实 emission；等 Relation Protocol 和 Behavior Runtime 稳定后再按实际性能需求设计。
 
 ## Manual Verification
 
-实现后建议手动验证：
+第一版实现后建议手动验证：
 
 ```text
 1. 在 Sandbox SubScene 中放入 PresentationPrefabCatalogAuthoring，并绑定 node / relation ECS prefab。
-2. 创建 A、B、C 三个带 GridPosition 的 domain entity。
-3. 创建 A-B、B-C 的 HardRelationTag relation edge，并推进 ActiveGameplay。
-4. 确认 node presentation entities 和 relation presentation entities 被创建并显示。
-5. 对 A 对应 Body 发起 displacement request，推进 ActiveGameplay。
-6. 确认 A、B、C 的表现位置随 GridPosition 更新。
-7. 放置外部 GridBlockerTag，再发起位移。
-8. 确认位置不变，并能观察到 displacement failure cue。
-9. 对一个 domain entity 发起 DestroyRequest 并推进 Cleanup。
-10. 确认对应表现进入 destroying cue 或被清理。
+2. 用测试 bootstrap 或 EditMode 测试手动创建 BehaviorPresentationNodeView(A)。
+3. 推进一次表现系统，确认生成 node presentation entity。
+4. 修改 node view 的 GridPosition，再推进一次表现系统，确认 presentation entity 位置更新。
+5. 手动创建 BehaviorPresentationRelationView(A-B)，确认生成 relation presentation entity。
+6. 手动创建 PresentationDisplacementCue / PresentationDestroyingCue / PresentationDestroyedCue。
+7. 确认 cue 只驱动表现状态或反馈，不写任何 Domain fact。
+8. 删除 PresentationPrefabCatalog 后推进，确认系统等待且不会创建 GameObject proxy 或独立渲染路径。
 ```
 
 ## Open Questions
 
-- 第一版 node / relation 的测试 prefab 使用什么具体 mesh/material 由实现阶段决定；spec 只要求通过 Baker 提供 ECS prefab 引用。
+- 第一版 node / relation 的测试 prefab 使用什么具体 mesh / material 由实现阶段决定；spec 只要求通过 Baker 提供 ECS prefab 引用。
+- scoped body debug view 第一版复用 relation prefab，还是使用独立 debug prefab，需要实现阶段在不新增渲染路径的前提下确认。

@@ -1,0 +1,427 @@
+using NUnit.Framework;
+using Unity.Collections;
+using Unity.Entities;
+
+public sealed class RelationProtocolSystemTests
+{
+    private World world;
+    private EntityManager entityManager;
+    private RigidBodySourceCommandSystem rigidCommandSystem;
+    private HealthBodySourceCommandSystem healthCommandSystem;
+    private GraphLifecycleSystem graphLifecycleSystem;
+    private DeferredDestroySystem destroySystem;
+
+    [SetUp]
+    public void SetUp()
+    {
+        world = new World("RelationProtocolSystemTests");
+        entityManager = world.EntityManager;
+        rigidCommandSystem = world.CreateSystemManaged<RigidBodySourceCommandSystem>();
+        healthCommandSystem = world.CreateSystemManaged<HealthBodySourceCommandSystem>();
+        graphLifecycleSystem = world.CreateSystemManaged<GraphLifecycleSystem>();
+        destroySystem = world.CreateSystemManaged<DeferredDestroySystem>();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        world.Dispose();
+    }
+
+    [Test]
+    public void CrudAttach_CreatesTreeAttachRequestOnly()
+    {
+        var parent = entityManager.CreateEntity();
+        var child = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.Attach(parent, child);
+
+        var request = GetSingleEntity<TreeAttachRequest>();
+        var attach = entityManager.GetComponentData<TreeAttachRequest>(request);
+        Assert.That(attach.Parent, Is.EqualTo(parent));
+        Assert.That(attach.Child, Is.EqualTo(child));
+        Assert.That(entityManager.HasComponent<TreeChild>(child), Is.False);
+        Assert.That(Count<TreeDirtyTag>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CrudDetach_CreatesTreeDetachRequestOnly()
+    {
+        var child = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.Detach(child);
+
+        var request = GetSingleEntity<TreeDetachRequest>();
+        Assert.That(entityManager.GetComponentData<TreeDetachRequest>(request).Child, Is.EqualTo(child));
+        Assert.That(Count<TreeDirtyTag>(), Is.EqualTo(0));
+        Assert.That(Count<TreeDetachedEvent>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CrudMoveSubtree_CreatesTreeMoveSubtreeRequestOnly()
+    {
+        var newParent = entityManager.CreateEntity();
+        var child = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.MoveSubtree(newParent, child);
+
+        var request = GetSingleEntity<TreeMoveSubtreeRequest>();
+        var move = entityManager.GetComponentData<TreeMoveSubtreeRequest>(request);
+        Assert.That(move.NewParent, Is.EqualTo(newParent));
+        Assert.That(move.Child, Is.EqualTo(child));
+        Assert.That(entityManager.HasComponent<TreeChild>(child), Is.False);
+        Assert.That(Count<TreeDirtyTag>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CrudDestroySubtree_CreatesTreeDestroySubtreeRequestOnly()
+    {
+        var root = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.DestroySubtree(root);
+
+        var request = GetSingleEntity<TreeDestroySubtreeRequest>();
+        Assert.That(entityManager.GetComponentData<TreeDestroySubtreeRequest>(request).Root, Is.EqualTo(root));
+        Assert.That(Count<TreeSubtreeDestroyingEvent>(), Is.EqualTo(0));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CrudCreateEdgeWithGenericTag_CreatesGraphCreateRequestOnly()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.CreateEdge(a, b).WithEdgeTag<HardEdgeTag>();
+
+        var request = GetSingleEntity<GraphCreateRequest>();
+        var create = entityManager.GetComponentData<GraphCreateRequest>(request);
+        Assert.That(create.A, Is.EqualTo(a));
+        Assert.That(create.B, Is.EqualTo(b));
+        Assert.That(entityManager.HasComponent<HardEdgeTag>(request), Is.True);
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CrudRetagEdgeWithGenericTag_CreatesGraphRetagRequestOnly()
+    {
+        var edge = CreateGraphEdge(hard: true, health: true);
+        var crud = new RelationCrud(entityManager);
+
+        crud.RetagEdge(edge).WithEdgeTag<HardEdgeTag>();
+
+        var request = GetSingleEntity<GraphRetagRequest>();
+        Assert.That(entityManager.GetComponentData<GraphRetagRequest>(request).Edge, Is.EqualTo(edge));
+        Assert.That(entityManager.HasComponent<HardEdgeTag>(request), Is.True);
+        Assert.That(entityManager.HasComponent<HealthEdgeTag>(request), Is.False);
+        Assert.That(entityManager.HasComponent<HealthEdgeTag>(edge), Is.True);
+    }
+
+    [Test]
+    public void CrudDestroyEdge_CreatesGraphDestroyRequestOnly()
+    {
+        var edge = CreateGraphEdge();
+        var crud = new RelationCrud(entityManager);
+
+        crud.DestroyEdge(edge);
+
+        var request = GetSingleEntity<GraphDestroyRequest>();
+        Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+        Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.False);
+    }
+
+    [Test]
+    public void CrudDeclareBodySource_CreatesDeclareRequestOnly()
+    {
+        var source = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.DeclareBodySource<RigidBodyScopeTag>(source);
+
+        var request = GetSingleEntity<BodySourceDeclareRequest<RigidBodyScopeTag>>();
+        Assert.That(entityManager.GetComponentData<BodySourceDeclareRequest<RigidBodyScopeTag>>(request).Source, Is.EqualTo(source));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidDeclareRequest_ActiveGameplayWritesSourceAndDirty()
+    {
+        var source = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+        crud.DeclareBodySource<RigidBodyScopeTag>(source);
+
+        UpdateRigidCommand();
+
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.True);
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodySourceDeclareRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidDeclareRequest_WaitsWithoutActiveGameplay()
+    {
+        var source = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+        crud.DeclareBodySource<RigidBodyScopeTag>(source);
+
+        UpdateRigidCommand(TickPipelineFlags.Cleanup);
+
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodySourceDeclareRequest<RigidBodyScopeTag>>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RigidDeclareRequest_PendingTargetIsConsumedWithoutSource()
+    {
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new PendingDestroy());
+        var crud = new RelationCrud(entityManager);
+        crud.DeclareBodySource<RigidBodyScopeTag>(source);
+
+        UpdateRigidCommand();
+
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodySourceDeclareRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidDeclareRequest_MissingTargetIsConsumedWithoutSource()
+    {
+        var source = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+        crud.DeclareBodySource<RigidBodyScopeTag>(source);
+        entityManager.DestroyEntity(source);
+
+        UpdateRigidCommand();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodySourceDeclareRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidRevokeRequest_RemovesSourceAndMarksDirty()
+    {
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new BodySourceTag<RigidBodyScopeTag>());
+        var crud = new RelationCrud(entityManager);
+
+        crud.RevokeBodySource<RigidBodyScopeTag>(source);
+        UpdateRigidCommand();
+
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodySourceRevokeRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidRevokeRequest_PendingTargetIsConsumedWithoutRemovingSource()
+    {
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new BodySourceTag<RigidBodyScopeTag>());
+        entityManager.AddComponentData(source, new PendingDestroy());
+        var crud = new RelationCrud(entityManager);
+
+        crud.RevokeBodySource<RigidBodyScopeTag>(source);
+        UpdateRigidCommand();
+
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.True);
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodySourceRevokeRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidRevokeRequest_MissingTargetIsConsumedWithoutDirty()
+    {
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new BodySourceTag<RigidBodyScopeTag>());
+        var crud = new RelationCrud(entityManager);
+        crud.RevokeBodySource<RigidBodyScopeTag>(source);
+        entityManager.DestroyEntity(source);
+
+        UpdateRigidCommand();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodySourceRevokeRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void DeclareAndRevoke_DoNotWriteBodyMember()
+    {
+        var source = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.DeclareBodySource<RigidBodyScopeTag>(source);
+        UpdateRigidCommand();
+        crud.RevokeBodySource<RigidBodyScopeTag>(source);
+        UpdateRigidCommand();
+
+        Assert.That(CountBodyMemberBuffers(), Is.EqualTo(0));
+        Assert.That(Count<BodyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void HealthDeclare_DoesNotDirtyRigidScope()
+    {
+        var source = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.DeclareBodySource<HealthBodyScopeTag>(source);
+        UpdateHealthCommand();
+
+        Assert.That(entityManager.HasComponent<BodySourceTag<HealthBodyScopeTag>>(source), Is.True);
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CrudHelper_DoesNotWriteInternalDirtyTags()
+    {
+        var parent = entityManager.CreateEntity();
+        var child = entityManager.CreateEntity();
+        var source = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.Attach(parent, child);
+        crud.DeclareBodySource<RigidBodyScopeTag>(source);
+
+        Assert.That(Count<TreeDirtyTag>(), Is.EqualTo(0));
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RetagBuilder_DeclaresFullSemanticSet()
+    {
+        var edge = CreateGraphEdge(hard: true, health: true);
+        var crud = new RelationCrud(entityManager);
+
+        crud.RetagEdge(edge).WithEdgeTag<HardEdgeTag>();
+        UpdateGraphLifecycle();
+
+        Assert.That(entityManager.HasComponent<HardEdgeTag>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<HealthEdgeTag>(edge), Is.False);
+        Assert.That(Count<GraphRetagRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GraphDestroy_StillUsesDeferredDestroy()
+    {
+        var edge = CreateGraphEdge(hard: true);
+        var crud = new RelationCrud(entityManager);
+
+        crud.DestroyEdge(edge);
+        UpdateGraphLifecycle();
+
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(1));
+        Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.False);
+
+        CreateSimulationTick(2);
+        UpdateDestroy();
+
+        Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.True);
+    }
+
+    private Entity CreateGraphEdge(bool hard = false, bool health = false)
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge
+        {
+            A = a,
+            B = b
+        });
+
+        if (hard)
+        {
+            entityManager.AddComponentData(edge, new HardEdgeTag());
+        }
+
+        if (health)
+        {
+            entityManager.AddComponentData(edge, new HealthEdgeTag());
+        }
+
+        return edge;
+    }
+
+    private void UpdateRigidCommand(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        var tickEvent = CreateTickPipelineEvent(flags);
+        rigidCommandSystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
+    private void UpdateHealthCommand(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        var tickEvent = CreateTickPipelineEvent(flags);
+        healthCommandSystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
+    private void UpdateGraphLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        var tickEvent = CreateTickPipelineEvent(flags);
+        graphLifecycleSystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
+    private void UpdateDestroy()
+    {
+        var tickEvent = CreateTickPipelineEvent(TickPipelineFlags.Cleanup);
+        destroySystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
+    private Entity CreateTickPipelineEvent(TickPipelineFlags flags)
+    {
+        var tickEvent = entityManager.CreateEntity();
+        entityManager.AddComponentData(tickEvent, new TransientEventTag());
+        entityManager.AddComponentData(tickEvent, new TickPipelineEvent
+        {
+            Flags = flags,
+            SourceId = 0
+        });
+        return tickEvent;
+    }
+
+    private void CreateSimulationTick(uint value)
+    {
+        var tick = entityManager.CreateEntity();
+        entityManager.AddComponentData(tick, new SimulationTick
+        {
+            Value = value
+        });
+    }
+
+    private Entity GetSingleEntity<T>() where T : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        Assert.That(entities.Length, Is.EqualTo(1));
+        return entities[0];
+    }
+
+    private int Count<T>() where T : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        return entities.Length;
+    }
+
+    private int CountBodyMemberBuffers()
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyMember));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        return entities.Length;
+    }
+}

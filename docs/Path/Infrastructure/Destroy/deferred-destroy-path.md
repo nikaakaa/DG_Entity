@@ -1,4 +1,4 @@
-# Deferred Destroy 路径
+﻿# Deferred Destroy 路径
 
 ## 目的
 
@@ -34,9 +34,10 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 
 ## 被谁依赖
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Tree subtree delete 的真实销毁边界应接入 Deferred Destroy
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：RelationDestroyRequest 通过 DestroyRequest 延迟销毁 relation edge，保留清理外部引用窗口
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：GraphDestroyRequest 通过 DestroyRequest 延迟销毁 relation edge，保留清理外部引用窗口
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 未来通过 EntityLifecycle 判断实体可操作性和提交删除请求
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Body\body-path.md：Body 成员、来源边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 延迟销毁。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：scoped Body 成员、对应 scope 的传播边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 延迟销毁。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 使用 EntityLifecycle.CanUse 判断 source 可用性，Graph destroy 仍通过 GraphLifecycleSystem 和 Deferred Destroy 落地。
 
 ## 当前组件
 
@@ -116,7 +117,7 @@ Cleanup-only 管线不会推进 `SimulationTick.Value`；DeferredDestroy 的 tic
 
 新增事件时，通过 `TransientEventWriter` 创建事件 entity，事件会自动带 `TransientEventTag` 并被统一清理。
 
-RelationBodyLifecycleSystem 废弃旧 Body entity 时不直接 DestroyEntity，而是调用 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，Reason 为 `RelationBody`。普通 Body 查询通过移除 BodyTag / BodyMember 让旧 Body 立即退出作用单位集合，真实销毁仍交给 DeferredDestroySystem。
+RigidBodyLifecycleSystem / HealthBodyLifecycleSystem 废弃旧 Body entity 时不直接 DestroyEntity，而是调用 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，Reason 为 `RelationBody`。普通 Body 查询通过移除 BodyTag<TScope> / BodyTag / BodyMember 让旧 Body 立即退出作用单位集合，真实销毁仍交给 DeferredDestroySystem。
 
 销毁原因是开放的 FixedString 文本，调用方可以写入模块自己的原因，例如 `QuestCleanup`、`TreeSubtree`、`RollbackRestore`。
 
@@ -160,4 +161,7 @@ EntityLifecycle_CanUseExistingNonPendingEntity
 EntityLifecycle_RejectsPendingDestroyEntity
 EntityLifecycle_TryRequestDestroyCreatesDestroyRequest
 EntityLifecycle_TryRequestDestroyRejectsPendingTarget
+GenericBodyScope_ObsoleteBodyUsesDeferredDestroy
+RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
+HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
 ```

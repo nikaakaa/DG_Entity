@@ -1,4 +1,4 @@
-# 分层架构与实施路线
+﻿# 分层架构与实施路线
 
 ## 目标
 
@@ -210,13 +210,13 @@ Tree_PreventsMultipleParents
 ### 数据
 
 ```csharp
-public struct RelationEdge : IComponentData
+public struct GraphEdge : IComponentData
 {
     public Entity A;
     public Entity B;
 }
 
-public struct HardRelationTag : IComponentData
+public struct HardEdgeTag : IComponentData
 {
 }
 ```
@@ -226,9 +226,9 @@ public struct HardRelationTag : IComponentData
 ### 规则
 
 ```text
-RelationEdge 是行为传播和连接传播的权威输入
+GraphEdge 是行为传播和连接传播的权威输入
 业务语义由挂在 relation edge 实体上的 tag / data component 表达
-HardRelationTag / RopeRelationTag / CircuitRelationTag 不改变 Tree parent
+HardEdgeTag / RopeEdgeTag / CircuitEdgeTag 不改变 Tree parent
 树提供强归属边界
 图提供传播关系
 Group 只是图遍历或树展开后的缓存结果
@@ -247,12 +247,12 @@ Group 只是图遍历或树展开后的缓存结果
 ### 测试
 
 ```text
-RelationEdge_CanRepresentUndirectedConnection
-RelationEdge_CanCarryMultipleBusinessTags
+GraphEdge_CanRepresentUndirectedConnection
+GraphEdge_CanCarryMultipleBusinessTags
 IncidentIndex_AddsEdgeToBothEndpoints
 GraphTraversal_FollowsMotionPropagationEdges
 GraphTraversal_StopsOnVisitedCycle
-DeleteBoundaryRelationTag_DoesNotFollowHardRelationTag
+DeleteBoundaryEdgeTag_DoesNotFollowHardEdgeTag
 ```
 
 ## Layer 4: Query / Cache / Recognition
@@ -717,12 +717,12 @@ AOI snapshot
 第一刀只做关系底座：
 
 ```text
-RelationEdge
+GraphEdge
 特定业务 relation tag / data component
 Relation 创建 / 删除请求
 Incident index
 最小 GraphTraversal
-DeleteBoundaryRelationTag 不沿 HardRelationTag
+DeleteBoundaryEdgeTag 不沿 HardEdgeTag
 ```
 
 第二刀再做玩法闭环：

@@ -1,327 +1,382 @@
-// using NUnit.Framework;
-// using Unity.Collections;
-// using Unity.Entities;
-// using Unity.Mathematics;
-// using Unity.Transforms;
+using NUnit.Framework;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Mathematics;
+using Unity.Transforms;
 
-// public sealed class PresentationSystemTests
-// {
-//     private World world;
-//     private EntityManager entityManager;
-//     private PresentationProjectionSystem projectionSystem;
-//     private PresentationCueBridgeSystem cueBridgeSystem;
+public sealed class PresentationSystemTests
+{
+    private World world;
+    private EntityManager entityManager;
+    private PresentationMaterializationSystem materializationSystem;
 
-//     [SetUp]
-//     public void SetUp()
-//     {
-//         world = new World("PresentationSystemTests");
-//         entityManager = world.EntityManager;
-//         projectionSystem = world.CreateSystemManaged<PresentationProjectionSystem>();
-//         cueBridgeSystem = world.CreateSystemManaged<PresentationCueBridgeSystem>();
-//     }
+    [SetUp]
+    public void SetUp()
+    {
+        world = new World("PresentationSystemTests");
+        entityManager = world.EntityManager;
+        materializationSystem = world.CreateSystemManaged<PresentationMaterializationSystem>();
+    }
 
-//     [TearDown]
-//     public void TearDown()
-//     {
-//         world.Dispose();
-//     }
+    [TearDown]
+    public void TearDown()
+    {
+        world.Dispose();
+    }
 
-//     [Test]
-//     public void PresentationPrefabCatalog_CanStorePrefabEntityReferences()
-//     {
-//         var nodePrefab = CreatePresentationPrefab();
-//         var relationPrefab = CreatePresentationPrefab();
-//         CreateCatalog(nodePrefab, relationPrefab);
+    [Test]
+    public void PresentationPrefabCatalog_CanStorePrefabEntityReferences()
+    {
+        var nodePrefab = CreatePresentationPrefab();
+        var relationPrefab = CreatePresentationPrefab();
+        CreateCatalog(nodePrefab, relationPrefab);
 
-//         var catalog = GetSingle<PresentationPrefabCatalog>();
+        var catalog = GetSingle<PresentationPrefabCatalog>();
 
-//         Assert.That(catalog.NodePrefab, Is.EqualTo(nodePrefab));
-//         Assert.That(catalog.RelationPrefab, Is.EqualTo(relationPrefab));
-//     }
+        Assert.That(catalog.NodePrefab, Is.EqualTo(nodePrefab));
+        Assert.That(catalog.RelationPrefab, Is.EqualTo(relationPrefab));
+    }
 
-//     [Test]
-//     public void PresentationProjection_CreatesNodeForGridPositionSource()
-//     {
-//         var nodePrefab = CreatePresentationPrefab();
-//         CreateCatalog(nodePrefab, Entity.Null);
-//         CreateTick(5);
-//         var source = CreateGridEntity(new int2(2, 3), 99);
+    [Test]
+    public void PresentationMaterialization_CreatesNodePresentationFromManualNodeView()
+    {
+        var nodePrefab = CreatePresentationPrefab();
+        CreateCatalog(nodePrefab, Entity.Null);
+        var source = entityManager.CreateEntity();
+        var body = entityManager.CreateEntity();
+        var treeRoot = entityManager.CreateEntity();
+        CreateNodeView(source, body, treeRoot, new int2(2, 3), 99, 5);
 
-//         UpdateProjection();
+        UpdateMaterialization();
 
-//         Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
-//         var node = GetSingleEntity<PresentationNodeState>();
-//         var state = entityManager.GetComponentData<PresentationNodeState>(node);
-//         Assert.That(entityManager.GetComponentData<PresentationSource>(node).Source, Is.EqualTo(source));
-//         Assert.That(state.Source, Is.EqualTo(source));
-//         Assert.That(state.GridPosition, Is.EqualTo(new int2(2, 3)));
-//         Assert.That(state.StableId, Is.EqualTo(99));
-//         Assert.That(state.Tick, Is.EqualTo(5));
-//         Assert.That(entityManager.GetComponentData<LocalTransform>(node).Position, Is.EqualTo(new float3(2f, 0f, 3f)));
-//     }
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
+        var node = GetSingleEntity<PresentationNodeState>();
+        var state = entityManager.GetComponentData<PresentationNodeState>(node);
+        Assert.That(entityManager.GetComponentData<PresentationSource>(node).Source, Is.EqualTo(source));
+        Assert.That(state.Source, Is.EqualTo(source));
+        Assert.That(state.GridPosition, Is.EqualTo(new int2(2, 3)));
+        Assert.That(state.StableId, Is.EqualTo(99));
+        Assert.That(state.Tick, Is.EqualTo(5));
+        Assert.That(entityManager.GetComponentData<LocalTransform>(node).Position, Is.EqualTo(new float3(2f, 0f, 3f)));
+    }
 
-//     [Test]
-//     public void PresentationProjection_UpdatesNodePosition()
-//     {
-//         var nodePrefab = CreatePresentationPrefab();
-//         CreateCatalog(nodePrefab, Entity.Null);
-//         var source = CreateGridEntity(new int2(0, 0));
+    [Test]
+    public void PresentationMaterialization_UpdatesTransformFromManualNodeView()
+    {
+        var nodePrefab = CreatePresentationPrefab();
+        CreateCatalog(nodePrefab, Entity.Null);
+        var source = entityManager.CreateEntity();
+        var view = CreateNodeView(source, Entity.Null, Entity.Null, new int2(0, 0), 7, 1);
 
-//         UpdateProjection();
-//         entityManager.SetComponentData(source, new GridPosition { Value = new int2(4, -2) });
-//         UpdateProjection();
+        UpdateMaterialization();
+        entityManager.SetComponentData(view, new BehaviorPresentationNodeView
+        {
+            Source = source,
+            Body = Entity.Null,
+            TreeRoot = Entity.Null,
+            GridPosition = new int2(4, -2),
+            StableId = 7,
+            Tick = 2
+        });
+        UpdateMaterialization();
 
-//         Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
-//         var node = GetSingleEntity<PresentationNodeState>();
-//         Assert.That(entityManager.GetComponentData<PresentationNodeState>(node).GridPosition, Is.EqualTo(new int2(4, -2)));
-//         Assert.That(entityManager.GetComponentData<LocalTransform>(node).Position, Is.EqualTo(new float3(4f, 0f, -2f)));
-//     }
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
+        var node = GetSingleEntity<PresentationNodeState>();
+        var state = entityManager.GetComponentData<PresentationNodeState>(node);
+        Assert.That(state.GridPosition, Is.EqualTo(new int2(4, -2)));
+        Assert.That(state.Tick, Is.EqualTo(2));
+        Assert.That(entityManager.GetComponentData<LocalTransform>(node).Position, Is.EqualTo(new float3(4f, 0f, -2f)));
+    }
 
-//     [Test]
-//     public void PresentationProjection_SkipsPendingDestroyNodeSource()
-//     {
-//         var nodePrefab = CreatePresentationPrefab();
-//         CreateCatalog(nodePrefab, Entity.Null);
-//         var source = CreateGridEntity(new int2(1, 1));
-//         entityManager.AddComponentData(source, new PendingDestroy());
+    [Test]
+    public void PresentationMaterialization_CreatesRelationPresentationFromManualRelationView()
+    {
+        var relationPrefab = CreatePresentationPrefab();
+        CreateCatalog(Entity.Null, relationPrefab);
+        var edge = entityManager.CreateEntity();
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        CreateRelationView(edge, a, b, 12);
 
-//         UpdateProjection();
+        UpdateMaterialization();
 
-//         Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
-//     }
+        Assert.That(Count<PresentationRelationState>(), Is.EqualTo(1));
+        var relationPresentation = GetSingleEntity<PresentationRelationState>();
+        var state = entityManager.GetComponentData<PresentationRelationState>(relationPresentation);
+        Assert.That(entityManager.GetComponentData<PresentationSource>(relationPresentation).Source, Is.EqualTo(edge));
+        Assert.That(state.SourceEdge, Is.EqualTo(edge));
+        Assert.That(state.A, Is.EqualTo(a));
+        Assert.That(state.B, Is.EqualTo(b));
+        Assert.That(state.Tick, Is.EqualTo(12));
+    }
 
-//     [Test]
-//     public void PresentationProjection_CleansNodeWhenSourceBecomesPendingDestroy()
-//     {
-//         var nodePrefab = CreatePresentationPrefab();
-//         CreateCatalog(nodePrefab, Entity.Null);
-//         var source = CreateGridEntity(new int2(1, 1));
+    [Test]
+    public void PresentationMaterialization_ConsumesScopedBodyDebugViewAsDebugOnly()
+    {
+        var relationPrefab = CreatePresentationPrefab();
+        CreateCatalog(Entity.Null, relationPrefab);
+        var body = entityManager.CreateEntity();
+        CreateRigidBodyDebugView(body, 3, 9);
 
-//         UpdateProjection();
-//         entityManager.AddComponentData(source, new PendingDestroy());
-//         UpdateProjection();
+        UpdateMaterialization();
 
-//         Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
-//     }
+        Assert.That(Count<PresentationBodyDebugState<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        var presentation = GetSingleEntity<PresentationBodyDebugState<RigidBodyScopeTag>>();
+        var state = entityManager.GetComponentData<PresentationBodyDebugState<RigidBodyScopeTag>>(presentation);
+        Assert.That(entityManager.GetComponentData<PresentationSource>(presentation).Source, Is.EqualTo(body));
+        Assert.That(state.SourceBody, Is.EqualTo(body));
+        Assert.That(state.MemberCount, Is.EqualTo(3));
+        Assert.That(state.Tick, Is.EqualTo(9));
+        Assert.That(Count<BodyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(CountBuffer<BodyMember>(), Is.EqualTo(0));
+    }
 
-//     [Test]
-//     public void PresentationProjection_CreatesRelationForValidRelationEdge()
-//     {
-//         var relationPrefab = CreatePresentationPrefab();
-//         CreateCatalog(Entity.Null, relationPrefab);
-//         var a = CreateGridEntity(new int2(0, 0));
-//         var b = CreateGridEntity(new int2(1, 0));
-//         var edge = CreateRelationEdge(a, b);
+    [Test]
+    public void PresentationMaterialization_DoesNotReadTreeGraphOrBodyDirectly()
+    {
+        var nodePrefab = CreatePresentationPrefab();
+        var relationPrefab = CreatePresentationPrefab();
+        CreateCatalog(nodePrefab, relationPrefab);
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new GridPosition { Value = new int2(8, 8) });
+        entityManager.AddComponentData(source, new TreeChild { Parent = Entity.Null, NextSibling = Entity.Null });
+        entityManager.AddComponentData(source, new BodyTag<RigidBodyScopeTag>());
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = source, B = entityManager.CreateEntity() });
 
-//         UpdateProjection();
+        UpdateMaterialization();
 
-//         Assert.That(Count<PresentationRelationState>(), Is.EqualTo(1));
-//         var relationPresentation = GetSingleEntity<PresentationRelationState>();
-//         var state = entityManager.GetComponentData<PresentationRelationState>(relationPresentation);
-//         Assert.That(entityManager.GetComponentData<PresentationSource>(relationPresentation).Source, Is.EqualTo(edge));
-//         Assert.That(state.SourceEdge, Is.EqualTo(edge));
-//         Assert.That(state.A, Is.EqualTo(a));
-//         Assert.That(state.B, Is.EqualTo(b));
-//     }
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
+        Assert.That(Count<PresentationRelationState>(), Is.EqualTo(0));
+        Assert.That(Count<PresentationBodyDebugState<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
 
-//     [Test]
-//     public void PresentationProjection_SkipsPendingDestroyRelationEdge()
-//     {
-//         var relationPrefab = CreatePresentationPrefab();
-//         CreateCatalog(Entity.Null, relationPrefab);
-//         var a = CreateGridEntity(new int2(0, 0));
-//         var b = CreateGridEntity(new int2(1, 0));
-//         var edge = CreateRelationEdge(a, b);
-//         entityManager.AddComponentData(edge, new PendingDestroy());
+    [Test]
+    public void PresentationCue_DisplacementCueDoesNotWriteDomainFacts()
+    {
+        var nodePrefab = CreatePresentationPrefab();
+        CreateCatalog(nodePrefab, Entity.Null);
+        var target = entityManager.CreateEntity();
+        var body = entityManager.CreateEntity();
+        entityManager.AddComponentData(target, new GridPosition { Value = new int2(1, 1) });
+        CreateDisplacementCue(target, body, false, 4);
 
-//         UpdateProjection();
+        UpdateMaterialization();
 
-//         Assert.That(Count<PresentationRelationState>(), Is.EqualTo(0));
-//     }
+        Assert.That(Count<PresentationDisplacementCue>(), Is.EqualTo(1));
+        var cue = GetSingle<PresentationDisplacementCue>();
+        Assert.That(cue.Target, Is.EqualTo(target));
+        Assert.That(cue.Body, Is.EqualTo(body));
+        Assert.That(cue.Succeeded, Is.False);
+        Assert.That(cue.FailureKind, Is.EqualTo(4));
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(1, 1)));
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
+    }
 
-//     [Test]
-//     public void PresentationProjection_SkipsRelationWhenEndpointIsPendingDestroy()
-//     {
-//         var relationPrefab = CreatePresentationPrefab();
-//         CreateCatalog(Entity.Null, relationPrefab);
-//         var a = CreateGridEntity(new int2(0, 0));
-//         var b = CreateGridEntity(new int2(1, 0));
-//         CreateRelationEdge(a, b);
-//         entityManager.AddComponentData(b, new PendingDestroy());
+    [Test]
+    public void PresentationCue_DestroyingAndDestroyedCueDoNotBypassEntityLifecycle()
+    {
+        var nodePrefab = CreatePresentationPrefab();
+        CreateCatalog(nodePrefab, Entity.Null);
+        var source = entityManager.CreateEntity();
+        CreateNodeView(source, Entity.Null, Entity.Null, new int2(1, 0), 1, 1);
+        UpdateMaterialization();
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
 
-//         UpdateProjection();
+        CreateDestroyingCue(source, 2);
+        UpdateMaterialization();
+        Assert.That(entityManager.Exists(source), Is.True);
+        Assert.That(entityManager.HasComponent<DestroyRequest>(source), Is.False);
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
 
-//         Assert.That(Count<PresentationRelationState>(), Is.EqualTo(0));
-//     }
+        CreateDestroyedCue(source, 3);
+        UpdateMaterialization();
+        Assert.That(entityManager.Exists(source), Is.True);
+        Assert.That(entityManager.HasComponent<DestroyRequest>(source), Is.False);
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
+    }
 
-//     [Test]
-//     public void PresentationProjection_WaitsWithoutCatalog()
-//     {
-//         CreateGridEntity(new int2(1, 1));
-//         UpdateProjection();
+    [Test]
+    public void PresentationMaterialization_WaitsWithoutPrefabCatalog()
+    {
+        CreateNodeView(entityManager.CreateEntity(), Entity.Null, Entity.Null, new int2(1, 1), 1, 1);
+        CreateRelationView(entityManager.CreateEntity(), entityManager.CreateEntity(), entityManager.CreateEntity(), 1);
 
-//         Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
-//         Assert.That(Count<PresentationRelationState>(), Is.EqualTo(0));
-//         Assert.That(Count<PresentationSource>(), Is.EqualTo(0));
-//     }
+        UpdateMaterialization();
 
-//     [Test]
-//     public void PresentationProjection_DoesNotWriteDomainFacts()
-//     {
-//         var nodePrefab = CreatePresentationPrefab();
-//         CreateCatalog(nodePrefab, Entity.Null);
-//         var source = CreateGridEntity(new int2(2, 2));
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
+        Assert.That(Count<PresentationRelationState>(), Is.EqualTo(0));
+        Assert.That(Count<PresentationSource>(), Is.EqualTo(0));
+    }
 
-//         UpdateProjection();
+    [Test]
+    public void PresentationLayer_DoesNotRequireBehaviorEmissionSystemInFirstVersion()
+    {
+        var nodePrefab = CreatePresentationPrefab();
+        CreateCatalog(nodePrefab, Entity.Null);
+        var source = entityManager.CreateEntity();
+        CreateNodeView(source, Entity.Null, Entity.Null, new int2(3, 5), 123, 6);
 
-//         Assert.That(entityManager.GetComponentData<GridPosition>(source).Value, Is.EqualTo(new int2(2, 2)));
-//         Assert.That(entityManager.HasComponent<PresentationSource>(source), Is.False);
-//         Assert.That(entityManager.HasComponent<PresentationNodeState>(source), Is.False);
-//     }
+        UpdateMaterialization();
 
-//     [Test]
-//     public void PresentationCueBridge_CreatesDisplacementCue()
-//     {
-//         var subject = entityManager.CreateEntity();
-//         TransientEventWriter.Create(entityManager, new SubjectDisplacementResult
-//         {
-//             Subject = subject,
-//             Succeeded = false,
-//             FailureKind = SubjectDisplacementFailureKind.BlockedByExternalGridBlocker
-//         });
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
+        Assert.That(Count<BehaviorPresentationNodeView>(), Is.EqualTo(1));
+    }
 
-//         cueBridgeSystem.Update();
+    private void UpdateMaterialization()
+    {
+        CreateTickPipelineEvent();
+        materializationSystem.Update();
+        DestroyTickPipelineEvents();
+    }
 
-//         Assert.That(Count<PresentationDisplacementCue>(), Is.EqualTo(1));
-//         var cue = GetSingle<PresentationDisplacementCue>();
-//         Assert.That(cue.Subject, Is.EqualTo(subject));
-//         Assert.That(cue.Succeeded, Is.False);
-//         Assert.That(cue.FailureKind, Is.EqualTo(SubjectDisplacementFailureKind.BlockedByExternalGridBlocker));
-//         Assert.That(entityManager.HasComponent<TransientEventTag>(GetSingleEntity<PresentationDisplacementCue>()), Is.True);
-//     }
+    private Entity CreatePresentationPrefab()
+    {
+        var prefab = entityManager.CreateEntity();
+        entityManager.AddComponentData(prefab, new Prefab());
+        entityManager.AddComponentData(prefab, LocalTransform.Identity);
+        return prefab;
+    }
 
-//     [Test]
-//     public void PresentationCueBridge_CreatesDestroyingAndDestroyedCues()
-//     {
-//         var target = entityManager.CreateEntity();
-//         TransientEventWriter.Create(entityManager, new EntityDestroyingEvent
-//         {
-//             Target = target,
-//             Tick = 7
-//         });
-//         TransientEventWriter.Create(entityManager, new EntityDestroyedEvent
-//         {
-//             Target = target,
-//             Tick = 8
-//         });
+    private Entity CreateCatalog(Entity nodePrefab, Entity relationPrefab)
+    {
+        var catalog = entityManager.CreateEntity();
+        entityManager.AddComponentData(catalog, new PresentationPrefabCatalog
+        {
+            NodePrefab = nodePrefab,
+            RelationPrefab = relationPrefab
+        });
+        return catalog;
+    }
 
-//         cueBridgeSystem.Update();
+    private Entity CreateNodeView(Entity source, Entity body, Entity treeRoot, int2 gridPosition, ulong stableId, uint tick)
+    {
+        var view = entityManager.CreateEntity();
+        entityManager.AddComponentData(view, new BehaviorPresentationNodeView
+        {
+            Source = source,
+            Body = body,
+            TreeRoot = treeRoot,
+            GridPosition = gridPosition,
+            StableId = stableId,
+            Tick = tick
+        });
+        return view;
+    }
 
-//         Assert.That(Count<PresentationDestroyingCue>(), Is.EqualTo(1));
-//         Assert.That(Count<PresentationDestroyedCue>(), Is.EqualTo(1));
-//         Assert.That(GetSingle<PresentationDestroyingCue>().Source, Is.EqualTo(target));
-//         Assert.That(GetSingle<PresentationDestroyingCue>().Tick, Is.EqualTo(7));
-//         Assert.That(GetSingle<PresentationDestroyedCue>().Source, Is.EqualTo(target));
-//         Assert.That(GetSingle<PresentationDestroyedCue>().Tick, Is.EqualTo(8));
-//     }
+    private Entity CreateRelationView(Entity sourceEdge, Entity a, Entity b, uint tick)
+    {
+        var view = entityManager.CreateEntity();
+        entityManager.AddComponentData(view, new BehaviorPresentationRelationView
+        {
+            SourceEdge = sourceEdge,
+            A = a,
+            B = b,
+            Tick = tick
+        });
+        return view;
+    }
 
-//     private void UpdateProjection()
-//     {
-//         CreateTickPipelineEvent();
-//         projectionSystem.Update();
-//         DestroyTickPipelineEvents();
-//     }
+    private Entity CreateRigidBodyDebugView(Entity sourceBody, int memberCount, uint tick)
+    {
+        var view = entityManager.CreateEntity();
+        entityManager.AddComponentData(view, new BehaviorPresentationBodyView<RigidBodyScopeTag>
+        {
+            SourceBody = sourceBody,
+            MemberCount = memberCount,
+            Tick = tick
+        });
+        return view;
+    }
 
-//     private Entity CreatePresentationPrefab()
-//     {
-//         var prefab = entityManager.CreateEntity();
-//         entityManager.AddComponentData(prefab, new Prefab());
-//         entityManager.AddComponentData(prefab, LocalTransform.Identity);
-//         return prefab;
-//     }
+    private Entity CreateDisplacementCue(Entity target, Entity body, bool succeeded, int failureKind)
+    {
+        var cue = entityManager.CreateEntity();
+        entityManager.AddComponentData(cue, new TransientEventTag());
+        entityManager.AddComponentData(cue, new PresentationCueTag());
+        entityManager.AddComponentData(cue, new PresentationDisplacementCue
+        {
+            Target = target,
+            Body = body,
+            Succeeded = succeeded,
+            FailureKind = failureKind
+        });
+        return cue;
+    }
 
-//     private Entity CreateCatalog(Entity nodePrefab, Entity relationPrefab)
-//     {
-//         var catalog = entityManager.CreateEntity();
-//         entityManager.AddComponentData(catalog, new PresentationPrefabCatalog
-//         {
-//             NodePrefab = nodePrefab,
-//             RelationPrefab = relationPrefab
-//         });
-//         return catalog;
-//     }
+    private Entity CreateDestroyingCue(Entity source, uint tick)
+    {
+        var cue = entityManager.CreateEntity();
+        entityManager.AddComponentData(cue, new TransientEventTag());
+        entityManager.AddComponentData(cue, new PresentationCueTag());
+        entityManager.AddComponentData(cue, new PresentationDestroyingCue
+        {
+            Source = source,
+            Tick = tick
+        });
+        return cue;
+    }
 
-//     private Entity CreateGridEntity(int2 position, ulong stableId = 0)
-//     {
-//         var entity = entityManager.CreateEntity();
-//         entityManager.AddComponentData(entity, new GridPosition { Value = position });
+    private Entity CreateDestroyedCue(Entity source, uint tick)
+    {
+        var cue = entityManager.CreateEntity();
+        entityManager.AddComponentData(cue, new TransientEventTag());
+        entityManager.AddComponentData(cue, new PresentationCueTag());
+        entityManager.AddComponentData(cue, new PresentationDestroyedCue
+        {
+            Source = source,
+            Tick = tick
+        });
+        return cue;
+    }
 
-//         if (stableId != 0)
-//         {
-//             entityManager.AddComponentData(entity, new StableEntityId { Value = stableId });
-//         }
+    private Entity CreateTickPipelineEvent()
+    {
+        var tickEvent = entityManager.CreateEntity();
+        entityManager.AddComponentData(tickEvent, new TransientEventTag());
+        entityManager.AddComponentData(tickEvent, new TickPipelineEvent
+        {
+            Flags = TickPipelineFlags.ActiveGameplay,
+            SourceId = 0
+        });
+        return tickEvent;
+    }
 
-//         return entity;
-//     }
+    private void DestroyTickPipelineEvents()
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(TickPipelineEvent));
+        using var entities = query.ToEntityArray(Allocator.Temp);
 
-//     private Entity CreateRelationEdge(Entity a, Entity b)
-//     {
-//         var edge = entityManager.CreateEntity();
-//         entityManager.AddComponentData(edge, new RelationEdge
-//         {
-//             A = a,
-//             B = b
-//         });
-//         return edge;
-//     }
+        for (var i = 0; i < entities.Length; i++)
+        {
+            entityManager.DestroyEntity(entities[i]);
+        }
+    }
 
-//     private Entity CreateTick(uint value)
-//     {
-//         var tick = entityManager.CreateEntity();
-//         entityManager.AddComponentData(tick, new SimulationTick { Value = value });
-//         return tick;
-//     }
+    private T GetSingle<T>() where T : unmanaged, IComponentData
+    {
+        return entityManager.GetComponentData<T>(GetSingleEntity<T>());
+    }
 
-//     private Entity CreateTickPipelineEvent()
-//     {
-//         var tickEvent = entityManager.CreateEntity();
-//         entityManager.AddComponentData(tickEvent, new TransientEventTag());
-//         entityManager.AddComponentData(tickEvent, new TickPipelineEvent
-//         {
-//             Flags = TickPipelineFlags.ActiveGameplay,
-//             SourceId = 0
-//         });
-//         return tickEvent;
-//     }
+    private Entity GetSingleEntity<T>() where T : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        Assert.That(entities.Length, Is.EqualTo(1));
+        return entities[0];
+    }
 
-//     private void DestroyTickPipelineEvents()
-//     {
-//         using var query = entityManager.CreateEntityQuery(typeof(TickPipelineEvent));
-//         using var entities = query.ToEntityArray(Allocator.Temp);
+    private int Count<T>() where T : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        return entities.Length;
+    }
 
-//         for (int i = 0; i < entities.Length; i++)
-//         {
-//             entityManager.DestroyEntity(entities[i]);
-//         }
-//     }
-
-//     private T GetSingle<T>() where T : unmanaged, IComponentData
-//     {
-//         return entityManager.GetComponentData<T>(GetSingleEntity<T>());
-//     }
-
-//     private Entity GetSingleEntity<T>() where T : unmanaged, IComponentData
-//     {
-//         using var query = entityManager.CreateEntityQuery(typeof(T));
-//         using var entities = query.ToEntityArray(Allocator.Temp);
-//         Assert.That(entities.Length, Is.EqualTo(1));
-//         return entities[0];
-//     }
-
-//     private int Count<T>() where T : unmanaged, IComponentData
-//     {
-//         using var query = entityManager.CreateEntityQuery(typeof(T));
-//         using var entities = query.ToEntityArray(Allocator.Temp);
-//         return entities.Length;
-//     }
-// }
+    private int CountBuffer<T>() where T : unmanaged, IBufferElementData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        return entities.Length;
+    }
+}

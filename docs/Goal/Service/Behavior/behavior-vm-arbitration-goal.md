@@ -1,4 +1,4 @@
-# 行为 VM、仲裁与运动求解目标
+﻿# 行为 VM、仲裁与运动求解目标
 
 ## 目标
 
@@ -411,7 +411,7 @@ Body 是：
 ```text
 世界里的可作用单位
 单个 pushable entity 可以是 SingleEntityBody
-HardRelationTag 连通的多个 entity 可以是 HardBody
+HardEdgeTag 连通的多个 entity 可以是 HardBody
 Tree subtree 可以作为结构边界参与 Body 解析
 ```
 

@@ -100,11 +100,92 @@ GameplayEffect
 打断边界
 ```
 
+## 分阶段搭建顺序
+
+行为层不要作为一个大 change 一次实现。推荐按下面的子层逐步落地，每层只证明一个契约：
+
+```text
+1. Runtime Kernel v0
+   只证明 runtime 可以等待 RequestId，并在 BehaviorVm tick 中被匹配 Result 唤醒。
+
+2. Behavior Request Protocol
+   定义纯数据请求的字段、RequestId 分配和请求元数据。
+
+3. Rigid Target Resolver
+   把 Actor / Target / Direction 按 RigidBodyScopeTag 解析到 Body<TScope> 和 Grid 目标。
+
+4. Claim Candidate
+   根据解析结果列出 MotionSlot / GridCell 等候选占用资源。
+
+5. Claim Arbitration v0
+   对候选 claim 做确定性裁决，输出 AcceptedIntent 或 RejectedResult。
+
+6. Rigid Motion Resolve v0
+   只做 RigidBodyScopeTag 的离散格位移，不做 push / rebound / rope。
+
+7. Commit v0
+   只有 Commit 写 GridPosition，并产出 BehaviorResult。
+
+8. Result 回链
+   BehaviorResult(RequestId) 回到 runtime，默认下一次 BehaviorVm tick 继续。
+
+9. Push v1
+   在 rigid move 闭环稳定后，扩展 Motion Resolve 支持 push chain。
+
+10. Strategy / VM Adapter
+   先用显式策略接入，最后再进入完整 VM / 编译器 / 调用栈。
+```
+
+核心边界：
+
+```text
+Runtime 管执行进度
+Request 表达意图
+Resolver 找对象
+Arbitration 决定能不能尝试
+Motion Resolve 决定后果
+Commit 写事实
+Result 回 runtime
+```
+
+### Runtime Kernel v0 最小切片
+
+第一刀只做最小等待回链：
+
+```text
+BehaviorRuntime WaitingForRequest(RequestId)
+-> BehaviorResult(RequestId)
+-> TickPipelineEvent.Flags 包含 BehaviorVm
+-> runtime 恢复 Running 或进入 Failed
+```
+
+v0 明确不做：
+
+```text
+RequestId 分配
+BehaviorRequest / MoveRequest 生成
+tick wait
+same-tick continuation
+strategy 注册
+resolver / branch
+rigid 位移 / push
+仲裁 / Motion Resolve / Commit
+完整 VM
+```
+
 ## 行为运行时
 
 行为运行时建议是单独 entity，不直接塞进业务 entity。
 
-推荐字段：
+Runtime Kernel v0 只需要最小字段：
+
+```text
+Owner
+State
+WaitRequest
+```
+
+后续完整运行时再逐步扩展：
 
 ```text
 Owner
@@ -132,11 +213,11 @@ InterruptMask
 
 ## 行为状态
 
-第一阶段推荐状态：
+Runtime Kernel v0 推荐状态：
 
 ```text
 Running
-Waiting
+WaitingForRequest
 Finished
 Interrupted
 Failed
@@ -146,11 +227,13 @@ Failed
 
 ```text
 Running：当前可以继续推进。
-Waiting：已经发出请求，正在等待结果或等待 tick。
+WaitingForRequest：已经关联 RequestId，正在等待世界结果。
 Finished：行为正常结束。
 Interrupted：行为被外部打断。
 Failed：行为内部失败或超时。
 ```
+
+`WaitingForTick`、`Paused`、`Suspended`、并行子行为等待等状态不进入 v0。
 
 ## 行为请求
 
@@ -236,15 +319,16 @@ Failed
 
 ## 等待模型
 
-第一阶段只支持单等待：
+Runtime Kernel v0 只支持单 RequestId 等待：
 
 ```text
-一个行为运行时同一时间只等待一个 RequestId 或一个 Tick。
+一个行为运行时同一时间只等待一个 RequestId。
 ```
 
 后续再扩展：
 
 ```text
+WaitTick
 WaitAll
 WaitAny
 并行子行为
@@ -255,13 +339,16 @@ WaitAny
 ```text
 移动后根据成功或阻挡分支
 伤害后根据免疫或命中分支
-蓄力等待 N tick 后继续
 请求超时后失败
 ```
+
+蓄力等待 N tick、动画窗口等待、同 tick 连续推进不属于 v0。
 
 ## Tick 规则
 
 行为运行时只在允许行为推进的 tick 阶段主动产生新请求。
+
+Runtime Kernel v0 更窄：它还不主动产生请求，只在 `BehaviorVm` 授权阶段处理已有 `BehaviorResult` 对等待 runtime 的恢复。
 
 额外模拟步用于处理已经存在的请求、世界规则后果和提交结果，不让 AI 或行为运行时多思考一次。
 
@@ -423,6 +510,19 @@ GetTreeRoot(entity)
 明确 Tick 阶段对主动行为推进的限制
 ```
 
+Runtime Kernel v0 的 DoD 更小：
+
+```text
+BehaviorRuntime 可以表达 Running / WaitingForRequest / Finished / Failed / Interrupted
+BehaviorWaitRequest 记录 RequestId
+BehaviorResult 记录 RequestId / ResultKind / Reason
+匹配 Result 能在 BehaviorVm tick 中恢复 runtime
+不匹配 Result 不影响 runtime
+Finished / Failed / Interrupted 不被旧 Result 恢复
+无 BehaviorVm flag 时不恢复 runtime
+kernel 不写 GridPosition / TreeChild / GraphEdge / BodyMember / PendingDestroy
+```
+
 ## 自动测试范围
 
 使用 Unity TestFramework，优先 EditMode。
@@ -431,18 +531,32 @@ GetTreeRoot(entity)
 
 ```text
 BehaviorRuntime_StartsInRunningState
-BehaviorRuntime_RequestMovesToWaitingState
-BehaviorRuntime_ResultWithMatchingRequestResumesExecution
-BehaviorRuntime_ResultWithDifferentRequestIsIgnored
-BehaviorRuntime_FailedResultResumesExecution
-BehaviorRuntime_TimeoutProducesFailedResult
-BehaviorRuntime_InterruptedStopsExecution
-BehaviorRuntime_StaleResultAfterInterruptIsIgnored
+BehaviorRuntime_MatchingResultResumesWaitingRuntime
+BehaviorRuntime_DifferentResultIsIgnored
+BehaviorRuntime_FailedResultFailsWaitingRuntime
+BehaviorRuntime_RejectedResultFailsWaitingRuntime
+BehaviorRuntime_BlockedResultFailsWaitingRuntime
+BehaviorRuntime_TerminalStateIgnoresStaleResult
+BehaviorRuntime_ResultWaitsWithoutBehaviorVmFlag
 BehaviorRuntime_DoesNotWriteWorldFactsDirectly
-BehaviorRuntime_OnlyAdvancesActiveBehaviorPhase
 ```
 
 ## 手动端到端验证
+
+Runtime Kernel v0 的手动验证：
+
+```text
+1. 创建一个 WaitingForRequest runtime，等待 RequestId = 1。
+2. 创建 BehaviorResult(RequestId = 1, Succeeded)。
+3. 推进 BehaviorVm tick。
+4. 确认 runtime 离开 WaitingForRequest 并恢复 Running。
+5. 创建 BehaviorResult(RequestId = 2)，确认不影响等待 RequestId = 1 的 runtime。
+6. 在无 BehaviorVm flag 的 tick 中创建匹配 Result，确认 runtime 不恢复。
+7. 将 runtime 置为 Interrupted 或 Finished，再投递旧 Result，确认不会恢复。
+8. 确认没有 GridPosition / TreeChild / GraphEdge / BodyMember / PendingDestroy 被 kernel 写入。
+```
+
+后续完整行为链验证：
 
 ```text
 1. 创建一个测试行为：先移动，失败后反向移动。
@@ -461,6 +575,14 @@ BehaviorRuntime_OnlyAdvancesActiveBehaviorPhase
 完整字节码格式
 完整行为编辑器
 完整并行子行为
+RequestId 分配
+BehaviorRequest / MoveRequest 生成
+tick wait
+same-tick continuation
+strategy 注册
+resolver / branch
+rigid 位移 / push
+仲裁 / Motion Resolve / Commit
 WaitAll / WaitAny
 完整 GameplayTag / GameplayEffect
 网络预测和回滚实现

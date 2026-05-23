@@ -106,15 +106,15 @@ Commit 或具体规则系统才写权威事实。
 ```text
 Tree = Boundary
 Graph = Propagation
-Group = Derived Cache
+Body = Action Unit
 ```
 
 当前行为作用域决策：
 
 ```text
 行为侧声明 Scope / 传播视图 / 边过滤规则
-Resolver 按 Scope 读取 Tree / Relation Graph / RelationGroup / Contact 等视图
-Group 是派生执行集合，不是默认行为入口
+Resolver 按 Scope 读取 Tree / Relation Graph / Body / Contact 等视图
+Body 是行为、传力、push、位移面对的作用单位
 Subject / Target 是请求入口字段，不是独立领域层
 Commit 或具体规则系统才写权威事实
 ```
@@ -128,7 +128,7 @@ docs/Path/Infrastructure/Event/transient-event-path.md
 docs/Path/Infrastructure/Destroy/deferred-destroy-path.md
 docs/Path/Domain/Relation/tree-path.md
 docs/Path/Domain/Relation/relation-graph-path.md
-docs/Path/Domain/Subject/subject-displacement-path.md
+docs/Path/Domain/Relation/body-path.md
 docs/Path/Service/Behavior/behavior-vm-runtime-path.md
 ```
 

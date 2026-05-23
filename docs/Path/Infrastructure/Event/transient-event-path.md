@@ -33,8 +33,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：DeferredDestroySystem 通过 TransientEventWriter 创建 EntityDestroyingEvent / EntityDestroyedEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：TreeLifecycleSystem 通过 TransientEventWriter 创建 Tree 生命周期事件。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 后续 Result / Trace 事件会复用 TransientEventWriter，不新增事件分发路径。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Subject\subject-displacement-path.md：SubjectDisplacementResult 仍可作为 transient event component 被测试或表现 cue bridge 读取。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Body\body-path.md：RelationBodyLifecycleSystem 通过 TransientEventWriter 创建 BodyCreatedEvent / BodyChangedEvent / BodyMergedEvent / BodySplitEvent / BodyDestroyedEvent。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body lifecycle systems 通过 TransientEventWriter 创建 `BodyCreatedEvent<TScope>` / `BodyChangedEvent<TScope>` / `BodyMergedEvent<TScope>` / `BodySplitEvent<TScope>` / `BodyDestroyedEvent<TScope>`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation cue 应复用 TransientEventTag / TransientEventWriter / EventCleanupSystem，不新增 EventBus；真实 cue bridge 后续接入，第一版允许测试手动创建 cue。
 
 ## 当前组件
 
@@ -89,12 +89,21 @@ TreeLifecycleSystem
 -> 创建 TreeDetachedEvent
 -> 创建 TreeSubtreeDestroyingEvent
 
-RelationBodyLifecycleSystem
--> 创建 BodyCreatedEvent
--> 创建 BodyChangedEvent
--> 创建 BodyMergedEvent
--> 创建 BodySplitEvent
--> 创建 BodyDestroyedEvent
+RigidBodyLifecycleSystem / HealthBodyLifecycleSystem
+-> 创建 BodyCreatedEvent<TScope>
+-> 创建 BodyChangedEvent<TScope>
+-> 创建 BodyMergedEvent<TScope>
+-> 创建 BodySplitEvent<TScope>
+-> 创建 BodyDestroyedEvent<TScope>
+```
+
+## 后续生产者
+
+```text
+BehaviorPresentationCueBridgeSystem
+-> 从 domain / behavior result 创建 PresentationDisplacementCue
+-> 从 destroy lifecycle event 创建 PresentationDestroyingCue
+-> 从 destroy lifecycle event 创建 PresentationDestroyedCue
 ```
 
 ## 当前问题
@@ -122,4 +131,6 @@ TransientEventWriter_AddsTransientEventTag
 TransientEventWriter_ReturnsCreatedEventEntity
 EventCleanupSystem_DestroysWriterCreatedEvent
 EventCleanupSystem_DestroysTransientEventsWithoutKnowingEventType
+GenericBodyScope_EventsUseTransientEventWriter
+GenericBodyScope_EventsIdentifyScope
 ```

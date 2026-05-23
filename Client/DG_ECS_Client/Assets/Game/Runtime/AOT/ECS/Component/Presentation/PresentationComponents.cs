@@ -28,15 +28,24 @@ public struct PresentationRelationState : IComponentData
     public uint Tick;
 }
 
+public struct PresentationBodyDebugState<TScope> : IComponentData
+    where TScope : unmanaged, IComponentData
+{
+    public Entity SourceBody;
+    public int MemberCount;
+    public uint Tick;
+}
+
 public struct PresentationCueTag : IComponentData
 {
 }
 
 public struct PresentationDisplacementCue : IComponentData
 {
-    public Entity Subject;
+    public Entity Target;
+    public Entity Body;
     public bool Succeeded;
-    public SubjectDisplacementFailureKind FailureKind;
+    public int FailureKind;
 }
 
 public struct PresentationDestroyingCue : IComponentData

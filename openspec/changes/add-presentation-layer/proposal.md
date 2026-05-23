@@ -2,30 +2,32 @@
 
 ## Why
 
-当前玩法事实已经具备 `GridPosition`、`RelationEdge` 和统一 transient event writer，Body lifecycle 将成为后续 push / force / move 的作用单位，但还没有一条正式的 ECS 表现链路承接实体渲染、可视化测试和后续 GPU instancing。
+Relation 和 Behavior 仍在搭建中，但后续需要尽早用可视化结果验证实体、关系、Body 调试视图和行为结果。表现层必须能并行实现，并且不能依赖 Relation 当前内部组件形态，也不能自己变成第二套 Tree / Graph / Body resolver。
 
-表现层需要从 ECS 权威事实投影出可渲染实体，并消费瞬时事件生成表现 cue；不能引入 GameObject 代理，也不能让表现层反向写领域事实。
+因此第一版表现层只定义稳定的 presentation view / cue 输入契约，并实现 ECS-to-ECS materialization。测试或后续 Service / Behavior 都可以创建同一组 view / cue；Presentation 只消费这些输入和烘焙出来的 prefab catalog，不反向读取或写入 Domain 权威事实。
 
 ## What Changes
 
-- 新增 `presentation-layer` 能力，定义 ECS-to-ECS 表现投影边界。
+- 新增 `presentation-layer` 能力，定义 presentation input contract 和 ECS materialization 边界。
+- 新增 `BehaviorPresentationNodeView`、`BehaviorPresentationRelationView`、`BehaviorPresentationBodyView<TScope>` 作为表现输入契约；第一版允许 EditMode 测试手动创建这些输入。
 - 新增表现源、表现节点、表现关系和表现 cue 的最小组件契约。
-- 新增烘焙目录 / prefab catalog 契约：Authoring prefab 在 Baker 阶段转成 ECS 表现 prefab 或 archetype，运行时只实例化 ECS 表现实体。
+- 新增烘焙目录 / prefab catalog 契约：Authoring prefab 在 Baker 阶段转成 ECS 表现 prefab，运行时只实例化 ECS 表现实体。
+- 新增 `PresentationMaterializationSystem`：只消费 presentation view / cue 和 `PresentationPrefabCatalog`，实例化或更新 ECS presentation entity。
 - 明确第一版使用 Entities Graphics 兼容的共享 Mesh / Material 形状，为 GPU instancing 留出 per-instance 数据位置。
-- 新增表现投影系统：从 `GridPosition` 和 `RelationEdge` 重建当前表现状态，并跳过 `PendingDestroy` 的普通可用事实。
-- 新增表现事件桥接系统：从 domain displacement result、destroy lifecycle event 等 transient event 派生表现 cue。
-- 不实现 UGUI，不实现完整动画系统，不新增 EventBus，不实现运行时手写 Mesh/Material 注册。
+- 后续再通过独立实现把 Service / Behavior emission 和真实 domain / behavior result cue bridge 接到同一组 input contract。
+- 不实现真实 BehaviorPresentationEmissionSystem，不读取 Relation 当前底层组件，不实现 UGUI，不新增 EventBus，不实现运行时手写 Mesh/Material 注册。
 
 ## Impact
 
 - Affected specs: `presentation-layer`
-- Related specs: `event-infrastructure`, `relation-graph`, `entity-lifecycle`
+- Related specs: `event-infrastructure`, `entity-lifecycle`
 - Affected code:
   - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Presentation`
+  - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Service/Behavior`
   - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Presentation`
   - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Authoring/Presentation`
   - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Baker/Presentation`
   - `Client/DG_ECS_Client/Assets/Tests/EditMode/ECS`
 - Documentation:
-  - 新增 `docs/Path/Presentation/presentation-layer-path.md`
+  - 更新 `docs/Path/Presentation/presentation-layer-path.md`
   - 更新相关 Path 双向依赖

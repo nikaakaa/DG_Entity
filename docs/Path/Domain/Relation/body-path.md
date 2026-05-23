@@ -1,0 +1,266 @@
+# Body 路径
+
+## 目的
+
+Body 是 Relation 域下的 Domain 子模块，用于把单个可作用实体和组合关系统一成行为、传力、push、位移系统面对的作用单位。
+
+当前实现是泛型 scope Body 视图：
+
+```text
+Body<TScope>
+```
+
+同一个 entity 可以同时属于不同 scope 的 Body，但在同一个 `TScope` 下最多属于一个 Body。第一版 concrete scope 是：
+
+```text
+RigidBodyScopeTag
+HealthBodyScopeTag
+```
+
+`RigidBodyScopeTag` 读取 `HardEdgeTag` 作为传播边；`HealthBodyScopeTag` 读取 `HealthEdgeTag` 作为传播边。`HealthBodyScopeTag` 当前只用于验证泛型并行 Body 视图和 health edge 传播，不实现 Health commit、伤害结算或生命值权威事实写入。
+
+## 当前代码路径
+
+```text
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/GenericBodyComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyScopeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyGenericComponentRegistrations.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/GenericBodyEvents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyGenericEventRegistrations.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodySourceDirtySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodyGraphDirtySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodyDirtyFromDestroySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodyLifecycleSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/RigidBodyScopeSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/HealthBodyScopeSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/ScopedBodySourceCommandSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/BodySourceCommandSystems.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BodyLifecycleSystemTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
+```
+
+当前源码按 generic core 和 concrete scope 聚合拆分。
+
+## 依赖了谁
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Relation Body 组件、系统和 EditMode 测试需要通过 ECS asmdef 编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Body 不表达 ownership，Tree 提供结构身份、保存边界和删除边界；Body resolver 后续需要能从 Tree 查结构上下文。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Body lifecycle 读取 `GraphEdge` 与 scope 对应 edge tag；Graph 只提供边事实，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Rigid / Health SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在 TickPipelineEvent 授权阶段工作，Lifecycle 只在存在对应 `BodyDirtyTag<TScope>` 时 reconcile Body。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Body 成员、来源边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 进入延迟销毁流程。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：scoped Body created / changed / merged / split / destroyed 事件通过 TransientEventWriter 创建。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：外部 Body source 声明通过 Relation Protocol declare / revoke request 进入，避免外部直接写 `BodySourceTag<TScope>`。
+
+## 被谁依赖
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 后续的 push / force / move intent 应显式解析到 `Body<TScope>`，而不是 Subject。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 复用 Body scope、source tag、dirty tag 和 scoped lifecycle 作为底层落地事实。
+
+## 当前组件
+
+```text
+BodyTag
+BodyTag<TScope>
+BodyMember
+BodySourceTag<TScope>
+BodyDirtyTag<TScope>
+RigidBodyScopeTag
+HealthBodyScopeTag
+```
+
+`BodyTag` 和 `BodyMember` 保留在 `BodyComponents.cs`。`BodyTag<TScope>`、`BodySourceTag<TScope>` 和 `BodyDirtyTag<TScope>` 放在 `GenericBodyComponents.cs`。`RigidBodyScopeTag`、`HealthBodyScopeTag` 放在 `BodyScopeComponents.cs`。
+
+`BodyTag` 是所有 Body entity 的统一查询标记。`BodyTag<TScope>` 表达具体 scope。`BodyMember` 不泛型化，因为 scope 已在 body entity 上表达。
+
+Unity Entities 对 closed generic component 需要显式注册，因此当前在 `BodyGenericComponentRegistrations.cs` 中注册了：
+
+```text
+BodyTag<RigidBodyScopeTag>
+BodyTag<HealthBodyScopeTag>
+BodySourceTag<RigidBodyScopeTag>
+BodySourceTag<HealthBodyScopeTag>
+BodyDirtyTag<RigidBodyScopeTag>
+BodyDirtyTag<HealthBodyScopeTag>
+```
+
+旧 `BodySourceTag`、`BodyDirtyTag`、`SingleEntityBodyTag`、`HardBodyTag` 已删除。单体 Body 用 `BodyMember.Length == 1` 判断，不保留额外调试标签。
+
+## 当前事件
+
+```text
+BodyCreatedEvent<TScope>
+BodyChangedEvent<TScope>
+BodyMergedEvent<TScope>
+BodySplitEvent<TScope>
+BodyDestroyedEvent<TScope>
+```
+
+这些事件继续通过 `TransientEventWriter` 创建，并带 `TransientEventTag`。事件定义在 `GenericBodyEvents.cs`，closed generic event component 在 `BodyGenericEventRegistrations.cs` 中显式注册 Rigid / Health 两组类型。
+
+## 当前系统
+
+```text
+RigidBodySourceDirtySystem
+RigidBodyGraphDirtySystem
+RigidBodyDirtyFromDestroySystem
+RigidBodyLifecycleSystem
+
+HealthBodySourceDirtySystem
+HealthBodyGraphDirtySystem
+HealthBodyDirtyFromDestroySystem
+HealthBodyLifecycleSystem
+```
+
+系统入口是 concrete 类型，并按 scope 聚合在 `RigidBodyScopeSystems.cs` 与 `HealthBodyScopeSystems.cs`。内部复用泛型核心：
+
+```text
+ScopedBodySourceDirtySystem<TScope>
+ScopedBodyGraphDirtySystem<TScope, TEdgeTag>
+ScopedBodyDirtyFromDestroySystem<TScope, TEdgeTag>
+ScopedBodyLifecycleSystem<TScope, TEdgeTag>
+```
+
+泛型核心分别位于 `ScopedBodySourceDirtySystem.cs`、`ScopedBodyGraphDirtySystem.cs`、`ScopedBodyDirtyFromDestroySystem.cs` 和 `ScopedBodyLifecycleSystem.cs`。
+
+不引入 runtime scope registry、反射注册、独立事件分发或新的缓存管线。
+
+## 当前流程
+
+外部 Body source 写入口已经收口到 Relation Protocol：
+
+```text
+RelationCrud.DeclareBodySource<TScope>(source)
+-> BodySourceDeclareRequest<TScope>
+-> scoped Body source command system 在 ActiveGameplay 阶段写 BodySourceTag<TScope> 和 BodyDirtyTag<TScope>
+```
+
+```text
+RelationCrud.RevokeBodySource<TScope>(source)
+-> BodySourceRevokeRequest<TScope>
+-> scoped Body source command system 在 ActiveGameplay 阶段移除 BodySourceTag<TScope> 并写 BodyDirtyTag<TScope>
+```
+
+外部 Behavior / Resolver 不应直接添加或移除 `BodySourceTag<TScope>`，也不应直接写 `BodyDirtyTag<TScope>`。
+
+```text
+BodySourceTag<TScope> entity 出现
+-> scope 对应 SourceDirty system 检测到可用 source 没有 BodyMember 覆盖
+-> 写 BodyDirtyTag<TScope>
+-> scope 对应 Lifecycle system reconcile Body<TScope>
+-> 创建带 BodyTag + BodyTag<TScope> 的 Body entity
+-> 写 BodyMember(entity)
+-> 通过 TransientEventWriter 产生 BodyCreatedEvent<TScope>
+```
+
+```text
+GraphEdge(A, B) + scope 对应 edge tag 出现
+-> scope 对应 GraphDirty system 检测当前 BodyMember 覆盖与 graph 连通性不一致
+-> 只写 BodyDirtyTag<TScope>
+-> Lifecycle 读取当前可用 BodySourceTag<TScope> 和 GraphEdge + TEdgeTag
+-> 只沿同时满足 source 资格和 edge 传播规则的节点连通
+-> materialize Body<TScope>
+-> 产生 scope 可识别的 BodyChangedEvent<TScope> / BodyMergedEvent<TScope>
+```
+
+```text
+edge 连接到缺少 BodySourceTag<TScope> 的 endpoint
+-> 该 scope 的传播在该 endpoint 截断
+-> 无 source 的 entity 不会被拉进 Body<TScope>
+```
+
+```text
+source、edge、endpoint 或 body 进入 PendingDestroy
+-> DirtyFromDestroy 或下一次 coverage / graph dirty 检测标记对应 BodyDirtyTag<TScope>
+-> Lifecycle 跳过不可用 source、edge、endpoint 和 body
+-> 废弃旧 Body 时移除 BodyTag<TScope> / BodyTag / BodyMember
+-> 调用 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest
+-> 真实销毁交给 DeferredDestroySystem
+```
+
+## 设计边界
+
+```text
+Body 有 ECS entity 和完整生命周期
+Body scope 用泛型 tag 表达，不用 enum / bitmask 或 runtime registry
+同一 entity 在同一 TScope 下最多属于一个 Body
+同一 entity 可以在不同 TScope 下属于不同 Body
+BodyMember 不表达 scope，scope 属于 body entity
+entity 侧 BodySourceTag<TScope> 定义成员资格
+edge 侧业务 tag 定义传播规则
+edge tag 不是 TScope
+Body 不表达 Tree ownership
+Body 不直接创建 GraphEdge
+Body 不绕过 Commit 写 GridPosition
+Body 不替代 Actor / Caster / BehaviorRuntime owner
+Body 保留局部细节入口：成员、Tree 上下文、GraphEdge、传播路径仍可被 resolver 查询
+TScope 类型放在 Domain 公共 Body scope 契约中；Behavior 消费 scope，不让 Body lifecycle 依赖 Behavior 程序集
+scope lifecycle 复用现有 transient event 系统，不新增事件分发路径
+```
+
+## 当前未实现
+
+```text
+BodyMember 位移 request / solver / commit
+Behavior VM resolver
+真实 Health commit、伤害结算或生命值共享事实写入
+Presentation cue 迁移到 Body result
+复杂 Body 合并 / 拆分状态迁移
+Body Result / Event 与 BehaviorRuntime 的 RequestId 回链
+```
+
+## 下一步
+
+```text
+1. 通过独立 OpenSpec 设计 Body resolver，要求行为请求显式声明 `TScope`。
+2. 新增显式 scope 的 BodyMember 位移 request / result。
+3. 在 Behavior VM 中消费 `ResolveBody<TScope>(target)` 结果。
+4. 将 Presentation cue 接到 Body displacement result。
+5. 如果需要把 HardEdgeTag 改名为 RigidEdgeTag，另开 OpenSpec 做命名迁移。
+```
+
+## 测试清单
+
+```text
+GenericBodyScope_CreatesRigidSingleBodyForRigidSource
+GenericBodyScope_CreatesHealthSingleBodyForHealthSource
+GenericBodyScope_AllowsSameEntityInRigidAndHealthBodies
+GenericBodyScope_PreventsDuplicateMembershipWithinRigidScope
+GenericBodyScope_PreventsDuplicateMembershipWithinHealthScope
+RigidBodyScope_HardEdgeMergesRigidSources
+HealthBodyScope_HealthEdgeMergesHealthSources
+RigidBodyScope_HealthEdgeDoesNotMergeRigidSources
+HealthBodyScope_HardEdgeDoesNotMergeHealthSources
+GenericBodyScope_EdgeWithoutScopeSourceEndpointIsCut
+GenericBodyScope_TreeMembershipDoesNotMergeScopeBodies
+GenericBodyScope_PendingDestroySourceIsExcluded
+GenericBodyScope_PendingDestroyEdgeIsExcluded
+GenericBodyScope_PendingDestroyEndpointIsExcluded
+RigidBodyScope_DirtyOnlyRebuildsRigidScope
+HealthBodyScope_DirtyOnlyRebuildsHealthScope
+GenericBodyScope_WaitsWithoutAuthorizedTick
+GenericBodyScope_WaitsWithoutScopedDirty
+GenericBodyScope_EventsUseTransientEventWriter
+GenericBodyScope_EventsIdentifyScope
+GenericBodyScope_DoesNotWriteGridPositionTreeChildOrGraphEdge
+GenericBodyScope_ObsoleteBodyUsesDeferredDestroy
+RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
+HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
+```
+
+## 手动端到端验证
+
+```text
+1. 在测试场景或调试 world 中创建 A / B / C 三个可用 entity。
+2. 给 A / B 添加 BodySourceTag<RigidBodyScopeTag>。
+3. 给 A / C 添加 BodySourceTag<HealthBodyScopeTag>。
+4. 创建 GraphEdge(A, B) + HardEdgeTag。
+5. 创建 GraphEdge(A, C) + HealthEdgeTag。
+6. 推进 ActiveGameplay，确认生成一个包含 A/B 的 Body<RigidBodyScopeTag>。
+7. 确认生成一个包含 A/C 的 Body<HealthBodyScopeTag>。
+8. 确认 A 同时出现在两个不同 scope 的 BodyMember 中。
+9. 移除或 pending destroy HardEdgeTag 对应 edge，推进 Cleanup / ActiveGameplay。
+10. 确认 rigid body 拆分或更新，但 health body 不被重建或销毁。
+11. 移除或 pending destroy HealthEdgeTag 对应 edge，推进 Cleanup / ActiveGameplay。
+12. 确认 health body 拆分或更新，但 rigid body 不被重建或销毁。
+```

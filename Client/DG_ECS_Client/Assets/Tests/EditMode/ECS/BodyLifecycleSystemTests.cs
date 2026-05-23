@@ -7,10 +7,14 @@ public sealed class BodyLifecycleSystemTests
 {
     private World world;
     private EntityManager entityManager;
-    private RelationLifecycleSystem relationLifecycleSystem;
-    private RelationBodySourceDirtySystem bodySourceDirtySystem;
-    private RelationBodyDirtyFromDestroySystem bodyDirtyFromDestroySystem;
-    private RelationBodyLifecycleSystem bodyLifecycleSystem;
+    private RigidBodySourceDirtySystem rigidSourceDirtySystem;
+    private RigidBodyGraphDirtySystem rigidGraphDirtySystem;
+    private RigidBodyDirtyFromDestroySystem rigidDirtyFromDestroySystem;
+    private RigidBodyLifecycleSystem rigidLifecycleSystem;
+    private HealthBodySourceDirtySystem healthSourceDirtySystem;
+    private HealthBodyGraphDirtySystem healthGraphDirtySystem;
+    private HealthBodyDirtyFromDestroySystem healthDirtyFromDestroySystem;
+    private HealthBodyLifecycleSystem healthLifecycleSystem;
     private DeferredDestroySystem destroySystem;
 
     [SetUp]
@@ -18,10 +22,14 @@ public sealed class BodyLifecycleSystemTests
     {
         world = new World("BodyLifecycleSystemTests");
         entityManager = world.EntityManager;
-        relationLifecycleSystem = world.CreateSystemManaged<RelationLifecycleSystem>();
-        bodySourceDirtySystem = world.CreateSystemManaged<RelationBodySourceDirtySystem>();
-        bodyDirtyFromDestroySystem = world.CreateSystemManaged<RelationBodyDirtyFromDestroySystem>();
-        bodyLifecycleSystem = world.CreateSystemManaged<RelationBodyLifecycleSystem>();
+        rigidSourceDirtySystem = world.CreateSystemManaged<RigidBodySourceDirtySystem>();
+        rigidGraphDirtySystem = world.CreateSystemManaged<RigidBodyGraphDirtySystem>();
+        rigidDirtyFromDestroySystem = world.CreateSystemManaged<RigidBodyDirtyFromDestroySystem>();
+        rigidLifecycleSystem = world.CreateSystemManaged<RigidBodyLifecycleSystem>();
+        healthSourceDirtySystem = world.CreateSystemManaged<HealthBodySourceDirtySystem>();
+        healthGraphDirtySystem = world.CreateSystemManaged<HealthBodyGraphDirtySystem>();
+        healthDirtyFromDestroySystem = world.CreateSystemManaged<HealthBodyDirtyFromDestroySystem>();
+        healthLifecycleSystem = world.CreateSystemManaged<HealthBodyLifecycleSystem>();
         destroySystem = world.CreateSystemManaged<DeferredDestroySystem>();
     }
 
@@ -32,345 +40,457 @@ public sealed class BodyLifecycleSystemTests
     }
 
     [Test]
-    public void BodyLifecycle_CreatesSingleEntityBodyForBodySource()
+    public void GenericBodyScope_CreatesRigidSingleBodyForRigidSource()
     {
-        var source = CreateBodySource();
+        var source = CreateRigidSource();
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycle();
 
-        var body = GetSingleEntity<BodyTag>();
-        Assert.That(entityManager.HasComponent<SingleEntityBodyTag>(body), Is.True);
-        Assert.That(entityManager.HasComponent<HardBodyTag>(body), Is.False);
+        var body = GetSingleBody<RigidBodyScopeTag>();
+        Assert.That(entityManager.HasComponent<BodyTag>(body), Is.True);
+        Assert.That(entityManager.HasComponent<BodyTag<RigidBodyScopeTag>>(body), Is.True);
         Assert.That(BodyContains(body, source), Is.True);
         Assert.That(BodyMemberCount(body), Is.EqualTo(1));
     }
 
     [Test]
-    public void BodyLifecycle_HardRelationMergesBodies()
+    public void GenericBodyScope_CreatesHealthSingleBodyForHealthSource()
     {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        CreateRelationEdge(a, b, hard: true);
+        var source = CreateHealthSource();
 
-        UpdateBodyLifecycle();
+        UpdateHealthLifecycle();
 
-        var body = GetSingleEntity<HardBodyTag>();
-        Assert.That(Count<BodyTag>(), Is.EqualTo(1));
+        var body = GetSingleBody<HealthBodyScopeTag>();
+        Assert.That(entityManager.HasComponent<BodyTag>(body), Is.True);
+        Assert.That(entityManager.HasComponent<BodyTag<HealthBodyScopeTag>>(body), Is.True);
+        Assert.That(BodyContains(body, source), Is.True);
+        Assert.That(BodyMemberCount(body), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void GenericBodyScope_AllowsSameEntityInRigidAndHealthBodies()
+    {
+        var source = CreateEntity();
+        AddRigidSource(source);
+        AddHealthSource(source);
+
+        UpdateAllScopes();
+
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(1));
+        Assert.That(CountBodies<HealthBodyScopeTag>(), Is.EqualTo(1));
+        Assert.That(FindBodyContaining<RigidBodyScopeTag>(source), Is.Not.EqualTo(Entity.Null));
+        Assert.That(FindBodyContaining<HealthBodyScopeTag>(source), Is.Not.EqualTo(Entity.Null));
+        Assert.That(FindBodyContaining<RigidBodyScopeTag>(source), Is.Not.EqualTo(FindBodyContaining<HealthBodyScopeTag>(source)));
+    }
+
+    [Test]
+    public void GenericBodyScope_PreventsDuplicateMembershipWithinRigidScope()
+    {
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        var c = CreateRigidSource();
+        CreateGraphEdge(a, b, hard: true);
+        CreateGraphEdge(a, c, hard: true);
+        CreateGraphEdge(b, c, hard: true);
+
+        UpdateRigidLifecycle();
+
+        var body = GetSingleBody<RigidBodyScopeTag>();
+        Assert.That(BodyMemberCount(body), Is.EqualTo(3));
+        Assert.That(CountMembership<RigidBodyScopeTag>(a), Is.EqualTo(1));
+        Assert.That(CountMembership<RigidBodyScopeTag>(b), Is.EqualTo(1));
+        Assert.That(CountMembership<RigidBodyScopeTag>(c), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void GenericBodyScope_PreventsDuplicateMembershipWithinHealthScope()
+    {
+        var a = CreateHealthSource();
+        var b = CreateHealthSource();
+        var c = CreateHealthSource();
+        CreateGraphEdge(a, b, health: true);
+        CreateGraphEdge(a, c, health: true);
+        CreateGraphEdge(b, c, health: true);
+
+        UpdateHealthLifecycle();
+
+        var body = GetSingleBody<HealthBodyScopeTag>();
+        Assert.That(BodyMemberCount(body), Is.EqualTo(3));
+        Assert.That(CountMembership<HealthBodyScopeTag>(a), Is.EqualTo(1));
+        Assert.That(CountMembership<HealthBodyScopeTag>(b), Is.EqualTo(1));
+        Assert.That(CountMembership<HealthBodyScopeTag>(c), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RigidBodyScope_HardEdgeMergesRigidSources()
+    {
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        CreateGraphEdge(a, b, hard: true);
+
+        UpdateRigidLifecycle();
+
+        var body = GetSingleBody<RigidBodyScopeTag>();
         Assert.That(BodyContains(body, a), Is.True);
         Assert.That(BodyContains(body, b), Is.True);
+        Assert.That(BodyMemberCount(body), Is.EqualTo(2));
     }
 
     [Test]
-    public void BodyLifecycle_RemovingHardRelationSplitsBodies()
+    public void HealthBodyScope_HealthEdgeMergesHealthSources()
     {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        var edge = CreateRelationEdge(a, b, hard: true);
+        var a = CreateHealthSource();
+        var b = CreateHealthSource();
+        CreateGraphEdge(a, b, health: true);
 
-        UpdateBodyLifecycle();
-        DestroyTransientEvents();
-        entityManager.RemoveComponent<HardRelationTag>(edge);
-        MarkBodyDirty();
-        UpdateBodyLifecycle();
+        UpdateHealthLifecycle();
 
-        Assert.That(Count<BodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<SingleEntityBodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<HardBodyTag>(), Is.EqualTo(0));
-        Assert.That(Count<BodySplitEvent>(), Is.EqualTo(1));
+        var body = GetSingleBody<HealthBodyScopeTag>();
+        Assert.That(BodyContains(body, a), Is.True);
+        Assert.That(BodyContains(body, b), Is.True);
+        Assert.That(BodyMemberCount(body), Is.EqualTo(2));
     }
 
     [Test]
-    public void BodyLifecycle_PendingDestroyEdgeIsExcluded()
+    public void RigidBodyScope_HealthEdgeDoesNotMergeRigidSources()
     {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        var edge = CreateRelationEdge(a, b, hard: true);
-        AddPendingDestroy(edge);
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        CreateGraphEdge(a, b, health: true);
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycle();
 
-        Assert.That(Count<BodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<SingleEntityBodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<HardBodyTag>(), Is.EqualTo(0));
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(2));
+        Assert.That(FindBodyContaining<RigidBodyScopeTag>(a), Is.Not.EqualTo(FindBodyContaining<RigidBodyScopeTag>(b)));
     }
 
     [Test]
-    public void BodyLifecycle_PendingDestroyEndpointIsExcluded()
+    public void HealthBodyScope_HardEdgeDoesNotMergeHealthSources()
     {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        CreateRelationEdge(a, b, hard: true);
+        var a = CreateHealthSource();
+        var b = CreateHealthSource();
+        CreateGraphEdge(a, b, hard: true);
+
+        UpdateHealthLifecycle();
+
+        Assert.That(CountBodies<HealthBodyScopeTag>(), Is.EqualTo(2));
+        Assert.That(FindBodyContaining<HealthBodyScopeTag>(a), Is.Not.EqualTo(FindBodyContaining<HealthBodyScopeTag>(b)));
+    }
+
+    [Test]
+    public void GenericBodyScope_EdgeWithoutScopeSourceEndpointIsCut()
+    {
+        var a = CreateRigidSource();
+        var b = CreateEntity();
+        var c = CreateRigidSource();
+        CreateGraphEdge(a, b, hard: true);
+        CreateGraphEdge(b, c, hard: true);
+
+        UpdateRigidLifecycle();
+
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(2));
+        Assert.That(CountMembership<RigidBodyScopeTag>(a), Is.EqualTo(1));
+        Assert.That(CountMembership<RigidBodyScopeTag>(b), Is.EqualTo(0));
+        Assert.That(CountMembership<RigidBodyScopeTag>(c), Is.EqualTo(1));
+        Assert.That(FindBodyContaining<RigidBodyScopeTag>(a), Is.Not.EqualTo(FindBodyContaining<RigidBodyScopeTag>(c)));
+    }
+
+    [Test]
+    public void GenericBodyScope_TreeMembershipDoesNotMergeScopeBodies()
+    {
+        var parent = CreateRigidSource();
+        var child = CreateRigidSource();
+        entityManager.AddComponentData(child, new TreeChild
+        {
+            Parent = parent,
+            NextSibling = Entity.Null
+        });
+
+        UpdateRigidLifecycle();
+
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(2));
+        Assert.That(FindBodyContaining<RigidBodyScopeTag>(parent), Is.Not.EqualTo(FindBodyContaining<RigidBodyScopeTag>(child)));
+    }
+
+    [Test]
+    public void GenericBodyScope_PendingDestroySourceIsExcluded()
+    {
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        CreateGraphEdge(a, b, hard: true);
         AddPendingDestroy(a);
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycle(TickPipelineFlags.Cleanup);
 
-        var body = GetSingleEntity<BodyTag>();
+        var body = GetSingleBody<RigidBodyScopeTag>();
         Assert.That(BodyContains(body, a), Is.False);
         Assert.That(BodyContains(body, b), Is.True);
         Assert.That(BodyMemberCount(body), Is.EqualTo(1));
     }
 
     [Test]
-    public void BodyLifecycle_DoesNotChangeTreeParent()
+    public void GenericBodyScope_PendingDestroyEdgeIsExcluded()
     {
-        var parent = CreateBodySource();
-        var child = CreateBodySource();
-        entityManager.AddComponentData(child, new TreeChild
-        {
-            Parent = parent,
-            NextSibling = Entity.Null
-        });
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        var edge = CreateGraphEdge(a, b, hard: true);
+        AddPendingDestroy(edge);
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycle(TickPipelineFlags.Cleanup);
 
-        var treeChild = entityManager.GetComponentData<TreeChild>(child);
-        Assert.That(treeChild.Parent, Is.EqualTo(parent));
-        Assert.That(treeChild.NextSibling, Is.EqualTo(Entity.Null));
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(2));
+        Assert.That(FindBodyContaining<RigidBodyScopeTag>(a), Is.Not.EqualTo(FindBodyContaining<RigidBodyScopeTag>(b)));
     }
 
     [Test]
-    public void BodyLifecycle_DoesNotWriteGridPosition()
+    public void GenericBodyScope_PendingDestroyEndpointIsExcluded()
     {
-        var source = CreateBodySource();
-        entityManager.AddComponentData(source, new GridPosition
-        {
-            Value = new int2(3, -1)
-        });
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        CreateGraphEdge(a, b, hard: true);
+        AddPendingDestroy(b);
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycle(TickPipelineFlags.Cleanup);
 
-        Assert.That(entityManager.GetComponentData<GridPosition>(source).Value, Is.EqualTo(new int2(3, -1)));
-        Assert.That(entityManager.HasComponent<GridPosition>(GetSingleEntity<BodyTag>()), Is.False);
+        var body = GetSingleBody<RigidBodyScopeTag>();
+        Assert.That(BodyContains(body, a), Is.True);
+        Assert.That(BodyContains(body, b), Is.False);
+        Assert.That(BodyMemberCount(body), Is.EqualTo(1));
     }
 
     [Test]
-    public void BodyLifecycle_WaitsWithoutActiveGameplayOrCleanupFlag()
+    public void RigidBodyScope_DirtyOnlyRebuildsRigidScope()
     {
-        CreateBodySource();
-        MarkBodyDirty();
+        var a = CreateEntity();
+        var b = CreateEntity();
+        AddRigidSource(a);
+        AddRigidSource(b);
+        AddHealthSource(a);
+        AddHealthSource(b);
 
-        UpdateBodyLifecycle(TickPipelineFlags.PassiveSimulation);
-
-        Assert.That(Count<BodyTag>(), Is.EqualTo(0));
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
-    }
-
-    [Test]
-    public void BodyLifecycle_WaitsWithoutDirty()
-    {
-        CreateBodySource();
-
-        UpdateBodyLifecycleOnly();
-
-        Assert.That(Count<BodyTag>(), Is.EqualTo(0));
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(0));
-    }
-
-    [Test]
-    public void BodySourceDirty_MarksDirtyForNewBodySource()
-    {
-        CreateBodySource();
-
-        UpdateBodySourceDirty();
-
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
-    }
-
-    [Test]
-    public void BodySourceDirty_MarksDirtyWhenBodyMemberLosesBodySource()
-    {
-        var source = CreateBodySource();
-
-        UpdateBodyLifecycle();
-        entityManager.RemoveComponent<BodySourceTag>(source);
-        UpdateBodySourceDirty();
-
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
-    }
-
-    [Test]
-    public void BodySourceDirty_MarksDirtyWhenBodyMemberPendingDestroy()
-    {
-        var source = CreateBodySource();
-
-        UpdateBodyLifecycle();
-        AddPendingDestroy(source);
-        UpdateBodySourceDirty(TickPipelineFlags.Cleanup);
-
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
-    }
-
-    [Test]
-    public void BodyLifecycle_EmitsCreatedAndChangedEvents()
-    {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-
-        UpdateBodyLifecycle();
-        Assert.That(Count<BodyCreatedEvent>(), Is.EqualTo(2));
-        Assert.That(FirstEventHasTransient<BodyCreatedEvent>(), Is.True);
-
+        UpdateAllScopes();
+        var healthA = FindBodyContaining<HealthBodyScopeTag>(a);
+        var healthB = FindBodyContaining<HealthBodyScopeTag>(b);
         DestroyTransientEvents();
-        CreateRelationEdge(a, b, hard: true);
-        MarkBodyDirty();
-        UpdateBodyLifecycle();
+        CreateGraphEdge(a, b, hard: true);
 
-        Assert.That(Count<BodyChangedEvent>(), Is.EqualTo(1));
-        Assert.That(Count<BodyMergedEvent>(), Is.EqualTo(1));
+        UpdateRigidGraphAndLifecycle();
+
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(1));
+        Assert.That(CountBodies<HealthBodyScopeTag>(), Is.EqualTo(2));
+        Assert.That(entityManager.HasComponent<BodyTag<HealthBodyScopeTag>>(healthA), Is.True);
+        Assert.That(entityManager.HasComponent<BodyTag<HealthBodyScopeTag>>(healthB), Is.True);
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void BodyLifecycle_EmitsMergedAndSplitEvents()
+    public void HealthBodyScope_DirtyOnlyRebuildsHealthScope()
     {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        var edge = CreateRelationEdge(a, b, hard: true);
+        var a = CreateEntity();
+        var b = CreateEntity();
+        AddRigidSource(a);
+        AddRigidSource(b);
+        AddHealthSource(a);
+        AddHealthSource(b);
 
-        UpdateBodyLifecycle();
+        UpdateAllScopes();
+        var rigidA = FindBodyContaining<RigidBodyScopeTag>(a);
+        var rigidB = FindBodyContaining<RigidBodyScopeTag>(b);
         DestroyTransientEvents();
-        entityManager.RemoveComponent<HardRelationTag>(edge);
-        MarkBodyDirty();
-        UpdateBodyLifecycle();
+        CreateGraphEdge(a, b, health: true);
 
-        Assert.That(Count<BodySplitEvent>(), Is.EqualTo(1));
-        Assert.That(entityManager.HasComponent<TransientEventTag>(GetSingleEntity<BodySplitEvent>()), Is.True);
+        UpdateHealthGraphAndLifecycle();
+
+        Assert.That(CountBodies<HealthBodyScopeTag>(), Is.EqualTo(1));
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(2));
+        Assert.That(entityManager.HasComponent<BodyTag<RigidBodyScopeTag>>(rigidA), Is.True);
+        Assert.That(entityManager.HasComponent<BodyTag<RigidBodyScopeTag>>(rigidB), Is.True);
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void BodyLifecycle_UsesTransientEventWriterEvents()
+    public void GenericBodyScope_WaitsWithoutAuthorizedTick()
     {
-        CreateBodySource();
+        CreateRigidSource();
+        MarkRigidDirty();
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycleOnly(TickPipelineFlags.PassiveSimulation);
 
-        var createdEvent = GetSingleEntity<BodyCreatedEvent>();
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(0));
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void GenericBodyScope_WaitsWithoutScopedDirty()
+    {
+        CreateRigidSource();
+
+        UpdateRigidLifecycleOnly();
+
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(0));
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GenericBodyScope_EventsUseTransientEventWriter()
+    {
+        CreateRigidSource();
+
+        UpdateRigidLifecycle();
+
+        var createdEvent = GetSingleEntity<BodyCreatedEvent<RigidBodyScopeTag>>();
         Assert.That(entityManager.HasComponent<TransientEventTag>(createdEvent), Is.True);
     }
 
     [Test]
-    public void BodyLifecycle_DoesNotCreateBodyFromTreeMembershipAlone()
+    public void GenericBodyScope_EventsIdentifyScope()
     {
-        var parent = CreateBodySource();
-        var child = CreateBodySource();
-        entityManager.AddComponentData(child, new TreeChild
+        var a = CreateEntity();
+        var b = CreateEntity();
+        AddRigidSource(a);
+        AddRigidSource(b);
+        AddHealthSource(a);
+        AddHealthSource(b);
+
+        UpdateAllScopes();
+        DestroyTransientEvents();
+        CreateGraphEdge(a, b, hard: true);
+
+        UpdateRigidGraphAndLifecycle();
+
+        Assert.That(Count<BodyMergedEvent<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodyMergedEvent<HealthBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GenericBodyScope_DoesNotWriteGridPositionTreeChildOrGraphEdge()
+    {
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        var edge = CreateGraphEdge(a, b, hard: true);
+        var gridPosition = new int2(3, -1);
+        entityManager.AddComponentData(a, new GridPosition
         {
-            Parent = parent,
+            Value = gridPosition
+        });
+        entityManager.AddComponentData(b, new TreeChild
+        {
+            Parent = a,
             NextSibling = Entity.Null
         });
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycle();
 
-        Assert.That(Count<BodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<SingleEntityBodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<HardBodyTag>(), Is.EqualTo(0));
+        var body = GetSingleBody<RigidBodyScopeTag>();
+        var treeChild = entityManager.GetComponentData<TreeChild>(b);
+        var graphEdge = entityManager.GetComponentData<GraphEdge>(edge);
+        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(gridPosition));
+        Assert.That(treeChild.Parent, Is.EqualTo(a));
+        Assert.That(treeChild.NextSibling, Is.EqualTo(Entity.Null));
+        Assert.That(graphEdge.A, Is.EqualTo(a));
+        Assert.That(graphEdge.B, Is.EqualTo(b));
+        Assert.That(entityManager.HasComponent<GridPosition>(body), Is.False);
+        Assert.That(entityManager.HasComponent<TreeChild>(body), Is.False);
+        Assert.That(entityManager.HasComponent<GraphEdge>(body), Is.False);
     }
 
     [Test]
-    public void BodyLifecycle_DoesNotConsumeRelationGroupAsAuthority()
+    public void GenericBodyScope_ObsoleteBodyUsesDeferredDestroy()
     {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        var group = entityManager.CreateEntity();
-        entityManager.AddComponentData(group, new RelationGroup());
-        entityManager.AddComponentData(group, new RigidRelationGroupTag());
-        var members = entityManager.AddBuffer<RelationGroupMember>(group);
-        members.Add(new RelationGroupMember { Member = a });
-        members.Add(new RelationGroupMember { Member = b });
+        var source = CreateRigidSource();
 
-        UpdateBodyLifecycle();
+        UpdateRigidLifecycle();
+        var body = GetSingleBody<RigidBodyScopeTag>();
+        DestroyTransientEvents();
+        entityManager.RemoveComponent<BodySourceTag<RigidBodyScopeTag>>(source);
 
-        Assert.That(entityManager.Exists(group), Is.True);
-        Assert.That(Count<RelationGroup>(), Is.EqualTo(1));
-        Assert.That(Count<BodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<SingleEntityBodyTag>(), Is.EqualTo(2));
-        Assert.That(Count<HardBodyTag>(), Is.EqualTo(0));
+        UpdateRigidLifecycle();
+
+        var destroyRequest = GetSingleEntity<DestroyRequest>();
+        Assert.That(CountBodies<RigidBodyScopeTag>(), Is.EqualTo(0));
+        Assert.That(entityManager.GetComponentData<DestroyRequest>(destroyRequest).Target, Is.EqualTo(body));
+        Assert.That(Count<BodyDestroyedEvent<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(entityManager.HasComponent<TransientEventTag>(GetSingleEntity<BodyDestroyedEvent<RigidBodyScopeTag>>()), Is.True);
     }
 
     [Test]
-    public void RelationLifecycle_HardCreateMarksBodyDirty()
+    public void RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint()
     {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        CreateRelationRequest(a, b, hard: true);
-
-        UpdateRelationLifecycle();
-
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
-    }
-
-    [Test]
-    public void RelationLifecycle_HardRetagMarksBodyDirty()
-    {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        var edge = CreateRelationEdge(a, b, hard: false);
-        CreateRetagRequest(edge, hard: true);
-
-        UpdateRelationLifecycle();
-
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
-    }
-
-    [Test]
-    public void RelationLifecycle_NonHardRetagDoesNotMarkBodyDirty()
-    {
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        var edge = CreateRelationEdge(a, b, hard: false);
-        CreateRetagRequest(edge, deleteBoundary: true);
-
-        UpdateRelationLifecycle();
-
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(0));
-    }
-
-    [Test]
-    public void BodyDirtyFromDestroy_MarksDirtyForHardEdgeAndEndpoint()
-    {
-        CreateSimulationTick(3);
-        var a = CreateBodySource();
-        var b = CreateBodySource();
-        var edge = CreateRelationEdge(a, b, hard: true);
+        EnsureSimulationTick(3);
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        var edge = CreateGraphEdge(a, b, hard: true);
         EntityLifecycle.TryRequestDestroy(entityManager, edge, new FixedString64Bytes("TestEdge"), out _);
 
-        UpdateDestroyAndBodyDirty();
+        UpdateDestroyAndScopedDirty();
 
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(0));
 
-        ClearBodyDirty();
+        ClearDirty<RigidBodyScopeTag>();
         DestroyTransientEvents();
         EntityLifecycle.TryRequestDestroy(entityManager, b, new FixedString64Bytes("TestEndpoint"), out _);
-        UpdateDestroyAndBodyDirty();
 
-        Assert.That(Count<BodyDirtyTag>(), Is.EqualTo(1));
+        UpdateDestroyAndScopedDirty();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void BodyLifecycle_DestroyedBodyEventEmitsWhenSourceBecomesUnavailable()
+    public void HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge()
     {
-        var source = CreateBodySource();
+        EnsureSimulationTick(3);
+        var a = CreateHealthSource();
+        var b = CreateHealthSource();
+        var edge = CreateGraphEdge(a, b, health: true);
+        EntityLifecycle.TryRequestDestroy(entityManager, edge, new FixedString64Bytes("TestEdge"), out _);
 
-        UpdateBodyLifecycle();
-        DestroyTransientEvents();
-        AddPendingDestroy(source);
-        UpdateBodyLifecycle(TickPipelineFlags.Cleanup);
+        UpdateDestroyAndScopedDirty();
 
-        Assert.That(Count<BodyTag>(), Is.EqualTo(0));
-        Assert.That(Count<BodyDestroyedEvent>(), Is.EqualTo(1));
-        Assert.That(entityManager.HasComponent<TransientEventTag>(GetSingleEntity<BodyDestroyedEvent>()), Is.True);
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
     }
 
-    private Entity CreateBodySource()
+    private Entity CreateEntity()
     {
-        var entity = entityManager.CreateEntity();
-        entityManager.AddComponentData(entity, new BodySourceTag());
+        return entityManager.CreateEntity();
+    }
+
+    private Entity CreateRigidSource()
+    {
+        var entity = CreateEntity();
+        AddRigidSource(entity);
         return entity;
     }
 
-    private Entity CreateRelationEdge(Entity a, Entity b, bool hard = false, bool deleteBoundary = false)
+    private Entity CreateHealthSource()
+    {
+        var entity = CreateEntity();
+        AddHealthSource(entity);
+        return entity;
+    }
+
+    private void AddRigidSource(Entity entity)
+    {
+        if (!entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(entity))
+        {
+            entityManager.AddComponentData(entity, new BodySourceTag<RigidBodyScopeTag>());
+        }
+    }
+
+    private void AddHealthSource(Entity entity)
+    {
+        if (!entityManager.HasComponent<BodySourceTag<HealthBodyScopeTag>>(entity))
+        {
+            entityManager.AddComponentData(entity, new BodySourceTag<HealthBodyScopeTag>());
+        }
+    }
+
+    private Entity CreateGraphEdge(Entity a, Entity b, bool hard = false, bool health = false, bool deleteBoundary = false)
     {
         var edge = entityManager.CreateEntity();
-        entityManager.AddComponentData(edge, new RelationEdge
+        entityManager.AddComponentData(edge, new GraphEdge
         {
             A = a,
             B = b
@@ -378,65 +498,39 @@ public sealed class BodyLifecycleSystemTests
 
         if (hard)
         {
-            entityManager.AddComponentData(edge, new HardRelationTag());
+            entityManager.AddComponentData(edge, new HardEdgeTag());
+        }
+
+        if (health)
+        {
+            entityManager.AddComponentData(edge, new HealthEdgeTag());
         }
 
         if (deleteBoundary)
         {
-            entityManager.AddComponentData(edge, new DeleteBoundaryRelationTag());
+            entityManager.AddComponentData(edge, new DeleteBoundaryEdgeTag());
         }
 
         return edge;
     }
 
-    private void CreateRelationRequest(Entity a, Entity b, bool hard = false)
-    {
-        var request = entityManager.CreateEntity();
-        entityManager.AddComponentData(request, new RelationCreateRequest
-        {
-            A = a,
-            B = b
-        });
-
-        if (hard)
-        {
-            entityManager.AddComponentData(request, new HardRelationTag());
-        }
-    }
-
-    private void CreateRetagRequest(Entity edge, bool hard = false, bool deleteBoundary = false)
-    {
-        var request = entityManager.CreateEntity();
-        entityManager.AddComponentData(request, new RelationRetagRequest
-        {
-            Edge = edge
-        });
-
-        if (hard)
-        {
-            entityManager.AddComponentData(request, new HardRelationTag());
-        }
-
-        if (deleteBoundary)
-        {
-            entityManager.AddComponentData(request, new DeleteBoundaryRelationTag());
-        }
-    }
-
     private void AddPendingDestroy(Entity entity)
     {
-        entityManager.AddComponentData(entity, new PendingDestroy());
+        if (!entityManager.HasComponent<PendingDestroy>(entity))
+        {
+            entityManager.AddComponentData(entity, new PendingDestroy());
+        }
     }
 
-    private void MarkBodyDirty()
+    private void MarkRigidDirty()
     {
         var dirty = entityManager.CreateEntity();
-        entityManager.AddComponentData(dirty, new BodyDirtyTag());
+        entityManager.AddComponentData(dirty, new BodyDirtyTag<RigidBodyScopeTag>());
     }
 
-    private void ClearBodyDirty()
+    private void ClearDirty<TScope>() where TScope : unmanaged, IComponentData
     {
-        using var query = entityManager.CreateEntityQuery(typeof(BodyDirtyTag));
+        using var query = entityManager.CreateEntityQuery(typeof(BodyDirtyTag<TScope>));
         using var dirty = query.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < dirty.Length; i++)
@@ -445,40 +539,65 @@ public sealed class BodyLifecycleSystemTests
         }
     }
 
-    private void UpdateRelationLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    private void UpdateRigidLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         CreateTickPipelineEvent(flags);
-        relationLifecycleSystem.Update();
+        rigidSourceDirtySystem.Update();
+        rigidGraphDirtySystem.Update();
+        rigidLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
 
-    private void UpdateBodyLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    private void UpdateHealthLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         CreateTickPipelineEvent(flags);
-        bodySourceDirtySystem.Update();
-        bodyLifecycleSystem.Update();
+        healthSourceDirtySystem.Update();
+        healthGraphDirtySystem.Update();
+        healthLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
 
-    private void UpdateBodyLifecycleOnly(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    private void UpdateAllScopes(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         CreateTickPipelineEvent(flags);
-        bodyLifecycleSystem.Update();
+        rigidSourceDirtySystem.Update();
+        rigidGraphDirtySystem.Update();
+        rigidLifecycleSystem.Update();
+        healthSourceDirtySystem.Update();
+        healthGraphDirtySystem.Update();
+        healthLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
 
-    private void UpdateBodySourceDirty(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    private void UpdateRigidLifecycleOnly(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         CreateTickPipelineEvent(flags);
-        bodySourceDirtySystem.Update();
+        rigidLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
 
-    private void UpdateDestroyAndBodyDirty()
+    private void UpdateRigidGraphAndLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        CreateTickPipelineEvent(flags);
+        rigidGraphDirtySystem.Update();
+        rigidLifecycleSystem.Update();
+        DestroyTickPipelineEvents();
+    }
+
+    private void UpdateHealthGraphAndLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        CreateTickPipelineEvent(flags);
+        healthGraphDirtySystem.Update();
+        healthLifecycleSystem.Update();
+        DestroyTickPipelineEvents();
+    }
+
+    private void UpdateDestroyAndScopedDirty()
     {
         CreateTickPipelineEvent(TickPipelineFlags.Cleanup);
         destroySystem.Update();
-        bodyDirtyFromDestroySystem.Update();
+        rigidDirtyFromDestroySystem.Update();
+        healthDirtyFromDestroySystem.Update();
         DestroyTickPipelineEvents();
     }
 
@@ -516,10 +635,22 @@ public sealed class BodyLifecycleSystemTests
         }
     }
 
-    private void CreateSimulationTick(uint value)
+    private void EnsureSimulationTick(uint value)
     {
-        var tick = entityManager.CreateEntity();
-        entityManager.AddComponentData(tick, new SimulationTick
+        using var query = entityManager.CreateEntityQuery(typeof(SimulationTick));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+
+        if (entities.Length == 0)
+        {
+            var tick = entityManager.CreateEntity();
+            entityManager.AddComponentData(tick, new SimulationTick
+            {
+                Value = value
+            });
+            return;
+        }
+
+        entityManager.SetComponentData(entities[0], new SimulationTick
         {
             Value = value
         });
@@ -527,7 +658,7 @@ public sealed class BodyLifecycleSystemTests
 
     private bool BodyContains(Entity body, Entity member)
     {
-        if (!entityManager.HasBuffer<BodyMember>(body))
+        if (!entityManager.Exists(body) || !entityManager.HasBuffer<BodyMember>(body))
         {
             return false;
         }
@@ -547,12 +678,58 @@ public sealed class BodyLifecycleSystemTests
 
     private int BodyMemberCount(Entity body)
     {
-        if (!entityManager.HasBuffer<BodyMember>(body))
+        if (!entityManager.Exists(body) || !entityManager.HasBuffer<BodyMember>(body))
         {
             return 0;
         }
 
         return entityManager.GetBuffer<BodyMember>(body).Length;
+    }
+
+    private int CountBodies<TScope>() where TScope : unmanaged, IComponentData
+    {
+        return Count<BodyTag<TScope>>();
+    }
+
+    private int CountMembership<TScope>(Entity member) where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyTag<TScope>), typeof(BodyMember));
+        using var bodies = query.ToEntityArray(Allocator.Temp);
+        var count = 0;
+
+        for (int i = 0; i < bodies.Length; i++)
+        {
+            if (BodyContains(bodies[i], member))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private Entity FindBodyContaining<TScope>(Entity member) where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyTag<TScope>), typeof(BodyMember));
+        using var bodies = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < bodies.Length; i++)
+        {
+            if (BodyContains(bodies[i], member))
+            {
+                return bodies[i];
+            }
+        }
+
+        return Entity.Null;
+    }
+
+    private Entity GetSingleBody<TScope>() where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyTag<TScope>), typeof(BodyMember));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        Assert.That(entities.Length, Is.EqualTo(1));
+        return entities[0];
     }
 
     private Entity GetSingleEntity<T>() where T : unmanaged, IComponentData
@@ -561,14 +738,6 @@ public sealed class BodyLifecycleSystemTests
         using var entities = query.ToEntityArray(Allocator.Temp);
         Assert.That(entities.Length, Is.EqualTo(1));
         return entities[0];
-    }
-
-    private bool FirstEventHasTransient<T>() where T : unmanaged, IComponentData
-    {
-        using var query = entityManager.CreateEntityQuery(typeof(T));
-        using var entities = query.ToEntityArray(Allocator.Temp);
-        Assert.That(entities.Length, Is.GreaterThan(0));
-        return entityManager.HasComponent<TransientEventTag>(entities[0]);
     }
 
     private int Count<T>() where T : unmanaged, IComponentData
