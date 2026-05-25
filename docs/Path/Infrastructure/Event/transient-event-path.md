@@ -1,4 +1,4 @@
-# Transient Event 路径
+﻿# Transient Event 路径
 
 ## 目的
 
@@ -17,24 +17,28 @@ Transient Event 是 ECS 内一次性事件的底层基础设施。
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Infrastructure/Event/EventComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Event/TransientEventWriter.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Event/EventCleanupSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Components/EventComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Systems/TransientEventWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Systems/EventCleanupSystem.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 ```
 
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：TransientEventTag、TransientEventWriter、EventCleanupSystem 和 EditMode 测试需要通过 ECS asmdef 编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：SimulationTickSystem 通过 TransientEventWriter 创建 TickPipelineEvent，并由 EventCleanupSystem 清理。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：DeferredDestroySystem 通过 TransientEventWriter 创建 EntityDestroyingEvent / EntityDestroyedEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：TreeLifecycleSystem 通过 TransientEventWriter 创建 Tree 生命周期事件。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 后续 Result / Trace 事件会复用 TransientEventWriter，不新增事件分发路径。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：BehaviorRequest、BehaviorResult、BehaviorResolveResult、BehaviorRequestTerminal、BehaviorResultConsumed、BehaviorResultClosed 与 BehaviorRequestLifecycleConflict 是跨 tick / service 状态组件，不依赖 transient event 存活；Resolver 成功或失败都不调用 TransientEventWriter，也不直接创建 BehaviorResult；request-result lifecycle / cleanup 也不把 result 做成 transient event，后续 Trace 事件才复用 TransientEventWriter。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Consequence Resolve 和 Plan Arbitration 不创建 transient event；blocked、failed 和 loser detail 当前写入 BehaviorRequestTerminal.Detail，后续 Trace 如需事件化必须复用 TransientEventWriter。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push ready tick 链路不创建 transient event 或 EventBus；push-created、blocked、failed 和 causality 当前使用 request 组件 / terminal detail 表达。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body lifecycle systems 通过 TransientEventWriter 创建 `BodyCreatedEvent<TScope>` / `BodyChangedEvent<TScope>` / `BodyMergedEvent<TScope>` / `BodySplitEvent<TScope>` / `BodyDestroyedEvent<TScope>`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation cue 应复用 TransientEventTag / TransientEventWriter / EventCleanupSystem，不新增 EventBus；真实 cue bridge 后续接入，第一版允许测试手动创建 cue。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 不创建 transient event；后续 Trace 如需事件化必须复用 TransientEventWriter。
 
 ## 当前组件
 
@@ -71,7 +75,8 @@ TransientEventWriter 不负责事件排序
 TransientEventWriter 不负责事件树
 TransientEventWriter 当前不写 EventMeta / RequestId / Result / Trace
 EventCleanupSystem 不按具体事件类型硬编码
-跨 tick 等待不能依赖 transient event 存活，后续应使用 RequestId / Result 状态
+跨 tick 等待不能依赖 transient event 存活，当前 Behavior Runtime 使用 BehaviorRequestId / BehaviorRequest / BehaviorResult / BehaviorResultConsumed / BehaviorResultClosed / BehaviorRequestLifecycleConflict 状态组件；Program Runtime 的 request/result yield-resume 继续使用跨 tick 状态，不把 Result 做成 transient event。Behavior Propagation Resolver 只在 BehaviorRequest 上写 BehaviorResolveResult、BehaviorRequestTerminal 和候选 buffer，不创建 transient event，也不直接创建 BehaviorResult。BehaviorRequestResultLifecycleSystem / CleanupSystem 只创建、关闭或清理跨 tick 状态组件，不调用 TransientEventWriter。
+Behavior Consequence Plan v0 只写 plan / effect / terminal，不创建 transient event，也不直接创建 BehaviorResult；Behavior Commit v0 只写 GridPosition、BehaviorCommitApplied、plan Applied 状态和 BehaviorRequestTerminal，不创建 transient event，也不直接创建 BehaviorResult；需要解释 plan / commit 成败原因时，第一版通过 terminal detail 或后续 Trace 设计处理。
 ```
 
 ## 当前生产者
@@ -110,7 +115,7 @@ BehaviorPresentationCueBridgeSystem
 
 ```text
 还没有 EventMeta / EventId / ParentEventId
-还没有 RequestId / Result 回链
+RequestId / Request / Result 回链已有 Behavior Runtime 的最小跨 tick 状态组件；Result consumed / closed / duplicate conflict / cleanup 已接入，事件 meta / trace 尚未接入
 还没有 Trace
 非法请求仍然多数静默消费
 ```
@@ -118,9 +123,9 @@ BehaviorPresentationCueBridgeSystem
 ## 下一步
 
 ```text
-1. 在 Behavior VM 前设计 RequestId / Result 回链
-2. 在需要解释失败时增加 rejected result 或 trace
-3. 如果需要调试因果链，再在 TransientEventWriter 后续扩展 EventMeta
+1. 在需要解释失败因果链时增加 trace
+2. 如果需要调试因果链，再在 TransientEventWriter 后续扩展 EventMeta
+3. 后续独立定义 BehaviorResult 与 transient trace 的桥接关系
 ```
 
 ## 测试清单
@@ -133,4 +138,8 @@ EventCleanupSystem_DestroysWriterCreatedEvent
 EventCleanupSystem_DestroysTransientEventsWithoutKnowingEventType
 GenericBodyScope_EventsUseTransientEventWriter
 GenericBodyScope_EventsIdentifyScope
+BehaviorPropagationResolver_DoesNotWriteWorldFactsDirectly
+BehaviorRequestLifecycle_DoesNotWriteWorldFactsDirectly
+BehaviorConsequencePlan_ResolveAndArbitrationDoNotWriteAuthorityFacts
+BehaviorCommit_DoesNotCreateTransientEvent
 ```

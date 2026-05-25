@@ -16,28 +16,36 @@
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Infrastructure/Destroy/DestroyComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Infrastructure/Destroy/DestroyEvents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Infrastructure/Event/EventComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Destroy/EntityLifecycle.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Destroy/DeferredDestroySystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Event/TransientEventWriter.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Tick/SimulationTickSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Event/EventCleanupSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Destroy/Components/DestroyComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Destroy/Components/DestroyEvents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Components/EventComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Destroy/Systems/EntityLifecycle.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Destroy/Systems/DeferredDestroySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/Systems/RuntimeDebugEntityDestroySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Systems/TransientEventWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Tick/Systems/SimulationTickSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Systems/EventCleanupSystem.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 ```
 
 ## 依赖了谁
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Deferred Destroy 组件和系统需要通过 DG_ECS_Client.ECS asmdef 编译
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Deferred Destroy 使用当前 World 的 SimulationTick 计算 RequestedTick 和 DestroyOnTick，并通过 TickPipelineEvent.Cleanup 获得消费授权
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：DeferredDestroySystem 通过 TransientEventWriter 创建 EntityDestroyingEvent / EntityDestroyedEvent，并依赖 EventCleanupSystem 清理瞬时事件
 
 ## 被谁依赖
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Tree subtree delete 的真实销毁边界应接入 Deferred Destroy
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：GraphDestroyRequest 通过 DestroyRequest 延迟销毁 relation edge，保留清理外部引用窗口
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 未来通过 EntityLifecycle 判断实体可操作性和提交删除请求
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：GridSpatialIndex 构建需要通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 entity，避免已逻辑死亡对象继续出现在空间查询中。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 当前通过 EntityLifecycle.CanUse 判断 Actor / Target / edge / endpoint / body 可用性，但不调用 TryRequestDestroy；Behavior VM 未来提交删除请求时仍必须走 EntityLifecycle.TryRequestDestroy。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 通过 EntityLifecycle.CanUse 判断 body、member 和 GridSpatialIndex blocker 是否可用；blocked / failed 只写 request terminal，不直接写 PendingDestroy 或 DestroyRequest。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 EntityLifecycle.CanUse 判断 body、member、push subject 和 blocker 可用性；blocked / push-created / failed 不写 DestroyRequest 或 PendingDestroy。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：scoped Body 成员、对应 scope 的传播边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 延迟销毁。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 使用 EntityLifecycle.CanUse 判断 source 可用性，Graph destroy 仍通过 GraphLifecycleSystem 和 Deferred Destroy 落地。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 EntityLifecycle.CanUse 判断 plan target 可用性，target PendingDestroy 时只让 request 进入 CommitFailed，不直接写 PendingDestroy 或 DestroyRequest。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug destroy 只通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，不直接 DestroyEntity 或写 PendingDestroy。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Delete Request 复用 runtime debug destroy request，后续通过 EntityLifecycle.TryRequestDestroy 和 Deferred Destroy 落地。
 
 ## 当前组件
 
@@ -129,6 +137,7 @@ RigidBodyLifecycleSystem / HealthBodyLifecycleSystem 废弃旧 Body entity 时�
 Tree subtree delete 还没有真正接入 Deferred Destroy
 非法 DestroyRequest 目前只消费，不产生 rejected event / trace
 后续新外部入口需要统一使用 EntityLifecycle.CanUse / TryRequestDestroy
+RuntimeDebugEntityDestroySystem 已接入 EntityLifecycle.TryRequestDestroy
 ```
 
 ## 下一步
@@ -161,7 +170,11 @@ EntityLifecycle_CanUseExistingNonPendingEntity
 EntityLifecycle_RejectsPendingDestroyEntity
 EntityLifecycle_TryRequestDestroyCreatesDestroyRequest
 EntityLifecycle_TryRequestDestroyRejectsPendingTarget
+BehaviorPropagationResolver_DoesNotWriteWorldFactsDirectly
 GenericBodyScope_ObsoleteBodyUsesDeferredDestroy
 RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
 HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
+RuntimeDebugDestroyEntity_CreatesDestroyRequestThroughEntityLifecycle
+RuntimeDebugDestroyEntity_SkipsPendingDestroyTarget
+RuntimeDebugDestroyEntity_DoesNotDestroyTargetDirectly
 ```

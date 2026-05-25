@@ -1,4 +1,4 @@
-﻿# 行为 VM、仲裁与运动求解目标
+﻿# 行为 VM、仲裁与后果求解目标
 
 ## 目标
 
@@ -15,7 +15,7 @@
 -> 编译成 Gameplay VM Program
 -> VM 输出请求
 -> ECS 仲裁
--> Body / Motion Resolve 求解复杂后果
+-> Body / 行为后果求解处理复杂后果
 -> Commit 写权威事实
 ```
 
@@ -28,11 +28,25 @@
 ```text
 VM 负责想做什么
 ECS 仲裁负责能不能尝试
-Motion Resolve 负责会发生什么运动后果
+行为后果求解负责会发生什么运动后果
 Plan Arbitration 负责多个后果计划如何并存或互斥
 Commit 负责世界真实发生
 Trace 负责解释为什么发生或没发生
 ```
+
+当前 Behavior Service 的主阶段应收敛为：
+
+```text
+Runtime / Request
+Resolver
+Claim Arbitration
+Consequence Resolve
+Plan Arbitration
+Commit
+Result Lifecycle
+```
+
+`RequestDeclaration`、Resolver declaration / count reset、`ClaimMapping`、`TagPolicy` 是内部 stage 或 adapter，不是和这些主阶段并列的新层。它们不能绕过 Plan / Commit 写事实，也不能成为新的 request / result 路径。
 
 VM 不直接写 ECS 事实。
 
@@ -91,7 +105,7 @@ GameplayEffect
 接收 GameplayRequest
 执行行为仲裁
 执行 ability 生命周期和打断
-执行 Motion Resolve
+执行行为后果求解
 执行 Plan Arbitration
 执行 Commit
 记录 ResultEvent / Trace
@@ -156,13 +170,40 @@ rope 拉动
 多格物体目标格验证
 ```
 
-这些交给 Motion Resolve。
+这些交给行为后果求解。
 
 ## Claim
 
 Claim 是行为或计划要占用的资源锁。
 
 父子关系本身不决定互斥。
+
+当前已落地的是 Claim Candidate 和 Claim Arbitration v0。它们共同属于 Claim Arbitration 主阶段：Claim Candidate / ClaimMapping 是内部 candidate build stage，Claim Arbitration v0 才做 exclusive 资源互斥裁决。Tag gate / interrupt policy 属于 Runtime / Request 的 request gate / execution policy，不属于 Claim，也不写权威 tag 事实。
+
+Claim Candidate 的职责是把 resolver 输出转换成资源锁候选：
+
+```text
+BehaviorResolvedBody
+-> ActionSlot(body)
+-> MotionSlot(body)
+
+BehaviorResolvedMember
+-> CurrentGridCell(member 当前 GridPosition)
+-> RotationSlot(member)
+
+BehaviorResolvedEdge
+-> TagWrite(edge)
+```
+
+Claim 只处理“能否尝试”的执行资源锁。目标格占用、写 `GridPosition`、MoveTarget 或后续 push / rope / relation effect 的已求解后果冲突，必须由 Consequence Resolve 写 `BehaviorPlanConflictKey`，再交给 Plan Arbitration。Claim candidate 不能被当成 plan conflict key 的替代品。
+
+Claim candidate build 运行在 `BehaviorClaimCandidateBuildSystemGroup`，只写在同一个 `BehaviorRequest` entity 上，不选择 winner，不拒绝冲突败者，不做 motion resolve，不创建 `BehaviorResult`。当前 v0 mapper 保留 Body / Member / Edge 到 `BehaviorClaimResourceKind` 的映射；新增 mapper 可以先输出 `BehaviorClaimCandidate`，中心 mapper 只在最终没有任何 candidate 时标记 `BehaviorRequestTerminal(ClaimFailed)`，由 request-result lifecycle 统一产生结果。
+
+Claim Arbitration v0 消费同 tick 已生成的 `BehaviorClaimCandidate`，按具体资源 key 做 exclusive winner 选择。winner 在原 request entity 上获得 `BehaviorAcceptedClaimIntent`；loser 只标记 `BehaviorRequestTerminal(ArbitrationFailed)` 并记录非权威 resource key detail，最终 `BehaviorResult` 仍由 request-result lifecycle 统一产生。仲裁本身不写 GridPosition、TreeChild、GraphEdge、BodyMember 等权威事实，也不创建 transient event。
+
+`BehaviorAcceptedClaimIntent` 不是事实，也不是最终成功。它只表示该 request 在当前资源锁裁决中可以进入后续行为后果求解 / 具体规则系统。后续规则仍可能因为 blocker、距离、免疫、消耗、目标失效或策略 gate 失败而 terminal。
+
+Claim 资源锁长期必须可配置。Resolver output 只说明“解析到了哪些候选对象”；`RequestTypeId` 或行为配置决定本 request 需要锁哪些资源、锁当前格还是目标格、是否锁 tag / attribute / structure write、是否允许 additive / merge / queue。当前 `BehaviorClaimResourceKind` 是 v0 的最小枚举，不是最终扩展模型。
 
 Claim 要落到真正冲突的资源上：
 
@@ -171,7 +212,9 @@ ActionSlot(Entity)
 AbilitySlot(Entity)
 MotionSlot(Entity)
 RotationSlot(Entity)
-GridCell(cell)
+CurrentGridCell(cell)
+TargetGridCell(cell)
+AffectedGridCell(cell)
 HealthWrite(Entity)
 TagWrite(Entity, Tag)
 StructureWrite(Entity)
@@ -183,8 +226,8 @@ AnimationChannel(Entity, Channel)
 ```text
 Car Move
   Claim MotionSlot(Car)
-  Claim GridCell(10,5)
-  Claim GridCell(11,5)
+  Claim TargetGridCell(10,5)
+  Claim TargetGridCell(11,5)
 
 Wheel Spin
   Claim RotationSlot(WheelFL)
@@ -208,7 +251,7 @@ Wheel Move
 
 会冲突。
 
-第一阶段 claim 可以先做 Exclusive，后续再支持：
+第一阶段 claim 已先做 Exclusive。一个 request 只要任意资源 claim 输掉，就整体进入 `ArbitrationFailed`，避免部分 accepted intent 继续下游。后续再支持：
 
 ```text
 Additive
@@ -217,9 +260,15 @@ MaxOnly
 Queue
 ```
 
-## Motion Resolve
+`ArbitrationFailed` 后续应记录更细的非权威调试信息，例如失败的 resource key、winner request id、双方 priority 和 tie-break 来源。该信息属于 Trace / Result detail，不是权威事实。
 
-Motion Resolve 是离散格子玩法物理层。它面向 Body，而不是分叉处理单个 entity 和组合刚体。
+## Behavior Consequence Resolve
+
+Behavior Consequence Resolve 是 Service / Behavior 内部的离散格子玩法后果求解阶段。它面向 Body，而不是分叉处理单个 entity 和组合刚体。
+
+它不是独立 Motion 层，不新增并行管线，也不写权威事实。所有权威事实仍由 Commit 或具体规则系统写入。
+
+当前 v0 已落地通用 `BehaviorConsequencePlan` / `BehaviorGridDisplacementEffect` / `BehaviorPlanConflictKey` envelope，并用 rigid body grid displacement rule 验证该层。v0 只处理已经获得 `BehaviorAcceptedClaimIntent` 的 request，只读取 `BehaviorResolvedBody` / `BehaviorResolvedMember`、`GridPosition` 和 `GridSpatialIndex` blocker 快照；自身旧格不算 blocker，外部 blocker 只让 request 进入 `BehaviorRequestTerminal(Blocked, ConsequenceBlocked)`。每个 grid displacement effect 会声明 `WriteGridPosition`、`OccupyGridCell` 和 `MoveTarget` conflict key。v0 不实现 push、rebound、rope 或 rotate。
 
 它负责：
 
@@ -242,7 +291,7 @@ Blocker 阻挡
 我想释放技能
 ```
 
-Motion Resolve 决定后果：
+行为后果求解决定后果：
 
 ```text
 移动成功
@@ -258,7 +307,7 @@ Body 成员一起移动
 
 Push 可以来自主动请求，也可以来自 Move 撞到东西。
 
-统一进入 Motion Resolve。
+统一进入行为后果求解。
 
 示例：
 
@@ -269,9 +318,26 @@ B Pushable
 => 生成 PushAttempt
 ```
 
+Move / Push 第一版业务目标选择分 tick request 连锁：Move 或 Push 命中可推动 blocker 时，不在当前 request 内递归求解整条链，而是创建带 ready tick 的标准 PushRequest。后续 PushRequest 必须通过 request gate 后重新经过 Resolver、Claim Arbitration、Consequence Resolve、Plan Arbitration、Commit 和 Result Lifecycle，并按后续 tick 的当前权威事实重新判定。
+
+当前 v1 已落地为 `docs/Path/Service/Behavior/move-push-business-path.md`：Move / Push consequence resolve 只在当前 request 内生成当前 step 的 plan / terminal，或创建后续标准 PushRequest；下游位移不进入当前 request plan。
+
+因此，Plan 仍然只是单个 request 在当前 tick 的后果聚合点：
+
+```text
+当前 request 能移动
+-> 当前 plan 写本 request 的 GridDisplacement plan item 和 conflict key
+
+当前 request 需要传播 push
+-> 当前 request 创建带 ready tick 的标准 PushRequest
+-> 不把 downstream push 的位移写进当前 plan
+```
+
+同 tick 原子推整条链属于 `AtomicPushChain` 后续能力，不进入分 tick push v1。
+
 ### Rebound
 
-反弹是 Motion Resolve 的结果。
+反弹是行为后果求解的结果。
 
 示例：
 
@@ -312,11 +378,46 @@ B 往哪个方向移动
 
 ```text
 Priority 高者优先
-Priority 相同看 Force
-Force 相同看 StableEntityId
+Priority 相同看 StableSortKey
+StableSortKey 相同看 RequestId
 保证确定性
-失败计划生成 Blocked / Rebound / Interrupted event
+失败计划写 BehaviorRequestTerminal(Rejected, PlanRejected)
 ```
+
+当前 Plan Arbitration v0 只处理 GridDisplacement 的 exclusive 冲突：同一 request 多 plan、同一 `WriteGridPosition` key、同一 `OccupyGridCell` key、同一 `MoveTarget` key。它只读取 conflict key、priority、stable sort、request id 和 plan id，不看行为类型，也不从 effect 或 ECS query 顺序临时猜 winner。它只把 plan 标记为 Accepted / Rejected，不写 GridPosition，不创建 BehaviorResult，也不创建 transient event。
+
+## Commit
+
+Commit 是行为链路中把已批准、已求解计划提交为权威事实的边界。它不负责“想做什么”、不负责资源锁仲裁，也不负责 move / push / rebound / rope / blocker 求解。
+
+Commit v0 的边界是：
+
+```text
+输入：Plan Arbitration 接受的 BehaviorConsequencePlan + BehaviorGridDisplacementEffect
+第一版事实写入：GridPosition
+成功回链：BehaviorRequestTerminal(Succeeded) -> request-result lifecycle -> BehaviorResult(Succeeded)
+失败回链：BehaviorRequestTerminal(Failed, CommitFailed) -> request-result lifecycle -> BehaviorResult(Failed)
+tick 授权：TickPipelineEvent.Flags 包含 Commit
+```
+
+Commit 不能把 `BehaviorAcceptedClaimIntent` 直接当作可写事实。accepted intent 只表示 request 通过资源锁仲裁，可以进入后续规则求解；没有显式计划时，Commit 不推导目标格、不执行移动、不做 blocker 判断。
+
+当前 Commit v0 已迁移为 `BehaviorConsequencePlan` / `BehaviorGridDisplacementEffect` / `BehaviorCommitApplied` / `BehaviorGridPositionCommitSystem`。系统只消费 accepted GridDisplacement plan，并在写入前重新校验每个 effect target 可用、仍在 FromCell 且 request 仍有 accepted intent；任一 effect 失败时不写任何 partial GridPosition。
+
+Commit v0 不承担：
+
+```text
+Rigid Move Consequence Resolve
+push / rebound / rope
+Plan Arbitration winner 选择
+Trace 事件化
+GA result branch
+runtime 恢复
+BehaviorResult 直接创建
+Tree / Graph / Body / Destroy / GameplayTag 权威事实写入
+```
+
+后续扩展 tag、attribute、effect、structure change、destroy、trace delta 或 rollback delta 时，仍需要独立 OpenSpec 明确事实边界、测试和手动验证。
 
 ## Tag、Attribute、Effect、Event
 
@@ -357,6 +458,17 @@ StructureFact
 ```
 
 GameplayTag 推荐用 id 存储，不为每个 tag 写一个 ECS struct。
+
+当前 Behavior Tag Policy 只定义行为策略词表：
+
+```text
+GrantedTags：行为策略上声明会授予的 tag，但当前层不写权威 tag。
+BlockedByTags：命中 observed tag 时阻止 request 继续推进，并通过 request-result lifecycle 回链。
+InterruptByTags：命中 observed tag 时生成 BehaviorControlRequest(Interrupt)，复用 runtime control 入口。
+RemovedTags：行为结束边界要移除的策略记录，但当前层不直接移除权威 tag。
+```
+
+`BehaviorTagPolicyObservedTag` 是第一版测试视图，不是完整 GameplayTag 存储。后续完整 tag / effect 系统接入时，行为层应读取权威 tag fact 或快照窗口，而不是让 policy 层成为权威事实来源。
 
 ## Grid 事实
 
@@ -481,9 +593,9 @@ push chain 怎么传递
 ```text
 VM 选择 MoveRight
 Proposal 仲裁成功
-MotionResolve 撞到 Reflector
+ConsequenceResolve 撞到 Reflector
 Rebound 尝试失败，因为左边有 Wall
-最终 MotionPlan Blocked
+最终 ConsequencePlan Blocked
 ```
 
 第一阶段可以 debug-only。
@@ -525,7 +637,7 @@ public struct StableEntityId : IComponentData
 Priority desc
 Tick asc
 StableEntityId asc
-RequestSequence asc
+RequestId(RuntimeId, LocalSequence) asc
 ```
 
 随机数：
@@ -552,7 +664,7 @@ Commit 集中写事实
 VM 只输出请求
 ECS Commit 是唯一事实写入层
 行为仲裁只决定行动权和打断，不求解完整运动
-Motion Resolve 处理 move / push / rebound / rope / Body
+行为后果求解处理 move / push / rebound / rope / Body，且不作为独立 Motion 层
 Plan Arbitration 能处理多个运动计划冲突
 Claim 落到具体资源
 Tag 不再是唯一状态系统
@@ -574,18 +686,21 @@ Vm_EmitsSerializableRequest
 Arbitration_AcceptsHigherPriorityActionSlot
 Arbitration_AllowsNonConflictingClaims
 Arbitration_RejectsConflictingMotionSlot
-Motion_MoveSucceeds_WhenTargetCellFree
-Motion_MoveBlocks_WhenExternalBlockerExists
-Motion_MultiCellMoveIgnoresOwnOldCells
-Motion_PushChainMovesTailFirst
-Motion_PushChainBlocksAtomically
-Motion_ReboundCreatesReverseAttempt
-Motion_ReboundBlocks_WhenReverseCellBlocked
+BehaviorTagPolicy_BlockedRequestUsesRequestResultLifecycle
+BehaviorTagPolicy_InterruptTagDrivesControlRequest
+BehaviorTagPolicy_DoesNotWriteWorldFactsDirectly
+Consequence_MoveSucceeds_WhenTargetCellFree
+Consequence_MoveBlocks_WhenExternalBlockerExists
+Consequence_MultiCellMoveIgnoresOwnOldCells
+Consequence_PushChainMovesTailFirst
+Consequence_PushChainBlocksAtomically
+Consequence_ReboundCreatesReverseAttempt
+Consequence_ReboundBlocks_WhenReverseCellBlocked
 PlanArbitration_ChoosesDeterministicWinner
 GridPresence_DoesNotBlockWithoutGridBlocker
 GridLayer_SortsSameCellEntities
 Trace_RecordsRejectedClaim
-Trace_RecordsMotionBlockReason
+Trace_RecordsConsequenceBlockReason
 Network_RequestSort_IsDeterministic
 Network_CommitDelta_CanRestoreSnapshot
 ```
@@ -597,7 +712,7 @@ Network_CommitDelta_CanRestoreSnapshot
 2. 识别系统生成组合体
 3. VM 输出 MoveRequest
 4. 行为仲裁接受请求
-5. Motion Resolve 展开多格结构
+5. 行为后果求解展开多格结构
 6. 自身旧格不算 blocker
 7. 外部 blocker 阻挡时整体不动
 8. 放置 Reflective 实体

@@ -1,4 +1,4 @@
-# Relation Protocol 路径
+﻿# Relation Protocol 路径
 
 ## 目的
 
@@ -18,7 +18,7 @@ Relation 内部系统继续负责事实落地、生命周期和派生索引
 ```text
 Behavior Resolver
 Gameplay Request
-Motion Resolve
+行为后果求解
 Commit
 Presentation materialization
 runtime scope registry
@@ -29,17 +29,18 @@ EventBus
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Protocol/RelationCrud.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Protocol/RelationProtocolComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Protocol/RelationProtocolGenericRegistrations.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/ScopedBodySourceCommandSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/BodySourceCommandSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/RelationCrud.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/RelationProtocolComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/RelationProtocolGenericRegistrations.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceCommandSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/BodySourceCommandSystems.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 ```
 
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Relation Protocol 组件、系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Tree attach / detach / move / destroy subtree command 只落成 Tree lifecycle request，TreeLifecycleSystem 仍是 Tree 权威事实写入者。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Graph create / retag / destroy command 只落成 Graph lifecycle request，GraphLifecycleSystem 仍是 GraphEdge 与 edge semantic tag 的权威写入者。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body source declare / revoke command 只改变 `BodySourceTag<TScope>`，后续 scoped Body 仍由 Body lifecycle materialize。
@@ -49,7 +50,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body 对外 source 声明收口到 Relation Protocol 的 declare / revoke request，避免外部直接写 `BodySourceTag<TScope>`。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior / Resolver 后续只能通过 Relation Protocol 提交 Relation 变更，不直接写底层 Relation 事实、dirty tag 或生命周期细节。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 当前通过 declaration validation 与 concrete strategy systems 只读 Relation public facts，不调用 Relation Protocol CRUD 写入口；后续 Behavior / Resolver 若要提交 Relation 变更，只能通过 Relation Protocol，不直接写底层 Relation 事实、dirty tag 或生命周期细节。
 
 ## 当前对外写入口
 
@@ -172,6 +173,8 @@ DestroyRequest
 
 `GraphIncidentEdge` 是只读派生索引，不是 Graph 权威事实。Graph 权威事实仍是 `GraphEdge` 加 edge semantic components。
 
+Behavior Propagation Resolver v0 已接入这条只读边界：declaration validation 只读 request marker，concrete strategy systems 读取 `GraphIncidentEdge`、`GraphEdge`、edge semantic tag、`BodyTag<TScope>` 和 `BodyMember` 输出候选；它不调用 `RelationCrud`，不调用 Graph / Body source command helper，不提交 Relation 写请求。
+
 ## 当前边界
 
 ```text
@@ -189,7 +192,7 @@ Relation Protocol 不新增独立缓存管线
 ## 当前问题
 
 ```text
-Relation Protocol 只有最小 CRUD helper，没有 resolver 查询 helper。
+Relation Protocol 只有最小 CRUD helper，没有 resolver 查询 helper；当前 Behavior Propagation Resolver 直接读取 public facts，不把 Protocol 扩展成 Service resolver。
 Body lifecycle 旧底层测试仍可以直接设置 BodySourceTag<TScope> 来覆盖内部事实系统。
 非法 Relation Protocol request 当前静默消费，不产生 rejected event / trace。
 ```
@@ -197,8 +200,8 @@ Body lifecycle 旧底层测试仍可以直接设置 BodySourceTag<TScope> 来覆
 ## 下一步
 
 ```text
-1. 后续 Behavior Resolver 接入时只消费 Relation Protocol 和 public read-only facts。
-2. 如果需要 query helper，只提供只读判断，不写 Relation 权威事实。
+1. 后续 Behavior / Resolver 若需要 query helper，只提供只读判断，不写 Relation 权威事实。
+2. 后续 Behavior / Resolver 若需要提交 Relation 变更，仍通过 RelationCrud 创建 request。
 3. 如果需要 rejected trace，通过独立 OpenSpec 设计统一失败结果或 trace。
 ```
 

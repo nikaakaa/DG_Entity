@@ -1,4 +1,4 @@
-# Body 路径
+﻿# Body 路径
 
 ## 目的
 
@@ -22,20 +22,20 @@ HealthBodyScopeTag
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/GenericBodyComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyScopeComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyGenericComponentRegistrations.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/GenericBodyEvents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Body/BodyGenericEventRegistrations.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodySourceDirtySystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodyGraphDirtySystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodyDirtyFromDestroySystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/ScopedBodyLifecycleSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/RigidBodyScopeSystems.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Body/HealthBodyScopeSystems.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/ScopedBodySourceCommandSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Protocol/BodySourceCommandSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Components/BodyComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Components/GenericBodyComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Components/BodyScopeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Components/BodyGenericComponentRegistrations.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Components/GenericBodyEvents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Components/BodyGenericEventRegistrations.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/ScopedBodySourceDirtySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/ScopedBodyGraphDirtySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/ScopedBodyDirtyFromDestroySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/ScopedBodyLifecycleSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/RigidBodyScopeSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/HealthBodyScopeSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceCommandSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/BodySourceCommandSystems.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BodyLifecycleSystemTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 ```
@@ -45,6 +45,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Relation Body 组件、系统和 EditMode 测试需要通过 ECS asmdef 编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Body 不表达 ownership，Tree 提供结构身份、保存边界和删除边界；Body resolver 后续需要能从 Tree 查结构上下文。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Body lifecycle 读取 `GraphEdge` 与 scope 对应 edge tag；Graph 只提供边事实，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Rigid / Health SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在 TickPipelineEvent 授权阶段工作，Lifecycle 只在存在对应 `BodyDirtyTag<TScope>` 时 reconcile Body。
@@ -54,7 +55,10 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 
 ## 被谁依赖
 
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 后续的 push / force / move intent 应显式解析到 `Body<TScope>`，而不是 Subject。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 TargetScopedBody / IncidentEdgeScopedBody concrete strategy systems 只读 `BodyMemberOwner<TScope>`、`BodyTag<TScope>` 和 `BodyMember`，把 Actor / Target / candidate member 解析到候选 Body 与成员；后续 push / force / move intent 仍应通过 candidate 进入 claim / motion，而不是直接依赖 Subject。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Rigid body grid displacement rule 只读取 resolver 输出的 Body<RigidBodyScopeTag> 和 BehaviorResolvedMember 作为多 member displacement effect 来源，不写 Body 权威事实或 dirty tag。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 claim、consequence 和 commit。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：MovePushDebug playtest 只创建最小 RigidBody 测试事实，供 Move / Push 调试入口验证现有 Body resolver 链路。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 复用 Body scope、source tag、dirty tag 和 scoped lifecycle 作为底层落地事实。
 
 ## 当前组件
@@ -65,11 +69,12 @@ BodyTag<TScope>
 BodyMember
 BodySourceTag<TScope>
 BodyDirtyTag<TScope>
+BodyMemberOwner<TScope>
 RigidBodyScopeTag
 HealthBodyScopeTag
 ```
 
-`BodyTag` 和 `BodyMember` 保留在 `BodyComponents.cs`。`BodyTag<TScope>`、`BodySourceTag<TScope>` 和 `BodyDirtyTag<TScope>` 放在 `GenericBodyComponents.cs`。`RigidBodyScopeTag`、`HealthBodyScopeTag` 放在 `BodyScopeComponents.cs`。
+`BodyTag` 和 `BodyMember` 保留在 `BodyComponents.cs`。`BodyTag<TScope>`、`BodySourceTag<TScope>`、`BodyDirtyTag<TScope>` 和 `BodyMemberOwner<TScope>` 放在 `GenericBodyComponents.cs`。`RigidBodyScopeTag`、`HealthBodyScopeTag` 放在 `BodyScopeComponents.cs`。
 
 `BodyTag` 是所有 Body entity 的统一查询标记。`BodyTag<TScope>` 表达具体 scope。`BodyMember` 不泛型化，因为 scope 已在 body entity 上表达。
 
@@ -82,6 +87,8 @@ BodySourceTag<RigidBodyScopeTag>
 BodySourceTag<HealthBodyScopeTag>
 BodyDirtyTag<RigidBodyScopeTag>
 BodyDirtyTag<HealthBodyScopeTag>
+BodyMemberOwner<RigidBodyScopeTag>
+BodyMemberOwner<HealthBodyScopeTag>
 ```
 
 旧 `BodySourceTag`、`BodyDirtyTag`、`SingleEntityBodyTag`、`HardBodyTag` 已删除。单体 Body 用 `BodyMember.Length == 1` 判断，不保留额外调试标签。
@@ -143,6 +150,21 @@ RelationCrud.RevokeBodySource<TScope>(source)
 
 外部 Behavior / Resolver 不应直接添加或移除 `BodySourceTag<TScope>`，也不应直接写 `BodyDirtyTag<TScope>`。
 
+Behavior Propagation Resolver 当前只读 Body public facts，具体求解已拆到 concrete strategy systems：
+
+```text
+TargetScopedBody
+-> 通过 BodyMemberOwner<TScope> 查找包含 Target 的 Body<TScope>
+-> 输出 BehaviorResolvedBody / BehaviorResolvedMember
+
+IncidentEdgeScopedBody
+-> 通过 BodyMemberOwner<TScope> 查找 origin 所在 Body<TScope>
+-> 从 origin body 的 BodyMember 读取 GraphIncidentEdge
+-> 通过 BodyMemberOwner<TScope> 把 edge 另一端解析回同一 TScope 的 candidate Body
+```
+
+Resolver 不写 `BodyMember`，不写 `BodyMemberOwner<TScope>`，不写 `BodyDirtyTag<TScope>`，不写 `BodySourceTag<TScope>`，不创建或销毁 Body entity。Body lifecycle 和 `ScopedBodyMemberOwnerIndexSystem<TScope>` 仍是 Body 权威事实与派生索引的 materialize / reconcile 路径。
+
 ```text
 BodySourceTag<TScope> entity 出现
 -> scope 对应 SourceDirty system 检测到可用 source 没有 BodyMember 覆盖
@@ -150,6 +172,7 @@ BodySourceTag<TScope> entity 出现
 -> scope 对应 Lifecycle system reconcile Body<TScope>
 -> 创建带 BodyTag + BodyTag<TScope> 的 Body entity
 -> 写 BodyMember(entity)
+-> scope 对应 MemberOwnerIndex system 重建 BodyMemberOwner<TScope>
 -> 通过 TransientEventWriter 产生 BodyCreatedEvent<TScope>
 ```
 
@@ -202,7 +225,7 @@ scope lifecycle 复用现有 transient event 系统，不新增事件分发路�
 
 ```text
 BodyMember 位移 request / solver / commit
-Behavior VM resolver
+BehaviorRequest 的 request type / payload 到 resolver marker 的配置生成 / payload 解释
 真实 Health commit、伤害结算或生命值共享事实写入
 Presentation cue 迁移到 Body result
 复杂 Body 合并 / 拆分状态迁移
@@ -212,9 +235,9 @@ Body Result / Event 与 BehaviorRuntime 的 RequestId 回链
 ## 下一步
 
 ```text
-1. 通过独立 OpenSpec 设计 Body resolver，要求行为请求显式声明 `TScope`。
+1. 通过独立 OpenSpec 设计 BehaviorRequest 的 request type / payload 到 resolver marker 的配置生成，让行为请求显式声明 strategy marker、`BehaviorResolveScope<TScope>` 和 EdgeFilter marker。
 2. 新增显式 scope 的 BodyMember 位移 request / result。
-3. 在 Behavior VM 中消费 `ResolveBody<TScope>(target)` 结果。
+3. 在 Claim / 行为后果求解中消费 resolver candidate。
 4. 将 Presentation cue 接到 Body displacement result。
 5. 如果需要把 HardEdgeTag 改名为 RigidEdgeTag，另开 OpenSpec 做命名迁移。
 ```
@@ -246,6 +269,12 @@ GenericBodyScope_DoesNotWriteGridPositionTreeChildOrGraphEdge
 GenericBodyScope_ObsoleteBodyUsesDeferredDestroy
 RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
 HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
+BehaviorPropagationResolver_TargetScopedBody_ResolvesRigidBody
+BehaviorPropagationResolver_TargetScopedBody_ResolvesHealthBody
+BehaviorPropagationResolver_TargetScopedBody_RejectsWrongScope
+BehaviorPropagationResolver_IncidentEdgeScopedBody_UsesSelectedHardEdgeFilter
+BehaviorPropagationResolver_AmbiguousScopedBodyFailsDeterministically
+BehaviorPropagationResolver_DoesNotWriteWorldFactsDirectly
 ```
 
 ## 手动端到端验证

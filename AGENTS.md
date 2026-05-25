@@ -31,6 +31,7 @@
 - 不要为了临时需求新增未批准的分裂路径，例如新的 EventBus、独立渲染 proxy、绕过 TickPipeline 的事实写入、绕过 EntityLifecycle 的销毁。
 - 权威事实写入必须尊重当前分层：基础设施提供 tick / lifecycle / transient event，Domain 写领域事实，Service 产生行为请求 / 解析 / 仲裁，Presentation 只读事实和事件 cue。
 - Commit 或具体规则系统才写权威事实；请求、Resolver、缓存和表现层不能偷偷成为权威来源。
+- 保持模块化编程然后对模块外明确接口
 
 ## 测试与验证
 

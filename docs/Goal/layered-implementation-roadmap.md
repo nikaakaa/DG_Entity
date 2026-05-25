@@ -14,7 +14,7 @@
 先做权威事实
 再做结构关系
 再做请求和仲裁
-再做运动求解
+再做行为后果求解与提交计划
 再做 VM
 再做网络预留
 ```
@@ -33,7 +33,7 @@ Layer 3: Relation Graph
 Layer 4: Query / Cache / Recognition
 Layer 5: Gameplay Request
 Layer 6: Claim Arbitration
-Layer 7: Motion Resolve
+Layer 7: Behavior Consequence Resolve
 Layer 8: Plan Arbitration
 Layer 9: Commit / Result Event / Trace
 Layer 10: Ability / Tag / Attribute / Effect
@@ -94,7 +94,13 @@ DeterministicSort_UsesPriorityThenStableId
 
 ### 目标
 
-先把“在格子里”和“阻挡”拆清楚。
+先把“在格子里”“能被空间查询”“阻挡”“普通密集地形”和“空间索引”拆清楚。
+
+Grid 的模块目标见：
+
+```text
+docs/Goal/Domain/Grid/grid-spatial-index-goal.md
+```
 
 ### 数据
 
@@ -118,13 +124,35 @@ public struct GridLayer : IComponentData
 }
 ```
 
+目标语义推荐把 `GridPresenceTag` 命名为 `GridQueryableTag`，表示参与空间查询，而不是占用。当前代码已有 `GridPresenceTag`，改名需要单独 OpenSpec。
+
+普通密集地形后续使用：
+
+```text
+GridChunk entity
+GridTerrainCell buffer
+```
+
+空间查找后续使用派生索引：
+
+```text
+GridSpatialIndex
+cell / chunk -> queryable entities
+```
+
 ### 规则
 
 ```text
 GridPosition 只表示坐标
-GridPresenceTag 表示参与 cell 查询
-GridBlockerTag 表示阻挡移动
+GridPresenceTag / GridQueryableTag 表示参与 cell 查询
+GridBlockerTag 表示实体阻挡移动
 GridLayer 表示同 cell 内排序
+GridSpatialIndex 从 Grid facts 批量构建，是 tick 只读快照，不是权威事实
+GridSpatialIndex 查询不能按 cell 扫描全图
+cell 默认不是 entity，只是 int2 坐标
+chunk 可以是 entity，用于 terrain / AOI / dirty / snapshot
+特殊地块、传送带、陷阱、空岛块可以是普通 queryable entity
+普通密集地形来自 chunk terrain，不和动态 entity 占用事实混成一套来源
 ```
 
 ### DoD
@@ -133,6 +161,10 @@ GridLayer 表示同 cell 内排序
 同一个 cell 可以有多个 GridPresence
 没有 GridBlockerTag 的实体不阻挡移动
 GridLayer 可以稳定排序同 cell 实体
+可以通过坐标快速查询 entity，目标复杂度 O(1 + k)
+PendingDestroy / 不可用 entity 不进入空间索引
+负坐标 chunk 计算使用 floor-div 语义
+行为后果求解期间索引只读，Commit 才写 GridPosition
 ```
 
 ### 测试
@@ -142,6 +174,11 @@ GridPresence_AllowsMultipleEntitiesInSameCell
 GridBlocker_BlocksMovement
 GridPresenceWithoutBlocker_DoesNotBlockMovement
 GridLayer_SortsEntitiesInSameCell
+GridSpatialIndex_GetEntitiesAtCellReturnsOnlyMatchingCell
+GridSpatialIndex_DoesNotIncludePendingDestroyEntity
+GridSpatialIndex_BlockerRequiresPresenceEntity
+GridSpatialIndex_NegativeCellUsesFloorDivChunk
+GridSpatialIndex_DoesNotWriteGridPosition
 ```
 
 ## Layer 2: Structure Boundary Tree
@@ -388,11 +425,13 @@ Arbitration_RejectsConflictingMotionSlot
 Arbitration_UsesStableTieBreak
 ```
 
-## Layer 7: Motion Resolve
+## Layer 7: Behavior Consequence Resolve
 
 ### 目标
 
-建立离散格子玩法物理层。
+建立行为后果求解阶段。
+
+这个阶段属于 Service / Behavior 内部的规则求解阶段，不是独立 Motion 层，也不是新的事实写入入口。
 
 ### 范围
 
@@ -410,7 +449,8 @@ Blocker check
 
 ```text
 行为仲裁只决定尝试权
-Motion Resolve 决定运动后果
+行为后果求解决定移动、push、反弹、绳子和 Body 相关后果
+行为后果求解只产出待提交计划，不写权威事实
 自身旧格不算 blocker
 外部 GridBlocker 才阻挡
 多格移动必须原子提交
@@ -430,15 +470,15 @@ blocked 有原因
 ### 测试
 
 ```text
-Motion_MoveSucceeds_WhenTargetFree
-Motion_MoveBlocks_WhenTargetHasExternalBlocker
-Motion_MultiCellMove_CommitsAllWhenFree
-Motion_MultiCellMove_CommitsNoneWhenBlocked
-Motion_MultiCellMove_IgnoresOwnOldCells
-Motion_PushChain_MovesTailFirst
-Motion_PushChain_BlocksAtomically
-Motion_Rebound_CreatesReverseAttempt
-Motion_Rebound_BlocksWhenReverseCellBlocked
+Consequence_MoveSucceeds_WhenTargetFree
+Consequence_MoveBlocks_WhenTargetHasExternalBlocker
+Consequence_MultiCellMove_PlansAllWhenFree
+Consequence_MultiCellMove_PlansNoneWhenBlocked
+Consequence_MultiCellMove_IgnoresOwnOldCells
+Consequence_PushChain_MovesTailFirst
+Consequence_PushChain_BlocksAtomically
+Consequence_Rebound_CreatesReverseAttempt
+Consequence_Rebound_BlocksWhenReverseCellBlocked
 ```
 
 ## Layer 8: Plan Arbitration
@@ -450,7 +490,7 @@ Motion_Rebound_BlocksWhenReverseCellBlocked
 ### 规则
 
 ```text
-同一 node 同 tick 不能有两个最终 motion
+同一 node 同 tick 不能有两个最终位移计划
 同一 blocking cell 不能被两个外部 blocker 占用
 Priority 高者优先
 Priority 相同看 Force
@@ -460,8 +500,8 @@ Force 相同看 StableEntityId
 ### DoD
 
 ```text
-多个 MotionPlan 可以并存
-冲突 MotionPlan 能稳定选赢家
+多个 ConsequencePlan 可以并存
+冲突 ConsequencePlan 能稳定选赢家
 失败计划生成事件
 ```
 
@@ -469,7 +509,7 @@ Force 相同看 StableEntityId
 
 ```text
 PlanArbitration_AllowsIndependentPlans
-PlanArbitration_RejectsConflictingNodeMotion
+PlanArbitration_RejectsConflictingNodeMove
 PlanArbitration_UsesForceThenStableId
 ```
 
@@ -477,33 +517,44 @@ PlanArbitration_UsesForceThenStableId
 
 ### 目标
 
-只有 Commit 写事实。
+只有 Commit 写事实。第一版 Commit v0 已落地：只提交显式 GridPosition plan，不把 accepted intent 直接当作事实。
 
 ### 规则
 
 ```text
-Commit 写 GridPosition / Tags / Attributes / Structure changes
-ResultEvent 给表现和后续逻辑
-Trace 给调试和测试
-Commit 产出 tick delta，为回滚预留
+Commit v0 只写 GridPosition
+Commit 只消费已接受、已求解、未提交的显式 plan
+Commit 成功或失败只写 BehaviorRequestTerminal，最终 BehaviorResult 由 request-result lifecycle 统一创建
+Commit 不执行后果求解、不做 Plan Arbitration、不直接恢复 runtime、不决定 GA result branch
+ResultEvent / Trace / tick delta 留给后续切片，不混入 v0
 ```
+
+当前实现的 Commit v0 使用 `BehaviorGridPositionCommitPlan`、`BehaviorCommitApplied` 和 `BehaviorGridPositionCommitSystem`。系统显式拒绝同 request 多 plan、同 target 同 tick 多 plan、PlanTick 不匹配、target PendingDestroy、缺少 accepted intent、缺少 GridPosition 或 FromCell 不匹配的计划，不按 ECS query 顺序选择 winner。
 
 ### DoD
 
 ```text
 Commit 是唯一事实写入口
-ResultEvent 能说明发生了什么
-Trace 能说明为什么失败
-tick delta 可以记录和回放
+Commit v0 不按 ECS query 顺序选择多个 plan
+Commit v0 不写 Tree / Graph / Body / Destroy / GameplayTag 事实
+Commit v0 的成功和失败都能通过 request-result lifecycle 回链
+后续 ResultEvent / Trace 能说明发生了什么以及为什么失败
+后续 tick delta 可以记录和回放
 ```
 
 ### 测试
 
 ```text
-Commit_WritesOnlyAcceptedPlans
-Commit_DoesNotWriteRejectedPlans
+BehaviorCommit_WritesSingleTargetGridPosition
+BehaviorCommit_SuccessUsesRequestResultLifecycle
+BehaviorCommit_WaitsWithoutCommitFlag
+BehaviorCommit_RejectsMissingAcceptedIntent
+BehaviorCommit_RejectsFromCellMismatch
+BehaviorCommit_RejectsMultiplePlansForSameTarget
+BehaviorCommit_DoesNotCreateBehaviorResultDirectly
+BehaviorCommit_DoesNotWriteTreeGraphBodyDestroyOrGameplayTagFacts
 Trace_RecordsRejectedClaim
-Trace_RecordsMotionBlockReason
+Trace_RecordsConsequenceBlockReason
 CommitDelta_CanRestorePreviousSnapshot
 ```
 
@@ -594,6 +645,7 @@ RuntimeCompiler_ChangesHashWhenStructureChanges
 ### 目标
 
 VM tick 输出 GameplayRequest。
+对于 GA-like 行为程序，VM 还负责根据世界返回的 `BehaviorResult` 做最小控制流跳转。
 
 ### 规则
 
@@ -602,12 +654,16 @@ VM 不写事实
 VM 程序是纯数据
 VM 输出请求可序列化
 VM 读 snapshot / context
+Result branch 是 Program Runtime 的 step / transition，不属于 Consequence Resolve
+运行时分支主键使用 ResultKind / ReasonMatchMode / ReasonId，不依赖字符串匹配，也不让 ReasonId=0 隐式承担 wildcard
+LastResult 是 BehaviorRuntimeEntity 上的 runtime-local latest request answer register，不是世界事实或多历史 result slot
 ```
 
 ### DoD
 
 ```text
 最小指令集能跑
+能按 runtime-local LastResult / ResultTransition 跳转 StepIndex
 能检查 tag / attribute / state
 能输出 MoveRequest / AbilityRequest
 能记录 trace
@@ -617,6 +673,7 @@ VM 读 snapshot / context
 
 ```text
 Vm_CheckTag_BranchesCorrectly
+Vm_BranchOnLastResult_UsesResultKindAndReasonId
 Vm_EmitsMoveRequest
 Vm_EmitsAbilityRequest
 Vm_DoesNotWriteFacts
@@ -667,7 +724,7 @@ Structure boundary tree
 Relation graph 最小版
 MoveRequest
 Claim arbitration 最小版
-Motion Resolve: 单格 + 多格移动
+行为后果求解：单格 + 多格移动
 Commit
 Trace 最小版
 ```
@@ -712,7 +769,35 @@ AOI snapshot
 
 ## 当前最小可做切片
 
-最小切片建议先拆成两个更小阶段。
+当前行为层已经先行落地了一组 Service 层基础能力：
+
+```text
+Behavior Runtime Kernel v0
+Behavior Program Runtime Foundation
+Behavior Request / Result Lifecycle
+Behavior Propagation Resolver v0
+Resolver strategy systems 拆分
+Claim Candidate
+Claim Arbitration v0
+Tag Gate / Interrupt Policy
+GA Result Branch / Program Control Flow
+```
+
+因此后续计划不再从“VM 输出 MoveRequest”直接跳到完整仲裁和运动闭环，而是先把现有 resolver 输出接入资源锁、仲裁和结果生命周期。
+
+剩余行为层切片按下面顺序推进：
+
+```text
+1. Rigid Move Consequence Resolve v0
+   只消费 accepted intent 和 Body 视图，求解 RigidBodyScopeTag 的离散格移动后果；不写事实，不新增独立 Motion 层。
+
+2. Commit v0
+   已落地为显式 BehaviorGridPositionCommitPlan -> GridPosition 写入 -> request-result lifecycle 回链；Trace / tick delta 后续单独切片。
+```
+
+更早的关系底座已经不再作为“下一刀”重复规划；它们作为 Domain / Relation 与 Behavior Resolver 的前置事实继续被读取。
+
+历史最小切片曾建议拆成两个更小阶段。
 
 第一刀只做关系底座：
 
@@ -732,7 +817,7 @@ DeleteBoundaryEdgeTag 不沿 HardEdgeTag
 一个 MoveRequest
 一个外部 GridBlocker
 一次仲裁
-一次 Motion Resolve
+一次行为后果求解
 一次 Commit
 一个 Trace
 ```

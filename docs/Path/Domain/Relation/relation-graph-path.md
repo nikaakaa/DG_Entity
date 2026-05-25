@@ -1,4 +1,4 @@
-# Relation Graph 路径
+﻿# Relation Graph 路径
 
 ## 目的
 
@@ -13,28 +13,29 @@ GraphCreateRequest / GraphRetagRequest / GraphDestroyRequest 生命周期请求
 GraphIncidentEdge endpoint incident index
 ```
 
-Graph 不承载 Body lifecycle 或 Tree subtree cache。Body、Tree、后续 Resolver 可以读取 Graph facts 维护自己的事实或缓存，但 Graph 自身只负责关系边事实和基础索引。
+Graph 不承载 Body lifecycle 或 Tree subtree cache。Body、Tree、Behavior Propagation Resolver 可以读取 Graph facts 维护自己的事实、候选输出或缓存，但 Graph 自身只负责关系边事实和基础索引。
 
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Graph/GraphComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Graph/GraphLifecycleComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Graph/GraphLifecycleSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Graph/GraphIncidentIndexBuildSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Graph/Components/GraphComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Graph/Components/GraphLifecycleComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Graph/Systems/GraphLifecycleSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Graph/Systems/GraphIncidentIndexBuildSystem.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GraphLifecycleSystemTests.cs
 ```
 
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Graph 组件、系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：GraphLifecycleSystem 只在 ActiveGameplay 阶段消费请求，GraphIncidentIndexBuildSystem 只在 ActiveGameplay 或 Cleanup 阶段重建索引。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：GraphDestroyRequest 不直接 DestroyEntity，而是通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Tree 提供 Structure boundary / subtree 删除边界；Graph 不把临时连接写入 Tree 父子链，也不会从 Tree membership 派生 edge。
 
 ## 被谁依赖
 
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 后续请求会声明 Body scope / edge tag filter，并通过 Relation Graph resolver 解析传播对象和边界。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 IncidentEdgeScopedBody concrete strategy systems 读取 `GraphIncidentEdge`、`GraphEdge` 和 edge semantic tag，并按 request entity 上的 EdgeFilter marker 做一跳候选解析；它不写 Graph 权威事实或 incident index。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body lifecycle 读取 `GraphEdge` 与 scope 对应 edge tag；Graph 只提供边事实，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 通过 Graph lifecycle request 收口外部 Graph 写入口，GraphLifecycleSystem 仍负责写 Graph 权威事实。
 
@@ -184,6 +185,20 @@ GraphDestroyRequest
 
 第一版使用重建式索引。后续是否改成增量维护，需要性能数据和新的 OpenSpec 批准。
 
+## Resolver 读取边界
+
+Behavior Propagation Resolver 当前只把 Graph 当作可选 preset 输入，读取发生在 IncidentEdgeScopedBody concrete strategy systems：
+
+```text
+IncidentEdgeScopedBody
+-> 从 origin body 的 BodyMember 读取 endpoint 上的 GraphIncidentEdge
+-> 通过 GraphEdge 找另一端 endpoint
+-> 用 request entity 上的 EdgeFilter marker 选择 HardEdgeTag 或 HealthEdgeTag
+-> 输出 BehaviorResolvedEdge
+```
+
+Resolver 不写 `GraphEdge`，不写 `GraphIncidentEdge`，不重建 incident index，不新增 Graph traversal 缓存。第一版只做一跳；多跳 traversal、visited set、顺序规则和预算需要后续独立 OpenSpec。
+
 ## 当前边界
 
 ```text
@@ -200,11 +215,10 @@ HealthEdgeTag 是 Graph edge 上的权威业务 tag，不再服务旧 group proj
 ## 下一步
 
 ```text
-1. 新增最小 GraphTraversal resolver / 测试工具。
+1. 后续如果需要多跳 GraphTraversal resolver，必须独立定义 traversal 深度、visited set、顺序规则和预算。
 2. 用 DeleteBoundaryEdgeTag 测试验证 Structure boundary 不会沿 Hard / Rope 删除外部实体。
 3. 增加非法 Graph 请求的 rejected event 或 trace。
-4. 后续 Behavior VM / Resolver 读取 GraphIncidentEdge 和 edge tags，不新增并行权威关系来源。
-5. 当前泛型 Body scope 已由 Body 模块读取 Graph edge tag；后续新增 scope 或新增 edge data 时仍通过独立 OpenSpec 定义读取规则。
+4. 当前泛型 Body scope 已由 Body 模块读取 Graph edge tag；后续新增 scope 或新增 edge data 时仍通过独立 OpenSpec 定义读取规则。
 ```
 
 ## 测试清单
@@ -230,6 +244,10 @@ IncidentIndex_SkipsEdgeWhenEndpointIsPendingDestroy
 IncidentIndex_WaitsForActiveGameplayOrCleanupFlag
 LifecycleSystem_WaitsForActiveGameplayFlag
 GraphLifecycle_DoesNotCreateEdgeFromTreeMembershipAlone
+BehaviorPropagationResolver_IncidentEdgeScopedBody_UsesSelectedHardEdgeFilter
+BehaviorPropagationResolver_IncidentEdgeScopedBody_UsesSelectedHealthEdgeFilter
+BehaviorPropagationResolver_IncidentEdgeScopedBody_IgnoresUnselectedEdgeFilter
+BehaviorPropagationResolver_IncidentEdgeScopedBody_OnlyResolvesOneHop
 ```
 
 ## 手动端到端验证

@@ -1,4 +1,4 @@
-# ECS 学习路径
+﻿# ECS 学习路径
 
 ## 当前已经建立的地基
 
@@ -38,16 +38,16 @@ System 是运行时消费 ECS 数据的逻辑。
 当前 HelloWorld 地基应该保持这个分层：
 
 ```text
-Assets/Game/RunTime/AOT/ECS/Authoring/HelloWorldAuthoring.cs
+Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Authoring/HelloWorldAuthoring.cs
   编辑器配置，给 Inspector 填数据。
 
-Assets/Game/RunTime/AOT/ECS/Baker/HelloWorldBaker.cs
+Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Bakers/HelloWorldBaker.cs
   把 Authoring 转换成 ECS Component。
 
-Assets/Game/RunTime/AOT/ECS/Component/HelloWorldComponent.cs
+Assets/Game/Runtime/AOT/Domain/Learning/Components/HelloWorldComponent.cs
   运行时 Entity 上的数据。
 
-Assets/Game/RunTime/AOT/ECS/System/HelloWorldSystem.cs
+Assets/Game/Runtime/AOT/Domain/Learning/Systems/HelloWorldSystem.cs
   查询 HelloWorldComponent 并执行运行时逻辑。
 
 Assets/Scenes/Sandbox/SubScene/SubScene.unity

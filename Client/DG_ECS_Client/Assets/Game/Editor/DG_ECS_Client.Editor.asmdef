@@ -1,0 +1,22 @@
+{
+    "name": "DG_ECS_Client.Editor",
+    "rootNamespace": "",
+    "references": [
+        "DG_ECS_Client.ECS",
+        "Unity.Collections",
+        "Unity.Entities",
+        "Unity.Scenes",
+        "Unity.Scenes.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

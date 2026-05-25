@@ -1,12 +1,12 @@
-# Goal 文档结构
+﻿# Goal 文档结构
 
 Goal 文档按 ECS 代码的四个层级归档：
 
 ```text
-Infrastructure -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Infrastructure
-Domain         -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Domain
-Service        -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Service
-Presentation   -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/*/Presentation
+Infrastructure -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure
+Domain         -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain
+Service        -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service
+Presentation   -> Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation
 ```
 
 `docs/Path` 使用同一套层级。一个模块原则上对应一个 Goal 文档和一个 Path 文档：
@@ -29,4 +29,10 @@ Graph 管 relation edge / 传播路径 / 连接事实
 Subject 不作为独立领域层存在
 行为侧产生 request / intent，resolver 把目标解析到 Body / Tree / Graph 需要的视图
 Commit 或具体规则系统才写权威事实
+```
+
+当前 Presentation 目标：
+
+```text
+docs/Goal/Presentation/runtime-world-editor-goal.md
 ```

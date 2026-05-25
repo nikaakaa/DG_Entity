@@ -10,7 +10,7 @@ DG_Entity 是一个 Unity ECS 玩法架构项目，目标是建立可测试、�
 先做权威事实
 再做结构关系
 再做请求和仲裁
-再做运动求解
+再做行为后果求解与提交计划
 再做 VM
 再做网络预留
 ```
@@ -35,8 +35,10 @@ Client/DG_ECS_Client
 ECS 运行时代码主要位于：
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS
-Client/DG_ECS_Client/Assets/Game/RunTime/AOT/ECS
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation
 ```
 
 测试主要位于：

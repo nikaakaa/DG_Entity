@@ -5,6 +5,7 @@
         "DG_ECS_Client.ECS",
         "Unity.Collections",
         "Unity.Entities",
+        "Unity.Scenes",
         "Unity.Mathematics",
         "Unity.Transforms"
     ],

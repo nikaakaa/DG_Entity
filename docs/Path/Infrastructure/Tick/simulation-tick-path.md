@@ -18,27 +18,34 @@ tick pipeline 每次 World update 都会打开
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/RunTime/AOT/ECS/Component/Infrastructure/Tick/TickComponents.cs
-Client/DG_ECS_Client/Assets/Game/RunTime/AOT/ECS/Component/Domain/Core/CoreIdentityComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Event/TransientEventWriter.cs
-Client/DG_ECS_Client/Assets/Game/RunTime/AOT/ECS/System/Infrastructure/Tick/SimulationTickSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Tick/Components/TickComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Core/Components/CoreIdentityComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Systems/TransientEventWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Tick/Systems/SimulationTickSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeDebugImGuiConsole.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 ```
 
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：SimulationTick 组件、推进系统和 EditMode 测试需要通过 ECS asmdef 编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：SimulationTickSystem 通过 TransientEventWriter 创建 TickPipelineEvent，并由 EventCleanupSystem 清理。
 
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：TreeLifecycleSystem 只在 TickPipelineEvent 包含 ActiveGameplay 时消费结构请求。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Graph 生命周期和 incident index 应按 TickPipelineEvent 阶段消费，避免无输入帧偷偷改关系事实或索引。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：GridSpatialIndexBuildSystem 按 TickPipelineEvent 授权在 TickEndSystemGroup 重建空间快照，避免 resolver / motion 读取到无授权帧中偷偷变化的空间视图。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Deferred Destroy 使用当前 World 的 SimulationTick 决定标记 tick 和真实销毁 tick，并只在 Cleanup 阶段消费。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 使用 SimulationTick 判断主动推进阶段、等待 tick、超时和结果回链。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime、Behavior Request / Result Lifecycle 和 Behavior Propagation Resolver 读取 TickPipelineEvent.Flags 中的 BehaviorVm / Cleanup 授权来处理 start/control/result/step/wait tick、terminal result emission、result cleanup 与 resolver request；无 BehaviorVm flag 时 BehaviorRequest 保留且不产生 BehaviorResolveResult / BehaviorResult。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 和 Plan Arbitration 读取 TickPipelineEvent.Flags 中的 BehaviorVm 授权，只处理已通过 claim arbitration 的 request，不在未授权帧生成或仲裁 plan。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push ready tick gate、declaration、consequence resolve 和 plan arbitration 读取 BehaviorVm 授权；Commit 仍通过 Commit flag 写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在授权 TickPipelineEvent 阶段工作，且 Body lifecycle 需要对应 `BodyDirtyTag<TScope>` 驱动，避免无授权帧或无输入变化时改变 Body。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：PresentationMaterializationSystem 第一版需要在明确 tick / presentation 更新位置运行；后续 BehaviorPresentationEmissionSystem 和 BehaviorPresentationCueBridgeSystem 需要在 TickEnd / EventCleanup 前后的明确顺序运行。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：BehaviorPresentationNodeEmissionSystem 和 PresentationMaterializationSystem 需要在明确 tick / presentation 更新位置运行；后续 BehaviorPresentationCueBridgeSystem 需要在 TickEnd / EventCleanup 前后的明确顺序运行。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 claim arbitration 之后、request-result lifecycle 之前。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug IMGUI Console 只通过 TickDriverRequest 请求 Cleanup / ActiveGameplay / Commit 管线，不直接写 SimulationTick 或 TickPipelineEvent。
 
 ## 当前组件
 
@@ -97,6 +104,7 @@ TickPipelineRequest
 SimulationTick 表示当前 World 的玩法事实推进到第几个离散逻辑步
 AuthorityTick 是 Core 层的权威确认 tick 数据边界，不由 SimulationTickSystem 推进
 TickDriverRequest 是外部唯一管线请求契约，输入 / 固定频率 / 调试工具只能发请求，不直接改 SimulationTick
+RuntimeDebugImGuiConsole 的 tick 按钮也只创建 TickDriverRequest
 SimulationTickDriverSystem 每次 update 都会创建一个内部 TickPipelineRequest；外部请求只改变本次管线语义
 TickPipelineRequest 是内部管线请求，只给 SimulationTickSystem 消费
 TickPipelineEvent 是本次管线的瞬时上下文，消费者读取 Flags 决定是否处理请求
@@ -122,8 +130,8 @@ FrameTick 暂不进入 ECS
 Cleanup：允许清理 / 延迟提交类基础设施消费
 PassiveSimulation：预留给不需要玩家主动输入的被动模拟
 ActiveGameplay：允许 Domain 主动玩法请求消费
-BehaviorVm：预留给行为虚拟机主动推进
-Commit：预留给提交 / delta / trace 管线
+BehaviorVm：授权行为运行时处理 BehaviorResult 恢复、BehaviorRequest terminal result emission、BehaviorStartRequest / BehaviorControlRequest 消费、配置 step 推进、wait tick 恢复和 same-tick budget
+Commit：授权提交 / delta / trace 管线；当前 Behavior Commit v0 使用它提交已批准的 GridPosition plan
 AdvanceSimulation：本次管线会推进 SimulationTick.Value
 ```
 
@@ -134,6 +142,7 @@ AdvanceSimulation：本次管线会推进 SimulationTick.Value
 ```text
 默认 Cleanup-only 管线：没有 driver 请求时也会打开，清理系统跑，但 SimulationTick.Value 不前进
 ActiveGameplay + AdvanceSimulation 管线：玩法事实推进一个离散步
+BehaviorVm 管线：当前允许 BehaviorRequestResultLifecycleSystem 产出 terminal result、BehaviorResultResolveSystem 恢复等待中的 runtime、Program Runtime 在确定性预算内推进配置 step
 BehaviorVm + AdvanceSimulation 管线：未来行为 VM 推进一个离散步
 ```
 
@@ -160,6 +169,17 @@ GraphIncidentIndexBuildSystem
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时重建 GraphIncidentEdge buffer
 
+GridSpatialIndexBuildSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 ActiveGameplay / Commit / Cleanup 时从 GridPosition + GridPresenceTag 重建 cell / chunk 空间索引快照
+
+BehaviorPresentationNodeEmissionSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 晚于 GridSpatialIndexBuildSystem，早于 PresentationMaterializationSystem
+-> 仅当 Flags 包含 ActiveGameplay / Commit / Cleanup 时从 GridPosition + GridPresenceTag + StableEntityId 发出 BehaviorPresentationNodeView
+
 RigidBodyDirtyFromDestroySystem / HealthBodyDirtyFromDestroySystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
@@ -184,7 +204,45 @@ RigidBodyLifecycleSystem / HealthBodyLifecycleSystem
 PresentationMaterializationSystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
+-> 晚于 BehaviorPresentationNodeEmissionSystem
 -> 只消费 presentation view / cue 和 prefab catalog；第一版允许测试手动创建 view / cue
+
+BehaviorResultResolveSystem
+-> TickServiceSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 BehaviorVm 时处理 BehaviorRuntime + BehaviorWaitRequest 与 BehaviorResult 的 RequestId 匹配恢复
+-> 只消费 ReadyTick 已到且未带 BehaviorResultConsumed / BehaviorResultClosed 的 result
+-> 不写 Domain 权威事实，不消费 Cleanup-only 管线
+
+BehaviorRequestResultLifecycleSystem / BehaviorRequestResultCleanupSystem
+-> TickServiceSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> lifecycle 仅当 Flags 包含 BehaviorVm 时把 terminal request 转为最终 BehaviorResult
+-> lifecycle 在同 tick 新 request 的最终 result 上写下一 tick ReadyTick，避免同 tick 递归恢复 runtime
+-> cleanup 仅当 Flags 包含 Cleanup 时关闭 orphan / stale ready result，并移除已 consumed / closed 的 request / result
+-> 不写 Domain 权威事实，不创建 transient event
+
+BehaviorStartRequestSystem / BehaviorControlRequestSystem / BehaviorProgramRuntimeAdvanceSystem
+-> TickServiceSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 BehaviorVm 时创建 runtime、应用 interrupt、推进配置 step、恢复 wait tick、生成最小 BehaviorRequest
+-> 不解析 Relation / Body，不仲裁，不提交 Domain 权威事实
+
+BehaviorPropagationResolverSystem
+-> TickServiceSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 BehaviorVm 时处理带 resolver marker 的 BehaviorRequest
+-> 成功或失败时都只在原 BehaviorRequest 上写 BehaviorResolveResult 和候选 buffer
+-> 失败时标记 terminal，不直接创建 BehaviorResult
+-> 不写 Domain 权威事实，不消费 Cleanup-only 管线
+
+BehaviorRigidBodyGridDisplacementResolveSystem / BehaviorPlanArbitrationSystem
+-> TickServiceSystemGroup / BehaviorConsequenceResolveSystemGroup / BehaviorPlanArbitrationSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 BehaviorVm 时消费 BehaviorAcceptedClaimIntent、resolver output 和 proposed plan
+-> resolve 只写 BehaviorConsequencePlan / BehaviorGridDisplacementEffect 或 BehaviorRequestTerminal
+-> arbitration 只把 proposed plan 标记为 Accepted / Rejected，并让 loser request terminal
+-> 不写 GridPosition，不创建 BehaviorResult，不创建 transient event
 
 DeferredDestroySystem
 -> TickCommitSystemGroup
@@ -192,15 +250,23 @@ DeferredDestroySystem
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 Cleanup 时处理 DestroyRequest 和 PendingDestroy
 -> RequestedTick / DestroyOnTick / EntityDestroyedEvent.Tick 均读取 SimulationTick.Value
+
+BehaviorGridPositionCommitSystem
+-> TickServiceSystemGroup / BehaviorCommitSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 Commit 时消费 accepted BehaviorConsequencePlan + BehaviorGridDisplacementEffect
+-> 成功时只写 GridPosition、BehaviorCommitApplied、plan Applied 状态和 BehaviorRequestTerminal(Succeeded)
+-> 失败时只写 BehaviorRequestTerminal(Failed, CommitFailed)
+-> 不执行后果求解，不创建 BehaviorResult，不恢复 runtime，不创建 transient event
 ```
 
 后续表现输入接入：
 
 ```text
-BehaviorPresentationEmissionSystem
+BehaviorPresentationRelationView / BehaviorPresentationBodyView<TScope> emission
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 晚于 Tree / Graph / Body / displacement 提交后发出 presentation view
+-> 后续单独从 Relation / Body public facts 发出 relation / body debug presentation view
 
 BehaviorPresentationCueBridgeSystem
 -> TickEndSystemGroup
@@ -235,7 +301,7 @@ SourceId 取较小者
 还没有 AuthorityTick 确认和回滚逻辑
 还没有多步追帧 / 回滚重放请求
 还没有 tick overflow 策略
-PassiveSimulation / BehaviorVm / Commit flag 目前只是预留契约
+PassiveSimulation 目前仍是预留契约；Commit flag 已作为 Behavior Commit v0 的提交授权边界，后续 delta / trace 仍需单独 OpenSpec 扩展；BehaviorVm 已授权 Behavior Runtime 的 result 恢复、request-result lifecycle emission、start/control request 消费、Program Runtime 主动推进、wait tick 恢复、same-tick budget 和 Behavior Propagation Resolver 对 BehaviorRequest 的解析；Cleanup 已授权 request-result cleanup 关闭 orphan / stale ready result，并移除已 consumed / closed 状态
 ```
 
 ## 下一步
@@ -268,4 +334,23 @@ RigidBodyScope_DirtyOnlyRebuildsRigidScope
 HealthBodyScope_DirtyOnlyRebuildsHealthScope
 RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
 HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
+BehaviorRuntime_ResultWaitsWithoutBehaviorVmFlag
+BehaviorRuntime_MatchingResultResumesWaitingRuntime
+BehaviorRuntime_NotReadyResultWaitsForNextAuthorizedTick
+BehaviorRuntime_OrphanReadyResultIsClosed
+BehaviorProgramRuntime_NextTickStepStopsCurrentTick
+BehaviorProgramRuntime_WaitTicksUsesSimulationTick
+BehaviorProgramRuntime_SameTickStepContinuesWithinBudget
+BehaviorProgramRuntime_SameTickLifecycleResultDoesNotRecursiveResume
+BehaviorProgramRuntime_TickServiceGroupProcessesCurrentTickRequestButRecoversNextTick
+BehaviorRequestLifecycle_CleansOnlyAfterResultIsConsumed
+BehaviorRequestLifecycle_CleanupClosesOrphanReadyResult
+BehaviorRequestLifecycle_CleanupKeepsResultForMatchingWaitingRuntime
+BehaviorRequestLifecycle_CleanupKeepsNotReadyOrphanResult
+BehaviorRequestLifecycle_WaitsWithoutBehaviorVmFlag
+BehaviorPropagationResolver_WaitsWithoutBehaviorVmFlag
+GridSpatialIndex_WaitsWithoutAuthorizedTickPipelineEvent
+BehaviorPresentationNodeEmission_WaitsWithoutAuthorizedTickFlag
+BehaviorCommit_WaitsWithoutCommitFlag
+RuntimeDebugTickButton_CreatesTickDriverRequest
 ```

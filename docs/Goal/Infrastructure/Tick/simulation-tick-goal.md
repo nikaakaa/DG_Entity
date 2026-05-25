@@ -243,7 +243,7 @@ Unity frame 到玩法 tick 之间需要 driver 适配
 
 ```text
 对当前项目收益大于成本。
-Tree、请求、仲裁、Motion Resolve、Commit、Trace 都需要统一的离散权威坐标和管线授权。
+Tree、请求、仲裁、行为后果求解、Commit、Trace 都需要统一的离散权威坐标和管线授权。
 ```
 
 ## 第一阶段 DoD

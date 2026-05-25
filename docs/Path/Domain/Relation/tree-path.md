@@ -23,7 +23,7 @@ Tree 是 Relation 域内的结构边界维护层。
 GridPosition
 GraphEdge
 派生传播缓存
-运动求解
+行为后果求解
 行为展开
 真实删除 subtree
 外部引用清理
@@ -33,23 +33,24 @@ GraphEdge
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Tree/TreeComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Tree/TreeEvents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/Component/Domain/Relation/Tree/TreeLifecycleComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Domain/Relation/Tree/TreeLifecycleSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/ECS/System/Infrastructure/Event/TransientEventWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Tree/Components/TreeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Tree/Components/TreeEvents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Tree/Components/TreeLifecycleComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Tree/Systems/TreeLifecycleSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Event/Systems/TransientEventWriter.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/TreeLifecycleSystemTests.cs
 ```
 
 ## 依赖了谁
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Tree 组件、系统和 EditMode 测试需要通过 ECS asmdef 编译
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：TreeLifecycleSystem 挂在 TickDomainSystemGroup，并只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费结构请求
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：TreeLifecycleSystem 通过 TransientEventWriter 创建 TreeAttachedEvent / TreeDetachedEvent / TreeSubtreeDestroyingEvent
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Tree subtree delete 的真实销毁边界后续应接入 Deferred Destroy
 
 ## 被谁依赖
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Relation Graph 使用 Tree 作为当前 Structure boundary / subtree 删除边界
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior VM Runtime 计划通过 TreeChild / Tree root 解析结构目标和边界
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Program Runtime Foundation 当前不读取 Tree；后续 Resolver 计划通过 TreeChild / Tree root 解析结构目标和边界
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body 不表达 ownership，Tree 提供结构身份、保存边界和删除边界；Body resolver 需要能从 Tree 查结构上下文
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 通过 Tree lifecycle request 收口外部 Tree 写入口，TreeLifecycleSystem 仍负责写 Tree 权威事实
 
