@@ -1,0 +1,287 @@
+﻿# Behavior Movement Contribution Reducer 路径
+
+## 目的
+
+Movement Contribution Reducer 是 Service / Behavior 的 Movement 业务族求解路径，位于 Consequence Resolve 内部。它不新增独立 Motion 层，不新增通用 Channel，也不写权威事实；它也不是 UE / GAS 语义里的 GE、Attribute 或 Tag Aggregator。
+
+它解决：
+
+```text
+Move / Push / 后续 Conveyor / Wind / 已批准的 movement 参数或规则来源
+-> Movement contribution
+-> Movement Contribution Reducer
+-> Movement Solve Outcome
+-> CanMove: 生成最终 GridDisplacement plan 和 source association
+-> BlockedByPushable: MovePush 具体 handler 创建 ready tick PushRequest
+-> Plan Arbitration
+-> Commit 写 GridPosition
+```
+
+v0 只支持 cardinal movement 的最小聚合：
+
+```text
+同 Body 同 tick 同向 contribution -> 合成 strength，生成一个最终 movement outcome
+同 Body 同 tick 反向 contribution -> 抵消，所有 source request terminal
+同 Body 同 tick 垂直轴同时存在 -> unresolved，不猜 diagonal，不按 query 顺序选 winner
+```
+
+Movement Core 只认识 movement contribution / reduction / outcome 契约，不认识 MovePush request type、PushRequest、dedupe、causality 或 `PushRequestCreated`。MovePush 的具体实现只放在 `Modules/Movement/MovePush/Request` 和 `Modules/Movement/MovePush`。
+
+## 当前代码路径
+
+```text
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Components/BehaviorMovementComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Systems/BehaviorMovementContributionReducerSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorMovePushTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorConsequencePlanTests.cs
+```
+
+## 依赖了谁
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Movement Contribution Reducer 组件、系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Movement Contribution Reducer 当前代码路径遵守 AOT 四层目录布局，并把 Core 契约与 MovePush 具体实现分开。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Movement contribution、reduction、solve、plan build 和 MovePush blocked handler 只在 BehaviorVm 授权 tick 内处理当前 tick 数据。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Movement Core 与 MovePush handler 通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 request、body、member 和 blocker。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Movement Contribution Reducer 不创建 transient event 或 EventBus；当前使用 request terminal detail 表达 neutralized / unresolved / blocked / failed，Trace 后续单独设计。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Movement Contribution Reducer 按 resolver 输出的 Body<RigidBodyScopeTag> 聚合同 tick contribution，并读取 BodyMember 生成 grid displacement effect。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照，判断 CanMove、BlockedByObstacle、BlockedByPushable 或 Invalid。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Movement Contribution Reducer 复用 BehaviorRequest、ready tick gate、declaration、resolver output、terminal 和 request-result lifecycle 契约；Claim 不是默认 movement 合成入口。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Movement Plan Build 只把 CanMove outcome 转成现有 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey 和 BehaviorConsequencePlanSource。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Movement Contribution Reducer 只产出最终 GridDisplacement plan，真实 GridPosition 写入仍由 Behavior Commit 完成。
+
+## 被谁依赖
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 Movement Contribution Reducer 完成 contribution 聚合、blocker solve、plan build 和 pushable outcome handling。
+
+## 当前组件
+
+```text
+BehaviorMovementContribution
+BehaviorMovementContributionGenerated
+BehaviorMovementReduction
+BehaviorMovementReductionSource
+BehaviorMovementReductionGenerated
+BehaviorMovementSolveOutcome
+BehaviorMovementSolveOutcomeGenerated
+BehaviorConsequencePlanSource
+BehaviorConsequencePlanSourceRole
+BehaviorMovementContributionSourceKind
+BehaviorMovementReductionStatus
+BehaviorMovementSolveOutcomeStatus
+```
+
+`BehaviorMovementContributionSourceKind` 只表达 Core 通用来源分类，例如 `Request` 和 `Test`。MovePush 具体的 Move / Push 差异保留在 `Modules/Movement/MovePush/Request` 的 request type、source kind、dedupe 和 causality 数据里，Core 不反向依赖具体业务。
+
+Contribution / reduction / outcome 都不是权威事实。它们是当前 tick 可重建的求解中间状态，不跨越 Commit 成为世界真相。
+
+## 当前系统
+
+```text
+BehaviorConsequenceResolveSystemGroup
+-> BehaviorMovePushMovementContributionSystem
+-> BehaviorMovementContributionReducerSystem
+-> BehaviorMovementSolveSystem
+-> BehaviorMovementPlanBuildSystem
+-> BehaviorMovePushBlockedByPushableSystem
+```
+
+排序边界由具体 producer 声明自己早于 Core Reducer；Core Reducer 不 `UpdateAfter` 具体 MovePush producer，避免 Core 依赖具体实现。
+
+## 当前流程
+
+Move / Push declaration：
+
+```text
+BehaviorRequest(Move / Push)
+-> Modules/Movement/MovePush/Request declaration 写 BehaviorRequestDeclaration
+-> 写 BehaviorGridDisplacementInput
+-> 写 TargetScopedBody + RigidBodyScopeTag resolver contract
+```
+
+Declaration 只写 request 声明、typed input 和 resolver contract，不生成 contribution、plan、result，也不写权威事实。
+
+Contribution producer：
+
+```text
+BehaviorRequest + BehaviorResolveResult(Succeeded)
+-> MovePush producer 读取 BehaviorGridDisplacementInput
+-> 读取 BehaviorResolvedBody 中的 RigidBodyScopeTag body
+-> 在 body 上添加 BehaviorMovementContribution
+-> 不读取 blocker
+-> 不生成 final plan
+-> 不创建 downstream PushRequest
+```
+
+Reducer：
+
+```text
+同 tick contribution 按 SubjectBody 聚合
+同向 cardinal contribution 合成 strength
+反向 contribution 抵消
+垂直轴同时存在时 unresolved
+每个 body 每 tick 最多产出一个 v0 reduction
+neutralized / unresolved 会让所有 source request terminal
+```
+
+Solve：
+
+```text
+读取 reduction + BodyMember + GridPosition + GridSpatialIndex
+目标格为空 -> BehaviorMovementSolveOutcome(CanMove)
+目标格命中非 Pushable blocker -> BlockedByObstacle，并 terminal source request
+目标格命中 PushableTag blocker -> BlockedByPushable，只产出 abstract outcome
+自身旧格不作为 blocker
+缺少 body / member GridPosition / spatial index -> Invalid，并 terminal source request
+```
+
+Plan build：
+
+```text
+CanMove outcome
+-> 代表 source request 生成一个 GridDisplacement plan
+-> 每个 moved member 生成一个 BehaviorGridDisplacementEffect
+-> 每个 effect 生成 WriteGridPosition / OccupyGridCell / MoveTarget conflict key
+-> 为同 reduction 的所有 source request 写 BehaviorConsequencePlanSource
+-> plan build 不提前把非代表 source request 标记 Succeeded
+-> source request 的最终 terminal 由 Plan Arbitration rejected 或 Commit success / failed 传播
+```
+
+Blocked-by-pushable handler：
+
+```text
+BlockedByPushable outcome
+-> Modules/Movement/MovePush/Consequence 创建 ready tick PushRequest
+-> 添加 BehaviorPushRequestInput / BehaviorPushRequestDedupeKey / BehaviorPushCausalitySample
+-> 同 reduction 所有 MovePush source request 标记 Succeeded / PushRequestCreated
+-> 不生成 final GridDisplacement plan
+-> 不等待 downstream PushRequest 成败
+-> 不写 GridPosition
+```
+
+## 设计边界
+
+Movement Core 可以写：
+
+```text
+BehaviorMovementContribution
+BehaviorMovementReduction
+BehaviorMovementReductionSource
+BehaviorMovementSolveOutcome
+BehaviorConsequencePlan
+BehaviorGridDisplacementEffect
+BehaviorPlanConflictKey
+BehaviorConsequencePlanSource
+BehaviorRequestTerminal
+```
+
+Movement Core 可以读：
+
+```text
+SimulationTick
+TickPipelineEvent
+BehaviorMovementContribution
+BehaviorMovementReduction
+BehaviorResolvedBody
+BodyMember
+GridPosition
+GridSpatialIndex
+PushableTag
+PendingDestroy / EntityLifecycle.CanUse
+```
+
+Movement Core 不能写：
+
+```text
+GridPosition
+TreeChild
+GraphEdge
+BodyMember
+BodySourceTag<TScope>
+BodyDirtyTag<TScope>
+PendingDestroy
+DestroyRequest
+BehaviorRequest(Push)
+BehaviorPushRequestInput
+BehaviorPushRequestDedupeKey
+BehaviorPushCausalitySample
+BehaviorResult
+TransientEventTag / transient event entity
+Presentation view / cue
+```
+
+Movement Core 不能引用：
+
+```text
+BehaviorMovePushRequestTypes
+BehaviorMovePushSourceKind
+BehaviorMovePushMovementContributionSystem
+BehaviorMovePushBlockedByPushableSystem
+PushRequestCreated
+```
+
+## 当前问题
+
+```text
+v0 只支持 cardinal movement，不做 diagonal 求解。
+v0 不实现 Conveyor / Wind / Rooted 或 GE 派生 movement 参数的正式 producer。
+GE / Attribute / Tag Aggregator 仍是未来独立 proposal 的范围；当前 reducer 不能被当作通用 GE Aggregator 复用。
+当前 contribution / reduction / source buffer 按 tick 过滤，尚未做长期 buffer 压缩。
+neutralized / unresolved 的 detail 仍是 terminal detail 文本，结构化 Trace 尚未实现。
+BlockedByPushable 仍采用分 tick PushRequest 链，不实现 AtomicPushChain 或 PushBackfill。
+```
+
+## 下一步
+
+```text
+1. 如需 Rooted / Conveyor / Wind，分别新增具体 producer，只产出 Movement contribution，不新增 plan / commit 旁路。
+2. 如需 GE 派生 movement modifier，先设计 GameplayEffectSpec / modifier / Attribute 或 Tag Aggregator / fact，再作为 movement 参数或 contribution 来源接入。
+3. 如需 AtomicPushChain / PushBackfill，单独 OpenSpec 定义 request result 和 plan / commit 语义。
+4. Trace v0 记录 contribution 来源、reduction 结果、solve outcome 和 plan / push request 创建原因。
+5. 如 contribution buffer 需要长时运行压缩，单独补当前 tick cleanup 或 fixed-size storage 策略。
+```
+
+## 测试清单
+
+```text
+MovePushDeclarationSystemsDoNotProduceConsequencesOrAuthorityFacts
+MovePushProducerCreatesMovementContributionsWithoutFinalPlan
+DiagonalMoveDirectionFailsWithoutContribution
+SameBodySameTickSameDirectionContributionsCreateOnePlanAndCommitCompletesSources
+SameBodyOpposingContributionsNeutralizeWithoutPlan
+SameBodyPerpendicularContributionsAreUnresolvedWithoutDiagonalWinner
+MovementCorePushableOutcomeDoesNotCreatePushRequestUntilMovePushHandlerRuns
+RequestCoreFolderDoesNotContainMovePushSpecificImplementation
+MovementCoreFolderDoesNotContainMovePushSpecificImplementation
+ConsequenceResolveGroupOrdersMovementProducerReducerSolveAndHandlers
+BehaviorConsequencePlan_RequestWithoutAcceptedIntentCanGeneratePlan
+BehaviorConsequencePlan_RigidBodyDisplacementCreatesEffectPerMember
+BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement
+BehaviorConsequencePlan_ExternalBlockerMarksBlockedTerminal
+BehaviorConsequencePlan_MissingDirectionMarksFailedTerminal
+BehaviorConsequencePlan_MissingMemberGridPositionMarksFailedTerminal
+BehaviorCommit_WritesAcceptedPlanEffectsAtomicallyAndMarksApplied
+```
+
+## 手动端到端验证
+
+```text
+1. 运行 `DG Entity/Debug/Setup Move Push Playtest`。
+2. Play `BootStrap` 进入 `MovePushDebug`。
+3. Runtime World Editor 放 `Actor(0,0)`。
+4. Actor 前方为空，输入或点击 Move Right，Full Tick 后确认 Actor 到 `(1,0)`。
+5. 放 `Wall(1,0)`，Move Right 后确认 request blocked，Actor 不动。
+6. 放 `PushBox(1,0)`，Move Right 第一次 Full Tick 后确认只出现 downstream PushRequest，Actor / PushBox 不动。
+7. 再 Full Tick 一次，确认 PushBox 按 ready tick PushRequest 移动到 `(2,0)`。
+8. 在测试或调试入口制造同 tick 同 Body 两个同向 movement source，确认只生成一个 GridDisplacement plan，并记录两个 `BehaviorConsequencePlanSource`。
+9. 在 plan build 后、Commit 前确认两个 source request 都还没有 `BehaviorRequestTerminal(Succeeded)`。
+10. 推进 Commit 后确认两个 source request 都进入 `Succeeded`，再推进 request-result lifecycle 确认两个 `BehaviorResult` 都由 lifecycle 产生。
+11. 制造同 tick 同 Body 反向 movement source，确认没有 GridDisplacement plan，两个 source terminal detail 为 `MovementNeutralized`。
+12. 制造同 tick 同 Body 垂直 movement source，确认没有 diagonal 位移，两个 source terminal detail 为 `MovementUnresolved`。
+```
+

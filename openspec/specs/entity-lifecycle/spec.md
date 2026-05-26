@@ -1,7 +1,8 @@
 # entity-lifecycle Specification
 
 ## Purpose
-定义 ECS 实体生命周期的底层外部接口：统一判断实体是否可被普通操作使用，并统一提交延迟删除请求。
+瀹氫箟 ECS 瀹炰綋鐢熷懡鍛ㄦ湡鐨勫簳灞傚閮ㄦ帴鍙ｏ細缁熶竴鍒ゆ柇瀹炰綋鏄惁鍙鏅€氭搷浣滀娇鐢紝骞剁粺涓€鎻愪氦寤惰繜鍒犻櫎璇锋眰銆?
+
 ## Requirements
 ### Requirement: Entity Operation Availability
 The ECS infrastructure SHALL provide a single bottom-level API for determining whether an entity can be used by ordinary external operations.

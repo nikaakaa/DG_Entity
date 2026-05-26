@@ -26,7 +26,7 @@ public sealed class BehaviorClaimCandidateTests
     }
 
     [Test]
-    public void BehaviorClaimCandidate_ResolvedBodyCreatesActionAndMotionSlots()
+    public void BehaviorClaimCandidate_ResolvedBodyDoesNotCreateDefaultActionOrMotionSlots()
     {
         var body = CreateBody();
         entityManager.AddComponentData(body, new StableEntityId { Value = 500 });
@@ -36,16 +36,15 @@ public sealed class BehaviorClaimCandidateTests
 
         claimCandidateSystem.Update();
 
-        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.ActionSlot, body), Is.True);
-        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.MotionSlot, body), Is.True);
-        Assert.That(CountCandidates(request), Is.EqualTo(2));
-        AssertCandidateFields(request, BehaviorClaimResourceKind.ActionSlot, body, CreateRequestId(1), 7, 1, 500);
+        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.ActionSlot, body), Is.False);
+        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.MotionSlot, body), Is.False);
+        Assert.That(CountCandidates(request), Is.EqualTo(0));
         Assert.That(entityManager.HasComponent<BehaviorClaimCandidateGenerated>(request), Is.True);
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void BehaviorClaimCandidate_ResolvedMemberCreatesCurrentGridCellAndRotationSlots()
+    public void BehaviorClaimCandidate_ResolvedMemberDoesNotCreateDefaultCurrentGridCellOrRotationSlots()
     {
         var body = CreateBody();
         var member = entityManager.CreateEntity();
@@ -61,10 +60,9 @@ public sealed class BehaviorClaimCandidateTests
 
         claimCandidateSystem.Update();
 
-        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.CurrentGridCell, Entity.Null, new int2(4, -2)), Is.True);
-        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.RotationSlot, member), Is.True);
-        Assert.That(CountCandidates(request), Is.EqualTo(2));
-        AssertCandidateFields(request, BehaviorClaimResourceKind.CurrentGridCell, Entity.Null, CreateRequestId(2), 3, 1, 0);
+        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.CurrentGridCell, Entity.Null, new int2(4, -2)), Is.False);
+        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.RotationSlot, member), Is.False);
+        Assert.That(CountCandidates(request), Is.EqualTo(0));
         Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorGridDisplacementEffect>(request), Is.False);
@@ -90,13 +88,13 @@ public sealed class BehaviorClaimCandidateTests
 
         claimCandidateSystem.Update();
 
-        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.CurrentGridCell, Entity.Null, new int2(4, -2)), Is.True);
+        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.CurrentGridCell, Entity.Null, new int2(4, -2)), Is.False);
         Assert.That(HasCandidate(request, BehaviorClaimResourceKind.CurrentGridCell, Entity.Null, new int2(5, -2)), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.False);
     }
 
     [Test]
-    public void BehaviorClaimCandidate_ResolvedEdgeCreatesTagWrite()
+    public void BehaviorClaimCandidate_ResolvedEdgeDoesNotCreateDefaultTagWrite()
     {
         var origin = entityManager.CreateEntity();
         var candidate = entityManager.CreateEntity();
@@ -116,51 +114,60 @@ public sealed class BehaviorClaimCandidateTests
 
         claimCandidateSystem.Update();
 
-        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.TagWrite, edge), Is.True);
-        Assert.That(CountCandidates(request), Is.EqualTo(1));
-        AssertCandidateFields(request, BehaviorClaimResourceKind.TagWrite, edge, CreateRequestId(3), 0, 1, 700);
+        Assert.That(HasCandidate(request, BehaviorClaimResourceKind.TagWrite, edge), Is.False);
+        Assert.That(CountCandidates(request), Is.EqualTo(0));
     }
 
     [Test]
-    public void BehaviorClaimCandidate_CandidatesCarryStableSortFields()
+    public void BehaviorClaimCandidate_PreservesExplicitCandidates()
     {
         var firstBody = CreateBody();
-        var secondBody = CreateBody();
         entityManager.AddComponentData(firstBody, new StableEntityId { Value = 30 });
-        entityManager.AddComponentData(secondBody, new StableEntityId { Value = 10 });
         var request = CreateResolvedRequest(CreateRequestId(4), priority: 9, createdTick: 5);
-        var bodies = entityManager.GetBuffer<BehaviorResolvedBody>(request);
-        bodies.Add(new BehaviorResolvedBody { Body = firstBody });
-        bodies.Add(new BehaviorResolvedBody { Body = secondBody });
+        AddExplicitCandidate(request, BehaviorClaimResourceKind.ActionSlot, firstBody, default, priority: 9, createdTick: 5, stableSortKey: 30);
         SetTick(20, TickPipelineFlags.BehaviorVm);
 
         claimCandidateSystem.Update();
 
         var candidates = entityManager.GetBuffer<BehaviorClaimCandidate>(request);
+        Assert.That(candidates.Length, Is.EqualTo(1));
         Assert.That(candidates[0].RequestId.Value, Is.EqualTo(CreateRequestId(4).Value));
         Assert.That(candidates[0].Priority, Is.EqualTo(9));
         Assert.That(candidates[0].CreatedTick, Is.EqualTo(5));
         Assert.That(candidates[0].StableSortKey, Is.EqualTo(30));
-        Assert.That(candidates[2].StableSortKey, Is.EqualTo(10));
     }
 
     [Test]
-    public void BehaviorClaimCandidate_UsesPriorityNotLegacyPayload()
+    public void BehaviorClaimCandidate_DoesNotCreateClaimsWithoutExplicitClaimRequirement()
     {
         var body = CreateBody();
-        var request = CreateResolvedRequest(CreateRequestId(10), priority: 4, payload: 99);
+        var request = CreateResolvedRequest(CreateRequestId(10), priority: 4);
         entityManager.GetBuffer<BehaviorResolvedBody>(request).Add(new BehaviorResolvedBody { Body = body });
         SetTick(10, TickPipelineFlags.BehaviorVm);
 
         claimCandidateSystem.Update();
 
-        AssertCandidateFields(request, BehaviorClaimResourceKind.ActionSlot, body, CreateRequestId(10), 4, 1, 0);
+        Assert.That(CountCandidates(request), Is.EqualTo(0));
     }
 
     [Test]
-    public void BehaviorClaimCandidate_UnmappableResolveMarksClaimFailed()
+    public void BehaviorClaimCandidate_NoExplicitClaimDoesNotMarkClaimFailed()
     {
         var request = CreateResolvedRequest(CreateRequestId(5));
+        SetTick(12, TickPipelineFlags.BehaviorVm);
+
+        claimCandidateSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorClaimCandidateGenerated>(request), Is.True);
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void BehaviorClaimCandidate_EmptyExplicitClaimBufferMarksClaimFailed()
+    {
+        var request = CreateResolvedRequest(CreateRequestId(15));
+        entityManager.AddBuffer<BehaviorClaimCandidate>(request);
         SetTick(12, TickPipelineFlags.BehaviorVm);
 
         claimCandidateSystem.Update();
@@ -180,14 +187,14 @@ public sealed class BehaviorClaimCandidateTests
         var body = CreateBody();
         var first = CreateResolvedRequest(CreateRequestId(6), priority: 1);
         var second = CreateResolvedRequest(CreateRequestId(7), priority: 99);
-        entityManager.GetBuffer<BehaviorResolvedBody>(first).Add(new BehaviorResolvedBody { Body = body });
-        entityManager.GetBuffer<BehaviorResolvedBody>(second).Add(new BehaviorResolvedBody { Body = body });
+        AddExplicitCandidate(first, BehaviorClaimResourceKind.MotionSlot, body, default, priority: 1, createdTick: 1, stableSortKey: 1);
+        AddExplicitCandidate(second, BehaviorClaimResourceKind.MotionSlot, body, default, priority: 99, createdTick: 1, stableSortKey: 2);
         SetTick(10, TickPipelineFlags.BehaviorVm);
 
         claimCandidateSystem.Update();
 
-        Assert.That(CountCandidates(first), Is.EqualTo(2));
-        Assert.That(CountCandidates(second), Is.EqualTo(2));
+        Assert.That(CountCandidates(first), Is.EqualTo(1));
+        Assert.That(CountCandidates(second), Is.EqualTo(1));
         Assert.That(Count<BehaviorRequestTerminal>(), Is.EqualTo(0));
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
@@ -243,8 +250,7 @@ public sealed class BehaviorClaimCandidateTests
     private Entity CreateResolvedRequest(
         BehaviorRequestId requestId,
         int priority = 0,
-        uint createdTick = 1,
-        int payload = 0)
+        uint createdTick = 1)
     {
         var runtime = entityManager.CreateEntity();
         var request = entityManager.CreateEntity();
@@ -258,8 +264,7 @@ public sealed class BehaviorClaimCandidateTests
             Target = Entity.Null,
             RequestTypeId = TestRequestType,
             CreatedTick = createdTick,
-            Priority = priority,
-            Payload = payload
+            Priority = priority
         });
         entityManager.AddComponentData(request, new BehaviorResolveResult
         {
@@ -335,32 +340,29 @@ public sealed class BehaviorClaimCandidateTests
         return false;
     }
 
-    private void AssertCandidateFields(
+    private void AddExplicitCandidate(
         Entity request,
         BehaviorClaimResourceKind kind,
         Entity resourceEntity,
-        BehaviorRequestId requestId,
+        int2 resourceCell,
         int priority,
         uint createdTick,
         ulong stableSortKey)
     {
-        var candidates = entityManager.GetBuffer<BehaviorClaimCandidate>(request);
-
-        for (int i = 0; i < candidates.Length; i++)
+        var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(request);
+        var candidates = entityManager.HasBuffer<BehaviorClaimCandidate>(request)
+            ? entityManager.GetBuffer<BehaviorClaimCandidate>(request)
+            : entityManager.AddBuffer<BehaviorClaimCandidate>(request);
+        candidates.Add(new BehaviorClaimCandidate
         {
-            var candidate = candidates[i];
-
-            if (candidate.ResourceKind == kind && candidate.ResourceEntity == resourceEntity)
-            {
-                Assert.That(candidate.RequestId.Value, Is.EqualTo(requestId.Value));
-                Assert.That(candidate.Priority, Is.EqualTo(priority));
-                Assert.That(candidate.CreatedTick, Is.EqualTo(createdTick));
-                Assert.That(candidate.StableSortKey, Is.EqualTo(stableSortKey));
-                return;
-            }
-        }
-
-        Assert.Fail("Expected candidate was not found.");
+            RequestId = behaviorRequest.RequestId,
+            ResourceKind = kind,
+            ResourceEntity = resourceEntity,
+            ResourceCell = resourceCell,
+            Priority = priority,
+            CreatedTick = createdTick,
+            StableSortKey = stableSortKey
+        });
     }
 
     private int CountCandidates(Entity request)

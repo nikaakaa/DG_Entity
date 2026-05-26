@@ -27,8 +27,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GridSpatialIndexTests.cs
 
 ## 被谁依赖
 
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior claim candidate 当前读取 member 的 GridPosition 生成 GridCell 候选；后续行为后果求解需要读取 GridSpatialIndex 判断目标 cell 的 blocker、effect 和 terrain provider。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 读取 GridSpatialIndex blocker 快照判断 GridDisplacement 目标 cell，并明确自身旧格不阻挡同一 resolved body 的 displacement plan。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior 显式 claim mapper 可读取 member 当前 GridPosition 生成 CurrentGridCell 候选；默认 claim candidate 不再从 resolver output 自动生成格子资源锁，后续行为后果求解读取 GridSpatialIndex 判断目标 cell 的 blocker、effect 和 terrain provider。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照，判断 CanMove、BlockedByObstacle、BlockedByPushable 或 Invalid。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 只写权威 GridPosition，不写 GridSpatialIndex；提交后的空间查询变化依赖 GridSpatialIndexBuildSystem 在后续 TickEnd 授权阶段重建快照。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push consequence resolve 读取 GridSpatialIndex blocker 快照判断空格、不可推动 blocker 和 PushableTag blocker；downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug spawn 只创建最小 `GridPosition + GridPresenceTag + StableEntityId` 调试 entity，后续索引和表现仍走现有 Grid / Presentation 链路。

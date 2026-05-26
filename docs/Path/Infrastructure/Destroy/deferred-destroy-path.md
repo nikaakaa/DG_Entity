@@ -40,12 +40,13 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：GridSpatialIndex 构建需要通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 entity，避免已逻辑死亡对象继续出现在空间查询中。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 当前通过 EntityLifecycle.CanUse 判断 Actor / Target / edge / endpoint / body 可用性，但不调用 TryRequestDestroy；Behavior VM 未来提交删除请求时仍必须走 EntityLifecycle.TryRequestDestroy。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 通过 EntityLifecycle.CanUse 判断 body、member 和 GridSpatialIndex blocker 是否可用；blocked / failed 只写 request terminal，不直接写 PendingDestroy 或 DestroyRequest。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Core 与 MovePush handler 通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 request、body、member 和 blocker。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 EntityLifecycle.CanUse 判断 body、member、push subject 和 blocker 可用性；blocked / push-created / failed 不写 DestroyRequest 或 PendingDestroy。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：scoped Body 成员、对应 scope 的传播边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 延迟销毁。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 使用 EntityLifecycle.CanUse 判断 source 可用性，Graph destroy 仍通过 GraphLifecycleSystem 和 Deferred Destroy 落地。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 EntityLifecycle.CanUse 判断 plan target 可用性，target PendingDestroy 时只让 request 进入 CommitFailed，不直接写 PendingDestroy 或 DestroyRequest。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug destroy 只通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，不直接 DestroyEntity 或写 PendingDestroy。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Delete Request 复用 runtime debug destroy request，后续通过 EntityLifecycle.TryRequestDestroy 和 Deferred Destroy 落地。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug destroy 只通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，不直接 DestroyEntity 或写 PendingDestroy；RuntimeDebugEntityDestroySystem 必须早于 DeferredDestroySystem 执行。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Delete Request 复用 runtime debug destroy request，后续通过 EntityLifecycle.TryRequestDestroy 和 Deferred Destroy 落地；删除后只请求 Cleanup，由 Presentation 清理 PendingDestroy source 对应的 stale node presentation。
 
 ## 当前组件
 

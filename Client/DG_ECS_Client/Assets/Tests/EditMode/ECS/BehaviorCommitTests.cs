@@ -34,10 +34,10 @@ public sealed class BehaviorCommitTests
         var first = CreateGridTarget(new int2(1, 2));
         var second = CreateGridTarget(new int2(2, 2));
         var request = CreateRequest(requestId, first);
-        AddAcceptedIntent(request, requestId, first);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, first, new int2(1, 2), new int2(4, 5));
         AddEffect(request, planId, second, new int2(2, 2), new int2(5, 5));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -58,9 +58,9 @@ public sealed class BehaviorCommitTests
         var target = CreateGridTarget(new int2(0, 0));
         var runtime = CreateWaitingRuntime(requestId);
         var request = CreateRequest(requestId, target, runtime);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(0, 0), new int2(1, 0));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -84,9 +84,9 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(3);
         var target = CreateGridTarget(new int2(3, 3));
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(3, 3), new int2(9, 9));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.BehaviorVm);
 
         commitSystem.Update();
@@ -102,9 +102,9 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(4);
         var target = CreateGridTarget(new int2(2, 2));
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(2, 2), new int2(2, 3));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -134,9 +134,9 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(6);
         var target = CreateGridTarget(new int2(6, 6));
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Proposed, planTick: 10);
         AddEffect(request, planId, target, new int2(6, 6), new int2(6, 7));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -146,27 +146,140 @@ public sealed class BehaviorCommitTests
     }
 
     [Test]
-    public void BehaviorCommit_MissingAcceptedIntentFailsThroughLifecycle()
+    public void BehaviorCommit_RejectedPlanDoesNotCommit()
+    {
+        var requestId = CreateRequestId(16);
+        var target = CreateGridTarget(new int2(16, 16));
+        var request = CreateRequest(requestId, target);
+        var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Rejected, planTick: 10);
+        AddEffect(request, planId, target, new int2(16, 16), new int2(16, 17));
+        AddPlanArbitrated(request, 10);
+        SetTick(10, TickPipelineFlags.Commit);
+
+        commitSystem.Update();
+
+        AssertCommitFailed(request);
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(16, 16)));
+    }
+
+    [Test]
+    public void BehaviorCommit_AcceptedPlanWithoutPlanArbitrationDoesNotCommit()
+    {
+        var requestId = CreateRequestId(17);
+        var target = CreateGridTarget(new int2(17, 17));
+        var request = CreateRequest(requestId, target);
+        var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
+        AddEffect(request, planId, target, new int2(17, 17), new int2(17, 18));
+        SetTick(10, TickPipelineFlags.Commit);
+
+        commitSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(request), Is.False);
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(17, 17)));
+    }
+
+    [Test]
+    public void BehaviorCommit_AcceptedPlanDoesNotRequireAcceptedIntent()
     {
         var requestId = CreateRequestId(7);
         var target = CreateGridTarget(new int2(7, 7));
         var request = CreateRequest(requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(7, 7), new int2(7, 8));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
 
-        AssertCommitFailed(request);
-        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(7, 7)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(7, 8)));
+        Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(request), Is.True);
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
 
         SetTick(10, TickPipelineFlags.BehaviorVm);
         lifecycleSystem.Update();
 
         var result = GetSingleBehaviorResult();
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(result.Reason.ToString(), Is.EqualTo("CommitFailed"));
+        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Succeeded));
+    }
+
+    [Test]
+    public void BehaviorCommit_SuccessCompletesAssociatedSourcesThroughLifecycle()
+    {
+        var requestId = CreateRequestId(18);
+        var sourceId = CreateRequestId(19);
+        var target = CreateGridTarget(new int2(18, 18));
+        var request = CreateRequest(requestId, target);
+        var source = CreateRequest(sourceId, target);
+        var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
+        AddEffect(request, planId, target, new int2(18, 18), new int2(18, 19));
+        AddPlanSource(request, planId, requestId, requestId, request, BehaviorConsequencePlanSourceRole.Representative);
+        AddPlanSource(request, planId, requestId, sourceId, source, BehaviorConsequencePlanSourceRole.Associated);
+        AddPlanArbitrated(request, 10);
+        SetTick(10, TickPipelineFlags.Commit);
+
+        commitSystem.Update();
+
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+        lifecycleSystem.Update();
+
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(2));
+    }
+
+    [Test]
+    public void BehaviorCommit_FailureFailsAssociatedSources()
+    {
+        var requestId = CreateRequestId(20);
+        var sourceId = CreateRequestId(21);
+        var target = CreateGridTarget(new int2(20, 20));
+        var request = CreateRequest(requestId, target);
+        var source = CreateRequest(sourceId, target);
+        var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
+        AddEffect(request, planId, target, new int2(0, 0), new int2(20, 21));
+        AddPlanSource(request, planId, requestId, sourceId, source, BehaviorConsequencePlanSourceRole.Associated);
+        AddPlanArbitrated(request, 10);
+        SetTick(10, TickPipelineFlags.Commit);
+
+        commitSystem.Update();
+
+        AssertCommitFailed(request);
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(20, 20)));
+    }
+
+    [Test]
+    public void BehaviorCommit_SourcePropagationDoesNotOverwriteTerminalSource()
+    {
+        var requestId = CreateRequestId(22);
+        var sourceId = CreateRequestId(23);
+        var target = CreateGridTarget(new int2(22, 22));
+        var request = CreateRequest(requestId, target);
+        var source = CreateRequest(sourceId, target);
+        var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
+        AddEffect(request, planId, target, new int2(22, 22), new int2(22, 23));
+        AddPlanSource(request, planId, requestId, sourceId, source, BehaviorConsequencePlanSourceRole.Associated);
+        entityManager.AddComponentData(source, new BehaviorRequestTerminal
+        {
+            ResultKind = BehaviorResultKind.Rejected,
+            Reason = BehaviorRequestTerminalReason.ResolverFailed,
+            Detail = new FixedString64Bytes("AlreadyTerminal"),
+            ResultEmitted = 0,
+            TerminalTick = 9
+        });
+        AddPlanArbitrated(request, 10);
+        SetTick(10, TickPipelineFlags.Commit);
+
+        commitSystem.Update();
+
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(source);
+        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Rejected));
+        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ResolverFailed));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("AlreadyTerminal"));
     }
 
     [Test]
@@ -180,9 +293,9 @@ public sealed class BehaviorCommitTests
             Reason = new FixedString64Bytes("Test"),
             RequestedTick = 9
         });
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(8, 8), new int2(8, 9));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -197,9 +310,9 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(9);
         var target = entityManager.CreateEntity();
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(9, 9), new int2(9, 10));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -214,9 +327,9 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(10);
         var target = CreateGridTarget(new int2(10, 10));
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(0, 0), new int2(10, 11));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -231,9 +344,9 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(11);
         var target = CreateGridTarget(new int2(11, 11));
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 9);
         AddEffect(request, planId, target, new int2(11, 11), new int2(11, 12));
+        AddPlanArbitrated(request, 9);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -248,9 +361,9 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(12);
         var target = CreateGridTarget(new int2(12, 12));
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(12, 12), new int2(12, 13));
+        AddPlanArbitrated(request, 10);
         entityManager.AddComponentData(request, new BehaviorRequestTerminal
         {
             ResultKind = BehaviorResultKind.Rejected,
@@ -276,11 +389,11 @@ public sealed class BehaviorCommitTests
         var requestId = CreateRequestId(13);
         var target = CreateGridTarget(new int2(13, 13));
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var firstPlanId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10, localSequence: 1);
         var secondPlanId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10, localSequence: 2);
         AddEffect(request, firstPlanId, target, new int2(13, 13), new int2(13, 14));
         AddEffect(request, secondPlanId, target, new int2(13, 13), new int2(13, 15));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -297,10 +410,10 @@ public sealed class BehaviorCommitTests
         var first = CreateGridTarget(new int2(14, 14));
         var second = CreateGridTarget(new int2(15, 14));
         var request = CreateRequest(requestId, first);
-        AddAcceptedIntent(request, requestId, first);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, first, new int2(14, 14), new int2(14, 15));
         AddEffect(request, planId, second, new int2(0, 0), new int2(15, 15));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -326,9 +439,9 @@ public sealed class BehaviorCommitTests
         entityManager.AddBuffer<BehaviorGrantedTag>(target).Add(new BehaviorGrantedTag { Tag = new BehaviorTagId { Value = 3 } });
         var bodyMemberCount = Count<BodyMember>();
         var request = CreateRequest(requestId, target);
-        AddAcceptedIntent(request, requestId, target);
         var planId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10);
         AddEffect(request, planId, target, new int2(15, 15), new int2(15, 16));
+        AddPlanArbitrated(request, 10);
         SetTick(10, TickPipelineFlags.Commit);
 
         commitSystem.Update();
@@ -366,8 +479,7 @@ public sealed class BehaviorCommitTests
             Target = target,
             RequestTypeId = TestRequestType,
             CreatedTick = 1,
-            Priority = 0,
-            Payload = 0
+            Priority = 0
         });
         return request;
     }
@@ -409,6 +521,14 @@ public sealed class BehaviorCommitTests
             CreatedTick = 1,
             StableSortKey = 1,
             ArbitrationTick = 10
+        });
+    }
+
+    private void AddPlanArbitrated(Entity request, uint tick)
+    {
+        entityManager.AddComponentData(request, new BehaviorConsequencePlanArbitrated
+        {
+            Tick = tick
         });
     }
 
@@ -464,6 +584,28 @@ public sealed class BehaviorCommitTests
         AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.WriteGridPosition, target, default);
         AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.OccupyGridCell, Entity.Null, toCell);
         AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.MoveTarget, target, default);
+    }
+
+    private void AddPlanSource(
+        Entity planRequest,
+        BehaviorConsequencePlanId planId,
+        BehaviorRequestId planRequestId,
+        BehaviorRequestId sourceRequestId,
+        Entity sourceRequest,
+        BehaviorConsequencePlanSourceRole role)
+    {
+        var sources = entityManager.HasBuffer<BehaviorConsequencePlanSource>(planRequest)
+            ? entityManager.GetBuffer<BehaviorConsequencePlanSource>(planRequest)
+            : entityManager.AddBuffer<BehaviorConsequencePlanSource>(planRequest);
+        sources.Add(new BehaviorConsequencePlanSource
+        {
+            PlanId = planId,
+            PlanRequestId = planRequestId,
+            SourceRequestId = sourceRequestId,
+            SourceRequestEntity = sourceRequest,
+            Tick = 10,
+            SourceRole = role
+        });
     }
 
     private static void AddConflictKey(

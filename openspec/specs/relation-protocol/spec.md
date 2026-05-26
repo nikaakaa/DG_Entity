@@ -1,7 +1,8 @@
 # relation-protocol Specification
 
 ## Purpose
-Relation Protocol 定义 Relation 域对外 CRUD / Query 边界。外部通过协议提交 Tree、Graph、Body source 变更；协议只创建 request / command 或声明只读事实边界，最终权威事实仍由 Tree、Graph、Body lifecycle 与既有 Infrastructure 系统写入。
+Relation Protocol 瀹氫箟 Relation 鍩熷澶?CRUD / Query 杈圭晫銆傚閮ㄩ€氳繃鍗忚鎻愪氦 Tree銆丟raph銆丅ody source 鍙樻洿锛涘崗璁彧鍒涘缓 request / command 鎴栧０鏄庡彧璇讳簨瀹炶竟鐣岋紝鏈€缁堟潈濞佷簨瀹炰粛鐢?Tree銆丟raph銆丅ody lifecycle 涓庢棦鏈?Infrastructure 绯荤粺鍐欏叆銆?
+
 ## Requirements
 ### Requirement: Relation Protocol Public Write Surface
 Relation Protocol SHALL provide the external write surface for Relation Tree, Graph, and Body source changes, while preserving the existing Tree, Graph, and Body lifecycle systems as the only writers of their authoritative facts.

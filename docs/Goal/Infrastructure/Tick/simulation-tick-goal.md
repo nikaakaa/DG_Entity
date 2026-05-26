@@ -1,12 +1,10 @@
-# Simulation Tick 目标
+﻿# Simulation Tick 鐩爣
 
-## 目标
+## 鐩爣
 
-建立一套底层 tick 语义，用来支撑输入驱动、节奏地牢式推进、固定频率推进、延迟提交、确定性测试，以及未来网络权威确认。
-
-这份文档只定义目标和边界，不实现完整网络、回滚和表现层 tick。
-
-## 三层命名
+寤虹珛涓€濂楀簳灞?tick 璇箟锛岀敤鏉ユ敮鎾戣緭鍏ラ┍鍔ㄣ€佽妭濂忓湴鐗㈠紡鎺ㄨ繘銆佸浐瀹氶鐜囨帹杩涖€佸欢杩熸彁浜ゃ€佺‘瀹氭€ф祴璇曪紝浠ュ強鏈潵缃戠粶鏉冨▉纭銆?
+杩欎唤鏂囨。鍙畾涔夌洰鏍囧拰杈圭晫锛屼笉瀹炵幇瀹屾暣缃戠粶銆佸洖婊氬拰琛ㄧ幇灞?tick銆?
+## 涓夊眰鍛藉悕
 
 ```text
 FrameTick
@@ -14,191 +12,143 @@ SimulationTick
 AuthorityTick
 ```
 
-含义：
+鍚箟锛?
+```text
+FrameTick锛氳〃鐜板眰 / Unity frame / 娓叉煋鍒锋柊
+SimulationTick锛氭湰鍦扮帺娉曚笘鐣屾帹杩涘埌绗嚑涓鏁ｉ€昏緫姝?AuthorityTick锛氬閮ㄦ潈濞佺‘璁ゅ埌绗嚑涓€昏緫姝?```
+
+褰撳墠浼樺厛瀹炵幇 `SimulationTick` 鐨勭绾垮拰 `AuthorityTick` 鐨勬渶灏忔暟鎹竟鐣岋紝`FrameTick` 鏆備笉杩涘叆 ECS銆?
+## SimulationTick 鐢ㄦ潵鍋氫粈涔?
+`SimulationTick` 琛ㄧず鐜╂硶浜嬪疄宸茬粡鎺ㄨ繘鍒扮鍑犱釜绂绘暎閫昏緫姝ャ€?
+瀹冧笉鏄?Unity 娓叉煋甯э紝涔熶笉鏄幇瀹炴椂闂淬€?
+瀹冪敤浜庯細
 
 ```text
-FrameTick：表现层 / Unity frame / 渲染刷新
-SimulationTick：本地玩法世界推进到第几个离散逻辑步
-AuthorityTick：外部权威确认到第几个逻辑步
-```
+缁欒姹傚垎鎵?缁欑郴缁熺绾垮畾椤哄簭
+缁欎簨瀹炲彉鍖栨墦鏃堕棿鎴?淇濊瘉鍚?tick 鍐呯‘瀹氭€ф帓搴?鏀拺寤惰繜鎻愪氦
+鏀拺 EditMode 鍗曟娴嬭瘯
+缁欐湭鏉ュ洖婊氥€侀娴嬨€侀噸鏀鹃鐣欏潗鏍?```
 
-当前优先实现 `SimulationTick` 的管线和 `AuthorityTick` 的最小数据边界，`FrameTick` 暂不进入 ECS。
-
-## SimulationTick 用来做什么
-
-`SimulationTick` 表示玩法事实已经推进到第几个离散逻辑步。
-
-它不是 Unity 渲染帧，也不是现实时间。
-
-它用于：
-
+## Tick Pipeline 鐢ㄦ潵鍋氫粈涔?
+`TickPipelineEvent` 琛ㄧず鈥滆繖涓€娆?ECS tick 绠＄嚎琚墦寮€鈥濓紝浣嗕笉涓€瀹氳〃绀?`SimulationTick.Value` 鍓嶈繘銆?
+闃舵鐢?`TickPipelineFlags` 琛ㄧず锛?
 ```text
-给请求分批
-给系统管线定顺序
-给事实变化打时间戳
-保证同 tick 内确定性排序
-支撑延迟提交
-支撑 EditMode 单步测试
-给未来回滚、预测、重放预留坐标
+Cleanup锛氬厑璁告竻鐞?/ 寤惰繜鎻愪氦
+PassiveSimulation锛氶鐣欑粰琚姩妯℃嫙
+ActiveGameplay锛氬厑璁?Domain 涓诲姩鐜╂硶璇锋眰
+BehaviorVm锛氶鐣欑粰琛屼负铏氭嫙鏈轰富鍔ㄦ帹杩?Commit锛氶鐣欑粰鎻愪氦 / delta / trace
+AdvanceSimulation锛氭帹杩?SimulationTick.Value
 ```
 
-## Tick Pipeline 用来做什么
-
-`TickPipelineEvent` 表示“这一次 ECS tick 管线被打开”，但不一定表示 `SimulationTick.Value` 前进。
-
-阶段由 `TickPipelineFlags` 表示：
-
+鍏抽敭杈圭晫锛?
 ```text
-Cleanup：允许清理 / 延迟提交
-PassiveSimulation：预留给被动模拟
-ActiveGameplay：允许 Domain 主动玩法请求
-BehaviorVm：预留给行为虚拟机主动推进
-Commit：预留给提交 / delta / trace
-AdvanceSimulation：推进 SimulationTick.Value
+绠＄嚎鍙互杩愯锛屼絾 SimulationTick 涓嶄竴瀹氬墠杩?SimulationTick.Value 鍙湁鍦?AdvanceSimulation flag 涓嬮€掑
+绯荤粺蹇呴』鎸夎嚜宸辨秷璐圭殑 flag 鍒ゆ柇鏄惁澶勭悊璇锋眰
+tick 鏁板瓧鍙粠 SimulationTick.Value 璇诲彇
+TickPipelineEvent 鍙惡甯?Flags / SourceId锛屼笉鎼哄甫 tick 鏁板瓧
 ```
 
-关键边界：
-
-```text
-管线可以运行，但 SimulationTick 不一定前进
-SimulationTick.Value 只有在 AdvanceSimulation flag 下递增
-系统必须按自己消费的 flag 判断是否处理请求
-tick 数字只从 SimulationTick.Value 读取
-TickPipelineEvent 只携带 Flags / SourceId，不携带 tick 数字
-```
-
-这使得暂停玩法时仍可以跑 cleanup-only 管线：
-
+杩欎娇寰楁殏鍋滅帺娉曟椂浠嶅彲浠ヨ窇 cleanup-only 绠＄嚎锛?
 ```text
 TickPipelineEvent(Cleanup)
--> DeferredDestroy 可以清理到期对象
--> Tree / Behavior VM 不消费主动玩法请求
--> SimulationTick.Value 不前进
-```
+-> DeferredDestroy 鍙互娓呯悊鍒版湡瀵硅薄
+-> Tree / Behavior VM 涓嶆秷璐逛富鍔ㄧ帺娉曡姹?-> SimulationTick.Value 涓嶅墠杩?```
 
 ## Tick Driver
 
-`SimulationTick` 的语义不绑定某一种推进方式。
-
-第一阶段允许这些 driver：
-
+`SimulationTick` 鐨勮涔変笉缁戝畾鏌愪竴绉嶆帹杩涙柟寮忋€?
+绗竴闃舵鍏佽杩欎簺 driver锛?
 ```text
-ManualTickDriver：测试、调试、单步
-InputSteppedTickDriver：收到有效推进输入后打开 ActiveGameplay + AdvanceSimulation
-FixedRateTickDriver：按固定 Hz 打开 AdvanceSimulation 管线
-CleanupTickDriver：暂停或无输入时持续打开 Cleanup-only 管线
+ManualTickDriver锛氭祴璇曘€佽皟璇曘€佸崟姝?InputSteppedTickDriver锛氭敹鍒版湁鏁堟帹杩涜緭鍏ュ悗鎵撳紑 ActiveGameplay + AdvanceSimulation
+FixedRateTickDriver锛氭寜鍥哄畾 Hz 鎵撳紑 AdvanceSimulation 绠＄嚎
+CleanupTickDriver锛氭殏鍋滄垨鏃犺緭鍏ユ椂鎸佺画鎵撳紑 Cleanup-only 绠＄嚎
 ```
 
-所有 driver 对外统一写入：
-
+鎵€鏈?driver 瀵瑰缁熶竴鍐欏叆锛?
 ```text
 TickDriverRequest(Flags, SourceId)
 ```
 
-`SimulationTickDriverSystem` 每次 update 都会创建一个内部 `TickPipelineRequest`。
-
-没有 driver 请求时，默认生成：
-
+`SimulationTickDriverSystem` 姣忔 update 閮戒細鍒涘缓涓€涓唴閮?`TickPipelineRequest`銆?
+娌℃湁 driver 璇锋眰鏃讹紝榛樿鐢熸垚锛?
 ```text
 TickPipelineRequest(Flags = Cleanup, SourceId = 0)
 ```
 
-driver 请求只改变本次 pipeline 的语义，不决定 pipeline 是否存在。
-
-合并规则：
-
+driver 璇锋眰鍙敼鍙樻湰娆?pipeline 鐨勮涔夛紝涓嶅喅瀹?pipeline 鏄惁瀛樺湪銆?
+鍚堝苟瑙勫垯锛?
 ```text
-Flags 使用 OR 合并
-SourceId 取较小者
-同一 Unity update 只生成一个 TickPipelineRequest
+Flags 浣跨敤 OR 鍚堝苟
+SourceId 鍙栬緝灏忚€?鍚屼竴 Unity update 鍙敓鎴愪竴涓?TickPipelineRequest
 ```
 
-`SimulationTickSystem` 只消费内部 `TickPipelineRequest`，不负责业务来源仲裁。
-
-节奏地牢式或以玩家输入为准的玩法，应优先使用 `InputSteppedTickDriver`。
-
-没有有效推进输入时：
+`SimulationTickSystem` 鍙秷璐瑰唴閮?`TickPipelineRequest`锛屼笉璐熻矗涓氬姟鏉ユ簮浠茶銆?
+鑺傚鍦扮墷寮忔垨浠ョ帺瀹惰緭鍏ヤ负鍑嗙殑鐜╂硶锛屽簲浼樺厛浣跨敤 `InputSteppedTickDriver`銆?
+娌℃湁鏈夋晥鎺ㄨ繘杈撳叆鏃讹細
 
 ```text
-SimulationTick 不前进
-玩法权威事实不变化
-FrameTick 可以继续驱动 idle、UI、粒子和表现
-默认 Cleanup-only 管线继续处理基础设施清理
+SimulationTick 涓嶅墠杩?鐜╂硶鏉冨▉浜嬪疄涓嶅彉鍖?FrameTick 鍙互缁х画椹卞姩 idle銆乁I銆佺矑瀛愬拰琛ㄧ幇
+榛樿 Cleanup-only 绠＄嚎缁х画澶勭悊鍩虹璁炬柦娓呯悊
 ```
 
-如果需要玩家不动但世界继续动，应显式引入等待 / 自动推进 driver，而不是让世界偷偷按 frame 更新。
-
-## 当前消费者规则
-
+濡傛灉闇€瑕佺帺瀹朵笉鍔ㄤ絾涓栫晫缁х画鍔紝搴旀樉寮忓紩鍏ョ瓑寰?/ 鑷姩鎺ㄨ繘 driver锛岃€屼笉鏄涓栫晫鍋峰伔鎸?frame 鏇存柊銆?
+## 褰撳墠娑堣垂鑰呰鍒?
 ```text
 TreeLifecycleSystem
--> 消费 ActiveGameplay
--> 无 ActiveGameplay 时 Tree 请求保留
+-> 娑堣垂 ActiveGameplay
+-> 鏃?ActiveGameplay 鏃?Tree 璇锋眰淇濈暀
 
 DeferredDestroySystem
--> 消费 Cleanup
--> 无 Cleanup 时 DestroyRequest / PendingDestroy 保留
--> RequestedTick / DestroyOnTick / EntityDestroyedEvent.Tick 读取 SimulationTick.Value
+-> 娑堣垂 Cleanup
+-> 鏃?Cleanup 鏃?DestroyRequest / PendingDestroy 淇濈暀
+-> RequestedTick / DestroyOnTick / EntityDestroyedEvent.Tick 璇诲彇 SimulationTick.Value
 
 Behavior VM Runtime
--> 未来消费 BehaviorVm
--> Cleanup-only / PassiveSimulation 不主动推进行为
-```
+-> 鏈潵娑堣垂 BehaviorVm
+-> Cleanup-only / PassiveSimulation 涓嶄富鍔ㄦ帹杩涜涓?```
 
 ## AuthorityTick
 
-`AuthorityTick` 表示外部权威确认到哪一个逻辑步。
-
-单机或服务器权威 World 中：
-
-```text
-AuthorityTick 可以等于 SimulationTick
-```
-
-客户端预测 World 中：
+`AuthorityTick` 琛ㄧず澶栭儴鏉冨▉纭鍒板摢涓€涓€昏緫姝ャ€?
+鍗曟満鎴栨湇鍔″櫒鏉冨▉ World 涓細
 
 ```text
-SimulationTick 可能已经预测到 N
-AuthorityTick 可能只确认到 N - k
+AuthorityTick 鍙互绛変簬 SimulationTick
 ```
 
-因此 Domain 和 Service 的本地推进不直接等待 `AuthorityTick`。
-
-`AuthorityTick` 的职责是：
+瀹㈡埛绔娴?World 涓細
 
 ```text
-确认
-对齐
-回滚
-重放
-分歧检测
+SimulationTick 鍙兘宸茬粡棰勬祴鍒?N
+AuthorityTick 鍙兘鍙‘璁ゅ埌 N - k
 ```
 
-不是替代 `SimulationTick`。
-
-## DeferredDestroy 规则
-
-`DeferredDestroy` 跟随当前 World 的 `SimulationTick`，但只在 tick pipeline 包含 `Cleanup` 时消费。
-
-规则：
-
+鍥犳 Domain 鍜?Service 鐨勬湰鍦版帹杩涗笉鐩存帴绛夊緟 `AuthorityTick`銆?
+`AuthorityTick` 鐨勮亴璐ｆ槸锛?
 ```text
-DestroyRequest 在 SimulationTick N 且 Cleanup 阶段被处理
--> 发 EntityDestroyingEvent(Tick = N)
--> 目标加 PendingDestroy
--> 目标加 DestroyOnTick(Value = N + 1)
--> 到 SimulationTick N + 1 且 Cleanup 阶段时真正 DestroyEntity
--> 发 EntityDestroyedEvent(Tick = N + 1)
+纭
+瀵归綈
+鍥炴粴
+閲嶆斁
+鍒嗘妫€娴?```
+
+涓嶆槸鏇夸唬 `SimulationTick`銆?
+## DeferredDestroy 瑙勫垯
+
+`DeferredDestroy` 璺熼殢褰撳墠 World 鐨?`SimulationTick`锛屼絾鍙湪 tick pipeline 鍖呭惈 `Cleanup` 鏃舵秷璐广€?
+瑙勫垯锛?
+```text
+DestroyRequest 鍦?SimulationTick N 涓?Cleanup 闃舵琚鐞?-> 鍙?EntityDestroyingEvent(Tick = N)
+-> 鐩爣鍔?PendingDestroy
+-> 鐩爣鍔?DestroyOnTick(Value = N + 1)
+-> 鍒?SimulationTick N + 1 涓?Cleanup 闃舵鏃剁湡姝?DestroyEntity
+-> 鍙?EntityDestroyedEvent(Tick = N + 1)
 ```
 
-这保证同 tick 只发销毁前通知，不真正销毁，给外部系统留下清引用窗口。
-
-## 确定性规则
-
-同一个 `SimulationTick` 内不能依赖 ECS query 顺序。
-
-推荐排序：
-
+杩欎繚璇佸悓 tick 鍙彂閿€姣佸墠閫氱煡锛屼笉鐪熸閿€姣侊紝缁欏閮ㄧ郴缁熺暀涓嬫竻寮曠敤绐楀彛銆?
+## 纭畾鎬ц鍒?
+鍚屼竴涓?`SimulationTick` 鍐呬笉鑳戒緷璧?ECS query 椤哄簭銆?
+鎺ㄨ崘鎺掑簭锛?
 ```text
 Tick asc
 Priority desc
@@ -206,73 +156,60 @@ StableEntityId asc
 RequestSequence asc
 ```
 
-随机数规则：
+闅忔満鏁拌鍒欙細
 
 ```text
-玩法逻辑不直接使用 UnityEngine.Random
-使用 MatchSeed + SimulationTick + StableEntityId 派生随机数
-```
+鐜╂硶閫昏緫涓嶇洿鎺ヤ娇鐢?UnityEngine.Random
+浣跨敤 MatchSeed + SimulationTick + StableEntityId 娲剧敓闅忔満鏁?```
 
-随机数派生不是第一阶段实现范围，但必须作为后续边界保留。
-
+闅忔満鏁版淳鐢熶笉鏄涓€闃舵瀹炵幇鑼冨洿锛屼絾蹇呴』浣滀负鍚庣画杈圭晫淇濈暀銆?
 ## Tradeoff
 
-收益：
-
+鏀剁泭锛?
 ```text
-玩法世界不被 Unity Update / FixedUpdate 隐式驱动
-暂停玩法时仍可以运行 cleanup / 被动阶段
-输入驱动玩法和节奏地牢式推进更自然
-请求、仲裁、Commit、Trace 有统一时间坐标
-EditMode 测试可以单步推进
-DeferredDestroy 可以明确区分通知 tick 和提交 tick
-未来预测、回滚、服务器确认有基础
+鐜╂硶涓栫晫涓嶈 Unity Update / FixedUpdate 闅愬紡椹卞姩
+鏆傚仠鐜╂硶鏃朵粛鍙互杩愯 cleanup / 琚姩闃舵
+杈撳叆椹卞姩鐜╂硶鍜岃妭濂忓湴鐗㈠紡鎺ㄨ繘鏇磋嚜鐒?璇锋眰銆佷徊瑁併€丆ommit銆乀race 鏈夌粺涓€鏃堕棿鍧愭爣
+EditMode 娴嬭瘯鍙互鍗曟鎺ㄨ繘
+DeferredDestroy 鍙互鏄庣‘鍖哄垎閫氱煡 tick 鍜屾彁浜?tick
+鏈潵棰勬祴銆佸洖婊氥€佹湇鍔″櫒纭鏈夊熀纭€
 ```
 
-成本：
-
+鎴愭湰锛?
 ```text
-系统不能看到请求就随意写事实
-需要维护 tick 生命周期和系统阶段 flag
-Unity frame 到玩法 tick 之间需要 driver 适配
-表现层要和玩法层分离
-实时玩法需要额外处理固定步长或追帧
+绯荤粺涓嶈兘鐪嬪埌璇锋眰灏遍殢鎰忓啓浜嬪疄
+闇€瑕佺淮鎶?tick 鐢熷懡鍛ㄦ湡鍜岀郴缁熼樁娈?flag
+Unity frame 鍒扮帺娉?tick 涔嬮棿闇€瑕?driver 閫傞厤
+琛ㄧ幇灞傝鍜岀帺娉曞眰鍒嗙
+瀹炴椂鐜╂硶闇€瑕侀澶栧鐞嗗浐瀹氭闀挎垨杩藉抚
 ```
 
-结论：
+缁撹锛?
+```text
+瀵瑰綋鍓嶉」鐩敹鐩婂ぇ浜庢垚鏈€?Tree銆佽姹傘€佷徊瑁併€佽涓哄悗鏋滄眰瑙ｃ€丆ommit銆乀race 閮介渶瑕佺粺涓€鐨勭鏁ｆ潈濞佸潗鏍囧拰绠＄嚎鎺堟潈銆?```
+
+## 绗竴闃舵 DoD
 
 ```text
-对当前项目收益大于成本。
-Tree、请求、仲裁、行为后果求解、Commit、Trace 都需要统一的离散权威坐标和管线授权。
-```
+瀛樺湪 SimulationTick singleton
+瀛樺湪 AuthorityTick 鏈€灏忔暟鎹竟鐣?瀛樺湪 TickPipelineFlags
+driver 瀵瑰鍙?TickDriverRequest
+SimulationTickDriverSystem 姣忔 update 閮界敓鎴?TickPipelineRequest
+娌℃湁 driver 璇锋眰鏃讹紝TickPipelineRequest 榛樿涓?Cleanup
+SimulationTickSystem 鍙秷璐?TickPipelineRequest
+AdvanceSimulation flag 鎺ㄨ繘 SimulationTick.Value
+SimulationTickSystem 鍙?TickPipelineEvent(Flags, SourceId)
+TickPipelineEvent 涓嶆惡甯?tick 鏁板瓧
+Domain / Service / Commit 绯荤粺鍙湪 TickPipelineEvent 瀛樺湪鏃惰繘鍏?tick group
+鍏蜂綋绯荤粺鍐嶆寜 TickPipelineEvent.Flags 鍒ゆ柇鏄惁娑堣垂璇锋眰
+DeferredDestroy 涓嶅啀浣跨敤 fallbackTick
+DestroyRequest 鍦?N tick 鏍囪锛孨 + 1 tick 鎵嶇湡姝ｉ攢姣?EntityDestroyingEvent / EntityDestroyedEvent 甯?tick
+Path 鏂囨。璁板綍 Tick 涓?DeferredDestroy / Tree / Behavior VM 鐨勪緷璧栧叧绯?```
 
-## 第一阶段 DoD
+## 鑷姩娴嬭瘯鑼冨洿
 
-```text
-存在 SimulationTick singleton
-存在 AuthorityTick 最小数据边界
-存在 TickPipelineFlags
-driver 对外发 TickDriverRequest
-SimulationTickDriverSystem 每次 update 都生成 TickPipelineRequest
-没有 driver 请求时，TickPipelineRequest 默认为 Cleanup
-SimulationTickSystem 只消费 TickPipelineRequest
-AdvanceSimulation flag 推进 SimulationTick.Value
-SimulationTickSystem 发 TickPipelineEvent(Flags, SourceId)
-TickPipelineEvent 不携带 tick 数字
-Domain / Service / Commit 系统只在 TickPipelineEvent 存在时进入 tick group
-具体系统再按 TickPipelineEvent.Flags 判断是否消费请求
-DeferredDestroy 不再使用 fallbackTick
-DestroyRequest 在 N tick 标记，N + 1 tick 才真正销毁
-EntityDestroyingEvent / EntityDestroyedEvent 带 tick
-Path 文档记录 Tick 与 DeferredDestroy / Tree / Behavior VM 的依赖关系
-```
-
-## 自动测试范围
-
-使用 Unity TestFramework，优先 EditMode。
-
-建议测试：
-
+浣跨敤 Unity TestFramework锛屼紭鍏?EditMode銆?
+寤鸿娴嬭瘯锛?
 ```text
 SimulationTickSystem_CreatesDefaultSimulationTick
 AuthorityTick_CanBeStoredSeparatelyFromSimulationTick
@@ -291,30 +228,24 @@ PendingDestroy_DestroysOnDestroyOnTick
 EntityDestroyedEvent_UsesDestroyOnTick
 ```
 
-## 手动端到端验证
+## 鎵嬪姩绔埌绔獙璇?
+```text
+1. 鍦ㄦ祴璇曞満鏅垨璋冭瘯鍏ュ彛涓垱寤轰竴涓彲閿€姣佸疄浣?2. 纭褰撳墠 SimulationTick = N
+3. 鍙戝嚭 DestroyRequest
+4. 鎵撳紑 Cleanup tick pipeline
+5. 瑙傚療瀹炰綋浠嶅瓨鍦紝骞跺甫 PendingDestroy / DestroyOnTick(N + 1)
+6. 瑙傚療 EntityDestroyingEvent(Tick = N)
+7. 鎺ㄨ繘鍒?SimulationTick N + 1 骞舵墦寮€ Cleanup tick pipeline
+8. 瑙傚療瀹炰綋琚攢姣?9. 瑙傚療 EntityDestroyedEvent(Tick = N + 1)
+10. 鍙?Cleanup-only pipeline锛岀‘璁?SimulationTick 涓嶈嚜鍔ㄥ墠杩?11. 鍦ㄦ棤 ActiveGameplay 鐨勭绾夸笅鍙?TreeAttachRequest锛岀‘璁よ姹備繚鐣?```
+
+## 鏆備笉澶勭悊
 
 ```text
-1. 在测试场景或调试入口中创建一个可销毁实体
-2. 确认当前 SimulationTick = N
-3. 发出 DestroyRequest
-4. 打开 Cleanup tick pipeline
-5. 观察实体仍存在，并带 PendingDestroy / DestroyOnTick(N + 1)
-6. 观察 EntityDestroyingEvent(Tick = N)
-7. 推进到 SimulationTick N + 1 并打开 Cleanup tick pipeline
-8. 观察实体被销毁
-9. 观察 EntityDestroyedEvent(Tick = N + 1)
-10. 发 Cleanup-only pipeline，确认 SimulationTick 不自动前进
-11. 在无 ActiveGameplay 的管线下发 TreeAttachRequest，确认请求保留
-```
-
-## 暂不处理
-
-```text
-完整 FrameTick 表现系统
-完整网络协议
-完整预测回滚
+瀹屾暣 FrameTick 琛ㄧ幇绯荤粺
+瀹屾暣缃戠粶鍗忚
+瀹屾暣棰勬祴鍥炴粴
 tick overflow
-复杂 fixed timestep accumulator
-跨 World tick 同步
-玩法随机数完整实现
-```
+澶嶆潅 fixed timestep accumulator
+璺?World tick 鍚屾
+鐜╂硶闅忔満鏁板畬鏁村疄鐜?```

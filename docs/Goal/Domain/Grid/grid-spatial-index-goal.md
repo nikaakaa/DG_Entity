@@ -1,37 +1,28 @@
-# Grid 空间索引目标
+﻿# Grid 绌洪棿绱㈠紩鐩爣
 
-## 目标
+## 鐩爣
 
-Grid 模块负责 2D 离散格世界里的空间事实、地形事实边界和空间查询视图。
-
-它要解决：
-
+Grid 妯″潡璐熻矗 2D 绂绘暎鏍间笘鐣岄噷鐨勭┖闂翠簨瀹炪€佸湴褰簨瀹炶竟鐣屽拰绌洪棿鏌ヨ瑙嗗浘銆?
+瀹冭瑙ｅ喅锛?
 ```text
-entity 自己在哪个 cell
-哪些 entity 会被按坐标查询到
-哪些 entity 会阻挡运动
-普通密集地形放在哪里
-空岛块、传送带、陷阱等特殊地块如何表达
-行为后果求解如何用 O(1 + k) 的方式按 cell 查局部候选
+entity 鑷繁鍦ㄥ摢涓?cell
+鍝簺 entity 浼氳鎸夊潗鏍囨煡璇㈠埌
+鍝簺 entity 浼氶樆鎸¤繍鍔?鏅€氬瘑闆嗗湴褰㈡斁鍦ㄥ摢閲?绌哄矝鍧椼€佷紶閫佸甫銆侀櫡闃辩瓑鐗规畩鍦板潡濡備綍琛ㄨ揪
+琛屼负鍚庢灉姹傝В濡備綍鐢?O(1 + k) 鐨勬柟寮忔寜 cell 鏌ュ眬閮ㄥ€欓€?```
+
+杩欓噷鐨?`k` 鏄洰鏍?cell 鍐呭疄闄呰繑鍥炵殑 entity 鏁伴噺銆傛煡璇笉鑳芥瘡娆℃壂鎻忓叏鍥俱€?
+## 鏍稿績缁撹
+
+鎺ㄨ崘杈圭晫锛?
+```text
+鍔ㄦ€佸疄浣撶┖闂?= entity 涓婄殑鏉冨▉浜嬪疄
+鏅€氬瘑闆嗗湴褰?= chunk entity + cell buffer 鐨勬潈濞佷簨瀹?绌洪棿鏌ユ壘 = 浠庢潈濞佷簨瀹炴壒閲忔瀯寤虹殑娲剧敓绱㈠紩
 ```
 
-这里的 `k` 是目标 cell 内实际返回的 entity 数量。查询不能每次扫描全图。
+GridSpatialIndex 鏄綋鍓?tick 鐨勫彧璇荤┖闂村揩鐓э紝涓嶆槸鏉冨▉浜嬪疄銆?
+## 鏉冨▉浜嬪疄
 
-## 核心结论
-
-推荐边界：
-
-```text
-动态实体空间 = entity 上的权威事实
-普通密集地形 = chunk entity + cell buffer 的权威事实
-空间查找 = 从权威事实批量构建的派生索引
-```
-
-GridSpatialIndex 是当前 tick 的只读空间快照，不是权威事实。
-
-## 权威事实
-
-动态 entity 的空间事实：
+鍔ㄦ€?entity 鐨勭┖闂翠簨瀹烇細
 
 ```csharp
 public struct GridPosition : IComponentData
@@ -53,41 +44,34 @@ public struct GridLayer : IComponentData
 }
 ```
 
-当前代码里已有 `GridPresenceTag`，目标语义上它应被理解为 `GridQueryableTag`：参与空间查询，而不是占用格子。后续如果需要改名，必须通过 OpenSpec 做命名迁移。
-
-普通密集地形的空间事实：
-
+褰撳墠浠ｇ爜閲屽凡鏈?`GridPresenceTag`锛岀洰鏍囪涔変笂瀹冨簲琚悊瑙ｄ负 `GridQueryableTag`锛氬弬涓庣┖闂存煡璇紝鑰屼笉鏄崰鐢ㄦ牸瀛愩€傚悗缁鏋滈渶瑕佹敼鍚嶏紝蹇呴』閫氳繃 OpenSpec 鍋氬懡鍚嶈縼绉汇€?
+鏅€氬瘑闆嗗湴褰㈢殑绌洪棿浜嬪疄锛?
 ```text
 GridChunk entity
 GridChunkCoord
 GridTerrainCell buffer
 ```
 
-`GridTerrainCell` 表达基础地形，例如普通地面、水、虚空、move cost、terrain flags 和允许进入的 actor mask。
-
-特殊地块或有独立生命周期的空间对象仍是普通 entity：
-
+`GridTerrainCell` 琛ㄨ揪鍩虹鍦板舰锛屼緥濡傛櫘閫氬湴闈€佹按銆佽櫄绌恒€乵ove cost銆乼errain flags 鍜屽厑璁歌繘鍏ョ殑 actor mask銆?
+鐗规畩鍦板潡鎴栨湁鐙珛鐢熷懡鍛ㄦ湡鐨勭┖闂村璞′粛鏄櫘閫?entity锛?
 ```text
-空岛块 = GridPosition + GridQueryableTag + TerrainProvider
-传送带 = GridPosition + GridQueryableTag + ConveyorDirection
-陷阱 = GridPosition + GridQueryableTag + CellEffect
-角色 = GridPosition + GridQueryableTag + GridBlockerTag + ActorKind
+绌哄矝鍧?= GridPosition + GridQueryableTag + TerrainProvider
+浼犻€佸甫 = GridPosition + GridQueryableTag + ConveyorDirection
+闄烽槺 = GridPosition + GridQueryableTag + CellEffect
+瑙掕壊 = GridPosition + GridQueryableTag + GridBlockerTag + ActorKind
 ```
 
-传送带、陷阱和地面效果可以参与空间查询但不阻挡移动。
+浼犻€佸甫銆侀櫡闃卞拰鍦伴潰鏁堟灉鍙互鍙備笌绌洪棿鏌ヨ浣嗕笉闃绘尅绉诲姩銆?
+## 娲剧敓绱㈠紩
 
-## 派生索引
-
-GridSpatialIndex 从当前可用的 Grid facts 批量构建：
-
+GridSpatialIndex 浠庡綋鍓嶅彲鐢ㄧ殑 Grid facts 鎵归噺鏋勫缓锛?
 ```text
 GridPosition + GridQueryableTag
 -> GridSpatialIndex
 -> cell / chunk -> entities
 ```
 
-查询目标：
-
+鏌ヨ鐩爣锛?
 ```text
 GetEntitiesAt(cell) = O(1 + k)
 HasAnyBlocker(cell) = O(1)
@@ -95,10 +79,8 @@ GetBlockersAt(cell) = O(1 + kb)
 GetEntitiesInChunk(chunk) = O(1 + kc)
 ```
 
-其中 `kb` 是 blocker 数量，`kc` 是 chunk 内返回数量。
-
-第一版可以用 `NativeParallelMultiHashMap<CellKey, GridOccupantRecord>` 实现。后续高性能形态是 chunked sorted arrays + cell summary / range：
-
+鍏朵腑 `kb` 鏄?blocker 鏁伴噺锛宍kc` 鏄?chunk 鍐呰繑鍥炴暟閲忋€?
+绗竴鐗堝彲浠ョ敤 `NativeParallelMultiHashMap<CellKey, GridOccupantRecord>` 瀹炵幇銆傚悗缁珮鎬ц兘褰㈡€佹槸 chunked sorted arrays + cell summary / range锛?
 ```text
 worldCell
 -> chunkCoord + localCell
@@ -107,118 +89,91 @@ worldCell
 -> occupant range / blocker range
 ```
 
-## Tick 快照规则
+## Tick 蹇収瑙勫垯
 
-GridSpatialIndex 是 tick 快照。
-
-推荐流程：
-
+GridSpatialIndex 鏄?tick 蹇収銆?
+鎺ㄨ崘娴佺▼锛?
 ```text
-Tick N 开始
--> GridSpatialIndex 表示当前 GridPosition 快照
--> Resolver / 行为后果求解只读 GridSpatialIndex
--> Plan Arbitration 决定最终计划
--> Commit 统一写 GridPosition
--> TickEnd 或下一次授权管线重建 GridSpatialIndex
+Tick N 寮€濮?-> GridSpatialIndex 琛ㄧず褰撳墠 GridPosition 蹇収
+-> Resolver / 琛屼负鍚庢灉姹傝В鍙 GridSpatialIndex
+-> Plan Arbitration 鍐冲畾鏈€缁堣鍒?-> Commit 缁熶竴鍐?GridPosition
+-> TickEnd 鎴栦笅涓€娆℃巿鏉冪绾块噸寤?GridSpatialIndex
 ```
 
-行为后果求解过程中不能实时修改 GridSpatialIndex。Commit 才能写 `GridPosition`。GridSpatialIndex 重建后才表示新位置。
-
-实现可以先做阶段隔离；后续为了 Job 并行和读写隔离，可以升级为物理双缓冲：
-
+琛屼负鍚庢灉姹傝В杩囩▼涓笉鑳藉疄鏃朵慨鏀?GridSpatialIndex銆侰ommit 鎵嶈兘鍐?`GridPosition`銆侴ridSpatialIndex 閲嶅缓鍚庢墠琛ㄧず鏂颁綅缃€?
+瀹炵幇鍙互鍏堝仛闃舵闅旂锛涘悗缁负浜?Job 骞惰鍜岃鍐欓殧绂伙紝鍙互鍗囩骇涓虹墿鐞嗗弻缂撳啿锛?
 ```text
 ReadIndex
 WriteIndex
 Swap
 ```
 
-## 地形与阻挡
-
-地形阻挡和实体阻挡分开：
-
+## 鍦板舰涓庨樆鎸?
+鍦板舰闃绘尅鍜屽疄浣撻樆鎸″垎寮€锛?
 ```text
-地形阻挡 = GridTerrainCell / TerrainProvider
-实体阻挡 = GridBlockerTag
+鍦板舰闃绘尅 = GridTerrainCell / TerrainProvider
+瀹炰綋闃绘尅 = GridBlockerTag
 ```
 
-行为后果求解 / Placement 需要综合判断：
+琛屼负鍚庢灉姹傝В / Placement 闇€瑕佺患鍚堝垽鏂細
 
 ```text
-1. chunk terrain 是否允许 actor kind 进入
-2. cell 上是否有 TerrainProvider entity 覆盖或补充地形
-3. cell 上是否有外部 GridBlockerTag entity
-4. cell 上是否有 CellEffect，例如传送带、陷阱、加速带
+1. chunk terrain 鏄惁鍏佽 actor kind 杩涘叆
+2. cell 涓婃槸鍚︽湁 TerrainProvider entity 瑕嗙洊鎴栬ˉ鍏呭湴褰?3. cell 涓婃槸鍚︽湁澶栭儴 GridBlockerTag entity
+4. cell 涓婃槸鍚︽湁 CellEffect锛屼緥濡備紶閫佸甫銆侀櫡闃便€佸姞閫熷甫
 ```
 
-“只有某类 entity 能进入普通地块”属于规则层读取 `ActorKind / MoveKind` 与 `TerrainAllowedMask` 后做判断，不写死在 Grid 索引里。
+鈥滃彧鏈夋煇绫?entity 鑳借繘鍏ユ櫘閫氬湴鍧椻€濆睘浜庤鍒欏眰璇诲彇 `ActorKind / MoveKind` 涓?`TerrainAllowedMask` 鍚庡仛鍒ゆ柇锛屼笉鍐欐鍦?Grid 绱㈠紩閲屻€?
+## 缁勫悎浣撲笌澶氭牸杩愬姩
 
-## 组合体与多格运动
+绗竴鐗堜笉闇€瑕佸崟涓?entity 鎸佹湁澶?cell footprint銆傚鏍肩粍鍚堜綋鐢卞涓?member entity 鍚勮嚜鎸佹湁 `GridPosition` 琛ㄨ揪銆?
+琛屼负鍚庢灉姹傝В闈㈠缁勫悎浣撴椂锛?
+```text
+1. 灞曞紑 BodyMember 寰楀埌 movingSet
+2. 璁＄畻 targetCells 骞跺幓閲?3. 瀵规瘡涓?targetCell 鏌?GridSpatialIndex
+4. blockerCount 涓?0 鏃剁洿鎺ラ€氳繃瀹炰綋闃绘尅妫€鏌?5. blockerCount 澶т簬 0 鏃跺彧鏋氫妇璇?cell 鐨?blockers
+6. blocker 灞炰簬 movingSet 鏃跺拷鐣ヨ嚜韬棫鏍硷紝鍚﹀垯浣滀负澶栭儴闃绘尅鎴?push candidate
+```
 
-第一版不需要单个 entity 持有多 cell footprint。多格组合体由多个 member entity 各自持有 `GridPosition` 表达。
-
-行为后果求解面对组合体时：
+鍥犳缁勫悎浣撶Щ鍔ㄦ鏌ョ洰鏍囧鏉傚害搴旀帴杩戯細
 
 ```text
-1. 展开 BodyMember 得到 movingSet
-2. 计算 targetCells 并去重
-3. 对每个 targetCell 查 GridSpatialIndex
-4. blockerCount 为 0 时直接通过实体阻挡检查
-5. blockerCount 大于 0 时只枚举该 cell 的 blockers
-6. blocker 属于 movingSet 时忽略自身旧格，否则作为外部阻挡或 push candidate
+O(target cell 鏁伴噺 + 鍛戒腑 cell 鐨勫眬閮ㄥ€欓€夋暟閲?
 ```
 
-因此组合体移动检查目标复杂度应接近：
-
-```text
-O(target cell 数量 + 命中 cell 的局部候选数量)
-```
-
-不能退化成按目标 cell 扫描全图。
-
+涓嶈兘閫€鍖栨垚鎸夌洰鏍?cell 鎵弿鍏ㄥ浘銆?
 ## Chunk
 
-Grid 使用世界 cell 坐标作为权威坐标。
-
-推荐 chunk 计算：
-
+Grid 浣跨敤涓栫晫 cell 鍧愭爣浣滀负鏉冨▉鍧愭爣銆?
+鎺ㄨ崘 chunk 璁＄畻锛?
 ```text
 chunkCoord = floorDiv(worldCell, ChunkSize)
 localCell = worldCell - chunkCoord * ChunkSize
 ```
 
-必须支持负坐标，不能依赖 C# 整数除法的向零截断。
-
-第一版推荐 `ChunkSize = 32`，后续如需调参应通过 OpenSpec 明确影响范围。
-
-## 设计边界
+蹇呴』鏀寔璐熷潗鏍囷紝涓嶈兘渚濊禆 C# 鏁存暟闄ゆ硶鐨勫悜闆舵埅鏂€?
+绗竴鐗堟帹鑽?`ChunkSize = 32`锛屽悗缁闇€璋冨弬搴旈€氳繃 OpenSpec 鏄庣‘褰卞搷鑼冨洿銆?
+## 璁捐杈圭晫
 
 ```text
-cell 默认不是 entity，只是 int2 坐标
-chunk 可以是 entity，用于地形、AOI、dirty、snapshot 和生命周期
-特殊地块可以是 entity，用于独立生命周期、行为、可破坏、可连接或可查询对象
-GridSpatialIndex 不是权威来源，可以丢弃并重建
-GridSpatialIndex 不负责运动合法性，只提供局部候选
-Grid 系统不写 GridPosition 的运动结果
-Commit 或具体规则系统才写 GridPosition / terrain 变更事实
-Resolver / 行为后果求解 / Cache 不能把派生索引当成事实来源
-```
+cell 榛樿涓嶆槸 entity锛屽彧鏄?int2 鍧愭爣
+chunk 鍙互鏄?entity锛岀敤浜庡湴褰€丄OI銆乨irty銆乻napshot 鍜岀敓鍛藉懆鏈?鐗规畩鍦板潡鍙互鏄?entity锛岀敤浜庣嫭绔嬬敓鍛藉懆鏈熴€佽涓恒€佸彲鐮村潖銆佸彲杩炴帴鎴栧彲鏌ヨ瀵硅薄
+GridSpatialIndex 涓嶆槸鏉冨▉鏉ユ簮锛屽彲浠ヤ涪寮冨苟閲嶅缓
+GridSpatialIndex 涓嶈礋璐ｈ繍鍔ㄥ悎娉曟€э紝鍙彁渚涘眬閮ㄥ€欓€?Grid 绯荤粺涓嶅啓 GridPosition 鐨勮繍鍔ㄧ粨鏋?Commit 鎴栧叿浣撹鍒欑郴缁熸墠鍐?GridPosition / terrain 鍙樻洿浜嬪疄
+Resolver / 琛屼负鍚庢灉姹傝В / Cache 涓嶈兘鎶婃淳鐢熺储寮曞綋鎴愪簨瀹炴潵婧?```
 
 ## DoD
 
 ```text
-可以通过 world cell 快速查询 queryable entities
-同一 cell 可以有多个 queryable entity
-GridBlockerTag 只在同时有 GridPosition + GridQueryableTag 时参与阻挡索引
-GridLayer + StableEntityId 提供稳定排序
-PendingDestroy / 不可用 entity 不进入索引
-索引查询不按 cell 扫描全图
-索引在行为后果求解期间只读
-普通地形和动态 entity 占用事实分离
-空岛块、传送带、陷阱等可作为 queryable entity 表达
-chunk 计算支持负坐标
-```
+鍙互閫氳繃 world cell 蹇€熸煡璇?queryable entities
+鍚屼竴 cell 鍙互鏈夊涓?queryable entity
+GridBlockerTag 鍙湪鍚屾椂鏈?GridPosition + GridQueryableTag 鏃跺弬涓庨樆鎸＄储寮?GridLayer + StableEntityId 鎻愪緵绋冲畾鎺掑簭
+PendingDestroy / 涓嶅彲鐢?entity 涓嶈繘鍏ョ储寮?绱㈠紩鏌ヨ涓嶆寜 cell 鎵弿鍏ㄥ浘
+绱㈠紩鍦ㄨ涓哄悗鏋滄眰瑙ｆ湡闂村彧璇?鏅€氬湴褰㈠拰鍔ㄦ€?entity 鍗犵敤浜嬪疄鍒嗙
+绌哄矝鍧椼€佷紶閫佸甫銆侀櫡闃辩瓑鍙綔涓?queryable entity 琛ㄨ揪
+chunk 璁＄畻鏀寔璐熷潗鏍?```
 
-## 自动测试范围
+## 鑷姩娴嬭瘯鑼冨洿
 
 ```text
 GridSpatialIndex_GetEntitiesAtCellReturnsOnlyMatchingCell
@@ -232,8 +187,7 @@ GridSpatialIndex_RebuildProducesTickSnapshot
 GridSpatialIndex_DoesNotWriteGridPosition
 ```
 
-后续地形 chunk 测试：
-
+鍚庣画鍦板舰 chunk 娴嬭瘯锛?
 ```text
 GridTerrainChunk_ReadsTerrainByWorldCell
 GridTerrainChunk_SupportsNegativeChunkCoord
@@ -241,16 +195,7 @@ GridTerrainChunk_AllowedMaskControlsPlacementRule
 GridTerrainProviderEntity_OverridesOrModifiesBaseTerrain
 ```
 
-## 手动端到端验证
-
-手动验证不替代自动测试。
-
+## 鎵嬪姩绔埌绔獙璇?
+鎵嬪姩楠岃瘉涓嶆浛浠ｈ嚜鍔ㄦ祴璇曘€?
 ```text
-1. 在测试 world 中创建两个同 cell 的 queryable entity，一个 blocker，一个传送带 entity。
-2. 重建 GridSpatialIndex。
-3. 按 cell 查询，确认两个 entity 都能被返回。
-4. 查询 blocker，确认只返回带 GridBlockerTag 的 entity。
-5. 移除传送带的 GridBlockerTag 后确认它仍可查询但不阻挡。
-6. 创建负坐标 cell 的 entity，确认 chunk/local cell 计算正确。
-7. 修改 entity 的 GridPosition 后，在索引重建前确认旧快照不变；重建后确认新位置可查。
-```
+1. 鍦ㄦ祴璇?world 涓垱寤轰袱涓悓 cell 鐨?queryable entity锛屼竴涓?blocker锛屼竴涓紶閫佸甫 entity銆?2. 閲嶅缓 GridSpatialIndex銆?3. 鎸?cell 鏌ヨ锛岀‘璁や袱涓?entity 閮借兘琚繑鍥炪€?4. 鏌ヨ blocker锛岀‘璁ゅ彧杩斿洖甯?GridBlockerTag 鐨?entity銆?5. 绉婚櫎浼犻€佸甫鐨?GridBlockerTag 鍚庣‘璁ゅ畠浠嶅彲鏌ヨ浣嗕笉闃绘尅銆?6. 鍒涘缓璐熷潗鏍?cell 鐨?entity锛岀‘璁?chunk/local cell 璁＄畻姝ｇ‘銆?7. 淇敼 entity 鐨?GridPosition 鍚庯紝鍦ㄧ储寮曢噸寤哄墠纭鏃у揩鐓т笉鍙橈紱閲嶅缓鍚庣‘璁ゆ柊浣嶇疆鍙煡銆?```

@@ -101,16 +101,16 @@
 
 | 概念 | 职责 | 不负责 |
 | --- | --- | --- |
-| Claim | 表示行为或计划需要占用的资源锁。 | 不等同于父子关系，不直接表示世界变化。 |
-| Claim Candidate | 把 resolver 输出映射为可仲裁的资源锁候选。 | 不选择 winner，不拒绝 loser，不做后果求解。 |
+| Claim | 表示 request / ability 需要占用的显式独占执行资源锁。 | 不等同于父子关系，不直接表示世界变化，不负责 movement 合成或目标格冲突。 |
+| Claim Candidate | 把 request 语义、配置和 resolver 输出映射为可仲裁的资源锁候选。 | 不选择 winner，不拒绝 loser，不做后果求解，不从 resolver output 默认生成所有资源锁。 |
 | Claim Arbitration | 对同 tick claim candidate 做确定性 winner / loser 裁决。 | 不写 `GridPosition`、关系事实、Body 事实或 tag 权威事实。 |
-| `BehaviorClaimResourceKind` | 表达资源锁种类，例如 ActionSlot、MotionSlot、GridCell、RotationSlot、TagWrite。 | 不代表最终扩展模型已经完整。 |
+| `BehaviorClaimResourceKind` | 表达 v0 资源锁种类，例如 ActionSlot、MotionSlot、CurrentGridCell、RotationSlot、TagWrite。 | 不代表最终扩展模型已经完整；MotionSlot 不应作为默认 movement 合成入口。 |
 | `BehaviorClaimCandidate` | request 上的一个资源锁候选。 | 不表示该资源已被占用成功。 |
 | `BehaviorClaimCandidateGenerated` | 标记 request 已完成 claim candidate 生成。 | 不代表仲裁已通过。 |
 | `BehaviorAcceptedClaimIntent` | 标记 request 赢得资源锁尝试权，可以进入后续规则。 | 不是权威事实，不是最终成功，不能被 Commit 直接当作可写事实。 |
 | `BehaviorClaimArbitrated` | 标记 request 已完成 claim arbitration。 | 不表示 request 一定成功。 |
 | ActionSlot | 表示某个 entity 的行为动作槽位资源。 | 不表达移动或事实写入。 |
-| MotionSlot | 表示某个 entity 或 body 的运动槽位资源。 | 不负责计算位移后果。 |
+| MotionSlot | v0 保留的显式运动独占资源名。 | 不负责计算位移后果，不默认用于 Move / Push，不用于同 tick movement 合成。 |
 | GridCell | 表示某个格子的占用或影响资源。 | 不等同于 `GridPosition` 权威写入。 |
 | RotationSlot | 表示旋转资源。 | 不表达旋转已发生。 |
 | TagWrite | 表示 tag 写入意图可能冲突的资源。 | 不直接写权威 tag。 |
@@ -120,13 +120,16 @@
 | 概念 | 职责 | 不负责 |
 | --- | --- | --- |
 | Behavior Consequence Resolve | 求解 request 在当前世界中会产生什么后果，例如 move、push、rebound、rope、blocker 或多格 body 运动。 | 不写权威事实，不作为独立 Motion 层，不决定 GA 程序下一步。 |
+| Movement 业务族 | Behavior Consequence 内处理 Move / Push / Conveyor / Wind / Rebound 等空间后果的规则族。 | 不是独立主层，不新增 Service/Motion 管线。 |
+| Movement Contribution Reducer | 对同 tick movement contribution 做融合、抵消和 unresolved 判断的 Movement typed reducer。 | 不是 GE / GAS Aggregator，不决定 ability 是否启动，不直接写权威事实。 |
+| Aggregator | 预留给后续 GE / Attribute / Tag modifier 聚合概念，例如 Attribute Aggregator。 | 当前未实现，不等同于 Movement Contribution Reducer，不作为泛化 Channel。 |
 | Move Consequence | 求解移动是否成功、是否被挡、是否触发 push 或 rebound。 | 不直接改 `GridPosition`。 |
 | Push Consequence | 求解主动 push 或 move 撞击产生的推动链。 | 不绕过统一后果求解。 |
 | Rebound Consequence | 求解反弹方向、反弹后目标格和深度限制。 | 不允许无限反弹循环。 |
 | Blocker | 表示后果求解中阻挡行为的因素。 | 不由 claim arbitration 完整计算。 |
 | Own Old Cell | 表示多格或组合体移动时自身旧格的特殊规则。 | 不作为通用可忽略 blocker。 |
 | Consequence Plan | 后果求解产生的待仲裁计划。 | 不是权威事实。 |
-| Plan Arbitration | 对多个已求解计划做最终并存、互斥、优先级和确定性选择。 | 不按 ECS query 顺序选择 winner，不直接写事实。 |
+| Plan Arbitration | 对多个已求解并聚合后的最终计划做并存、互斥、优先级和确定性选择。 | 不按 ECS query 顺序选择 winner，不直接写事实，不负责同类 modifier / movement 输入融合。 |
 | Plan Winner | 被计划仲裁批准进入 commit 的计划。 | 不代表已经提交成功。 |
 | Plan Loser | 被计划仲裁拒绝或阻塞的计划。 | 不直接改 runtime，仍应通过 result 回链表达结果。 |
 
@@ -135,10 +138,11 @@
 | 概念 | 职责 | 不负责 |
 | --- | --- | --- |
 | Behavior Commit | 把已批准、已求解、未提交、未 terminal 的计划提交为权威事实。 | 不负责想做什么、资源锁仲裁、move / push / rebound / rope / blocker 求解或 GA 分支。 |
-| `BehaviorGridPositionCommitPlan` | 第一版 grid commit 待提交计划，声明 request、target、from cell、to cell、plan tick 和稳定诊断键。 | 不是权威事实，不允许 Commit 凭 accepted intent 自行推导。 |
+| `BehaviorConsequencePlan` | 当前 Plan 模块的通用待提交计划 envelope。 | 不是权威事实，不允许 Commit 凭 accepted intent 自行推导。 |
+| `BehaviorGridDisplacementEffect` | 当前 GridPosition commit 使用的具体位移 effect。 | 不代表已经提交成功，不负责 blocker 求解。 |
 | `BehaviorCommitApplied` | 记录 request 已成功提交过 grid position 变化。 | 不直接创建 result，不恢复 runtime。 |
 | Commit Success | 成功写入权威事实后把 request 标记为 terminal succeeded。 | 不绕过 request-result lifecycle。 |
-| Commit Failed | 计划非法、target 不可用、tick 不匹配、缺少 accepted intent、缺少事实或 from cell 不一致时失败。 | 不写部分事实，不覆盖已 terminal request。 |
+| Commit Failed | 计划非法、target 不可用、tick 不匹配、缺少 Plan Arbitration 标记、缺少事实或 from cell 不一致时失败。 | 不写部分事实，不覆盖已 terminal request。 |
 | `GridPosition` Commit | 第一版唯一已批准的行为事实写入。 | 不提交 Tree、Graph、Body、Destroy、GameplayTag、Effect 或 Presentation view。 |
 
 ## Presentation 与 Trace

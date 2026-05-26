@@ -1,31 +1,39 @@
-# behavior-commit Specification
+﻿# behavior-commit Specification
 
 ## Purpose
 TBD - created by archiving change add-behavior-commit-v0. Update Purpose after archive.
 ## Requirements
 ### Requirement: Commit Consumes Explicit Plans
-Behavior Commit v0 SHALL consume explicit commit plans produced by upstream consequence resolve or plan arbitration, and SHALL NOT treat `BehaviorAcceptedClaimIntent` alone as an authoritative fact to write.
+Behavior Commit v0 SHALL consume explicit accepted consequence plans produced by upstream consequence resolve and plan arbitration, and SHALL NOT treat `BehaviorAcceptedClaimIntent` as a required authoritative fact to write.
 
 #### Scenario: Accepted claim alone is not committed
 - **GIVEN** a `BehaviorRequest` has `BehaviorAcceptedClaimIntent`
-- **AND** it has no explicit commit plan
+- **AND** it has no accepted consequence plan
 - **WHEN** the Commit phase runs
 - **THEN** no `GridPosition` is written
 - **AND** no success result is produced for that request
 
-#### Scenario: Explicit plan is eligible for commit
-- **GIVEN** a `BehaviorRequest` has `BehaviorAcceptedClaimIntent`
-- **AND** it has an explicit grid position commit plan for the same request id
+#### Scenario: Accepted plan is eligible for commit without accepted claim
+- **GIVEN** a `BehaviorRequest` has an accepted grid displacement consequence plan for the same request id
 - **AND** the plan target is usable
-- **WHEN** the Commit phase runs
+- **AND** the target's current cell matches the effect from cell
+- **WHEN** the Commit phase runs with commit authorization
 - **THEN** the plan is eligible to write the target `GridPosition`
+- **AND** `BehaviorAcceptedClaimIntent` is not required by Commit
+
+#### Scenario: Proposed plan is not committed
+- **GIVEN** a `BehaviorRequest` has a proposed grid displacement plan
+- **AND** Plan Arbitration has not accepted that plan
+- **WHEN** the Commit phase runs
+- **THEN** no `GridPosition` is written
+- **AND** the request is not marked successful by Commit
 
 ### Requirement: GridPosition Commit
-Behavior Commit v0 SHALL submit only approved grid position plans and SHALL write `GridPosition` as the authoritative result of those plans.
+Behavior Commit v0 SHALL submit only plan-arbitration accepted grid position plans and SHALL write `GridPosition` as the authoritative result of those plans.
 
 #### Scenario: Commit writes grid position
-- **GIVEN** a request has an accepted claim intent
-- **AND** the request has a grid position commit plan from cell A to cell B
+- **GIVEN** a request has a grid displacement consequence plan accepted by Plan Arbitration
+- **AND** the plan has an effect from cell A to cell B
 - **AND** the target entity currently has `GridPosition` A
 - **AND** `TickPipelineEvent` contains `Commit`
 - **WHEN** Behavior Commit v0 processes the request
@@ -33,14 +41,14 @@ Behavior Commit v0 SHALL submit only approved grid position plans and SHALL writ
 - **AND** the request is marked as commit applied
 
 #### Scenario: Commit checks expected source cell
-- **GIVEN** a request has a grid position commit plan from cell A to cell B
+- **GIVEN** a request has an accepted grid displacement consequence plan from cell A to cell B
 - **AND** the target entity currently has a different `GridPosition`
 - **WHEN** Behavior Commit v0 processes the request
 - **THEN** it does not write `GridPosition`
 - **AND** it marks the request terminal with commit failure
 
 ### Requirement: Commit Result Lifecycle
-Behavior Commit v0 SHALL report final commit success or failure through the existing request-result lifecycle and SHALL NOT directly wake behavior runtimes.
+Behavior Commit v0 SHALL report final commit success or failure through the existing request-result lifecycle and SHALL NOT directly wake behavior runtimes. When an accepted plan has source request associations, Commit SHALL propagate final success or failure terminal semantics to all associated non-terminal source requests.
 
 #### Scenario: Successful commit emits final result through lifecycle
 - **GIVEN** Commit successfully writes a grid position plan
@@ -50,12 +58,24 @@ Behavior Commit v0 SHALL report final commit success or failure through the exis
 - **AND** the Commit system itself did not directly create that `BehaviorResult`
 - **AND** the Commit system itself did not resume the behavior runtime
 
+#### Scenario: Successful reduction commit completes associated sources
+- **GIVEN** Commit successfully writes a grid position plan with source request associations
+- **WHEN** Commit marks the representative request terminal
+- **THEN** every associated non-terminal source request receives succeeded terminal semantics
+- **AND** final `BehaviorResult` entities remain owned by request-result lifecycle
+
 #### Scenario: Failed commit emits final result through lifecycle
 - **GIVEN** Commit rejects a grid position plan because its target is unusable or invalid
 - **WHEN** the request-result lifecycle runs
 - **THEN** it creates a `BehaviorResult` for the original request id
 - **AND** the result kind is `Failed`
 - **AND** the result reason identifies commit failure
+
+#### Scenario: Failed reduction commit fails associated sources
+- **GIVEN** Commit fails a grid position plan with source request associations
+- **WHEN** Commit marks the representative request terminal
+- **THEN** every associated non-terminal source request receives failed terminal semantics
+- **AND** already terminal source requests are not overwritten
 
 ### Requirement: Commit Tick Authorization
 Behavior Commit v0 SHALL write authoritative facts only during a tick phase authorized for commit.

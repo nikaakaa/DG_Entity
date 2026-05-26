@@ -503,8 +503,7 @@ public sealed class BehaviorPropagationResolverTests
             Target = target,
             RequestTypeId = TestRequestType,
             CreatedTick = 1,
-            Priority = 0,
-            Payload = 0
+            Priority = 0
         });
         return request;
     }

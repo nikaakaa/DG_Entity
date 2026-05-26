@@ -39,13 +39,16 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：GridSpatialIndexBuildSystem 按 TickPipelineEvent 授权在 TickEndSystemGroup 重建空间快照，避免 resolver / motion 读取到无授权帧中偷偷变化的空间视图。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Deferred Destroy 使用当前 World 的 SimulationTick 决定标记 tick 和真实销毁 tick，并只在 Cleanup 阶段消费。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime、Behavior Request / Result Lifecycle 和 Behavior Propagation Resolver 读取 TickPipelineEvent.Flags 中的 BehaviorVm / Cleanup 授权来处理 start/control/result/step/wait tick、terminal result emission、result cleanup 与 resolver request；无 BehaviorVm flag 时 BehaviorRequest 保留且不产生 BehaviorResolveResult / BehaviorResult。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 和 Plan Arbitration 读取 TickPipelineEvent.Flags 中的 BehaviorVm 授权，只处理已通过 claim arbitration 的 request，不在未授权帧生成或仲裁 plan。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 和 Plan Arbitration 读取 TickPipelineEvent.Flags 中的 BehaviorVm 授权，只处理未 terminal、ready gate 通过且 resolver 成功的 request / proposed plan；显式 claim winner 不是 Move / Push 默认前置条件。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement contribution、reduction、solve、plan build 和 MovePush blocked handler 只在 BehaviorVm 授权 tick 内处理当前 tick 数据。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push ready tick gate、declaration、consequence resolve 和 plan arbitration 读取 BehaviorVm 授权；Commit 仍通过 Commit flag 写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在授权 TickPipelineEvent 阶段工作，且 Body lifecycle 需要对应 `BodyDirtyTag<TScope>` 驱动，避免无授权帧或无输入变化时改变 Body。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：BehaviorPresentationNodeEmissionSystem 和 PresentationMaterializationSystem 需要在明确 tick / presentation 更新位置运行；后续 BehaviorPresentationCueBridgeSystem 需要在 TickEnd / EventCleanup 前后的明确顺序运行。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 claim arbitration 之后、request-result lifecycle 之前。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug IMGUI Console 只通过 TickDriverRequest 请求 Cleanup / ActiveGameplay / Commit 管线，不直接写 SimulationTick 或 TickPipelineEvent。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 Plan Arbitration 之后、request-result lifecycle 之前。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 只通过 TickDriverRequest 请求 TickPipeline，不直接写 SimulationTick 或 TickPipelineEvent。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Full / Presentation / Cleanup Tick 按钮只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 的自动 Full Tick 只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
 
 ## 当前组件
 
@@ -236,11 +239,13 @@ BehaviorPropagationResolverSystem
 -> 失败时标记 terminal，不直接创建 BehaviorResult
 -> 不写 Domain 权威事实，不消费 Cleanup-only 管线
 
-BehaviorRigidBodyGridDisplacementResolveSystem / BehaviorPlanArbitrationSystem
+BehaviorMovePushMovementContributionSystem / BehaviorMovementContributionReducerSystem / BehaviorMovementSolveSystem / BehaviorMovementPlanBuildSystem / BehaviorMovePushBlockedByPushableSystem / BehaviorPlanArbitrationSystem
 -> TickServiceSystemGroup / BehaviorConsequenceResolveSystemGroup / BehaviorPlanArbitrationSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 BehaviorVm 时消费 BehaviorAcceptedClaimIntent、resolver output 和 proposed plan
--> resolve 只写 BehaviorConsequencePlan / BehaviorGridDisplacementEffect 或 BehaviorRequestTerminal
+-> 仅当 Flags 包含 BehaviorVm 时消费 resolver output、movement contribution、movement outcome 和 proposed plan
+-> movement producer 只写 BehaviorMovementContribution
+-> movement core 只写 reduction / outcome / final GridDisplacement plan 或 BehaviorRequestTerminal
+-> MovePush blocked handler 只把 BlockedByPushable outcome 转成 ready tick PushRequest
 -> arbitration 只把 proposed plan 标记为 Accepted / Rejected，并让 loser request terminal
 -> 不写 GridPosition，不创建 BehaviorResult，不创建 transient event
 
@@ -290,6 +295,8 @@ SourceId 取较小者
 ```
 
 如果测试或调试误发了多个内部 `TickPipelineRequest`，`SimulationTickSystem` 也按同样规则合并后只打开一次管线。
+
+因此 Debug PlayerControl 需要让 ready-tick Move / Push 链路继续推进时，必须在后续 Unity update 继续创建新的 `TickDriverRequest`。同一 Unity update 内连续创建多个 `TickDriverRequest` 只会合并为一次管线，不会把 `PushRequest(ReadyTick = tick + 1)` 在同一帧直接推完。一次 WASD 输入即使为多个被标记 Actor 创建多个 MoveRequest，也只需要一个 Full Tick `TickDriverRequest`；本次管线会统一消费这些 request。
 
 多步追帧 / 回滚重放以后做专门请求，不复用当前 `TickDriverRequest`。
 
@@ -354,3 +361,4 @@ BehaviorPresentationNodeEmission_WaitsWithoutAuthorizedTickFlag
 BehaviorCommit_WaitsWithoutCommitFlag
 RuntimeDebugTickButton_CreatesTickDriverRequest
 ```
+

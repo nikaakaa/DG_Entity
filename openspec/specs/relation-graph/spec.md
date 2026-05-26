@@ -1,8 +1,7 @@
-# relation-graph Specification
+﻿# relation-graph Specification
 
 ## Purpose
-Relation Graph 记录 Relation 域下的权威边事实和 endpoint incident index。Graph 只维护 `GraphEdge`、edge tag、Graph lifecycle request 与 `GraphIncidentEdge` 派生索引，不负责 Body scope、Tree ownership、Resolver 或表现层语义。
-
+Relation Graph 璁板綍 Relation 鍩熶笅鐨勬潈濞佽竟浜嬪疄鍜?endpoint incident index銆侴raph 鍙淮鎶?`GraphEdge`銆乪dge tag銆丟raph lifecycle request 涓?`GraphIncidentEdge` 娲剧敓绱㈠紩锛屼笉璐熻矗 Body scope銆乀ree ownership銆丷esolver 鎴栬〃鐜板眰璇箟銆?
 ## Requirements
 ### Requirement: Relation Endpoint Incident Index
 The graph module SHALL maintain a derived incident-edge buffer on graph endpoints so graph consumers can find adjacent graph edges without scanning all graph edge entities.

@@ -1,34 +1,28 @@
-# Runtime World Editor 目标
+﻿# Runtime World Editor 鐩爣
 
-## 目的
+## 鐩殑
 
-Runtime World Editor 是运行时世界编辑器，而不是只服务某个 Move / Push 切片的临时按钮面板。
-
-它的长期目标是在 Play Mode 中提供一套可操作、可观察、可保存、可迁移到玩家侧的世界编辑体验：
-
-```text
-鼠标点选实体
-框选和批量选择
-拖拽 / 放置 / 复制结构
-快捷键驱动常用操作
-ghost preview 和选区反馈
-查看实体、Body、Graph、Tree、Behavior、Plan、Commit 状态
-把编辑动作提交到统一 ECS 链路
-```
-
-第一阶段允许使用 IMGUI 快速验证交互和链路。后续当语义稳定后，可以迁移到 UGUI / UI Toolkit，并作为玩家可用编辑器的原型基础。
-
-## 核心原则
+Runtime World Editor 鏄繍琛屾椂涓栫晫缂栬緫鍣紝鑰屼笉鏄彧鏈嶅姟鏌愪釜 Move / Push 鍒囩墖鐨勪复鏃舵寜閽潰鏉裤€?
+瀹冪殑闀挎湡鐩爣鏄湪 Play Mode 涓彁渚涗竴濂楀彲鎿嶄綔銆佸彲瑙傚療銆佸彲淇濆瓨銆佸彲杩佺Щ鍒扮帺瀹朵晶鐨勪笘鐣岀紪杈戜綋楠岋細
 
 ```text
-所有东西走统一链路
-debug 只是特殊标记、特殊来源或特殊 fixture 身份
-Runtime Editor 不拥有第二套事实系统
-Runtime Editor 不拥有第二套移动、销毁、关系、表现或行为提交路径
+榧犳爣鐐归€夊疄浣?妗嗛€夊拰鎵归噺閫夋嫨
+鎷栨嫿 / 鏀剧疆 / 澶嶅埗缁撴瀯
+蹇嵎閿┍鍔ㄥ父鐢ㄦ搷浣?ghost preview 鍜岄€夊尯鍙嶉
+鏌ョ湅瀹炰綋銆丅ody銆丟raph銆乀ree銆丅ehavior銆丳lan銆丆ommit 鐘舵€?鎶婄紪杈戝姩浣滄彁浜ゅ埌缁熶竴 ECS 閾捐矾
 ```
 
-调试实体、调试选择、调试批量操作可以带：
+绗竴闃舵鍏佽浣跨敤 IMGUI 蹇€熼獙璇佷氦浜掑拰閾捐矾銆傚悗缁綋璇箟绋冲畾鍚庯紝鍙互杩佺Щ鍒?UGUI / UI Toolkit锛屽苟浣滀负鐜╁鍙敤缂栬緫鍣ㄧ殑鍘熷瀷鍩虹銆?
+## 鏍稿績鍘熷垯
 
+```text
+鎵€鏈変笢瑗胯蛋缁熶竴閾捐矾
+debug 鍙槸鐗规畩鏍囪銆佺壒娈婃潵婧愭垨鐗规畩 fixture 韬唤
+Runtime Editor 涓嶆嫢鏈夌浜屽浜嬪疄绯荤粺
+Runtime Editor 涓嶆嫢鏈夌浜屽绉诲姩銆侀攢姣併€佸叧绯汇€佽〃鐜版垨琛屼负鎻愪氦璺緞
+```
+
+璋冭瘯瀹炰綋銆佽皟璇曢€夋嫨銆佽皟璇曟壒閲忔搷浣滃彲浠ュ甫锛?
 ```text
 DebugSourceId
 DebugFixtureTag
@@ -36,231 +30,182 @@ DebugToolSessionId
 DebugSelectionState
 ```
 
-但这些标记只能用于筛选、显示、清理、追踪来源和限制权限，不能替代正式的 Domain / Service / Presentation 链路。
+浣嗚繖浜涙爣璁板彧鑳界敤浜庣瓫閫夈€佹樉绀恒€佹竻鐞嗐€佽拷韪潵婧愬拰闄愬埗鏉冮檺锛屼笉鑳芥浛浠ｆ寮忕殑 Domain / Service / Presentation 閾捐矾銆?
+## 闀挎湡浣撻獙鐩爣
 
-## 长期体验目标
-
-编辑器应该像旧项目 `D:\Unity_Project_1\DG` 的运行时工具一样，有完整的运行时编辑体验：
+缂栬緫鍣ㄥ簲璇ュ儚鏃ч」鐩?`D:\Unity_Project_1\DG` 鐨勮繍琛屾椂宸ュ叿涓€鏍凤紝鏈夊畬鏁寸殑杩愯鏃剁紪杈戜綋楠岋細
 
 ```text
-左键选择
-Shift / 框选追加选择
-拖拽框选矩形区域
-右键打开上下文操作
-快捷键切换工具
-hover cell 显示 ghost
-放置前显示结构预览
-选中结构可复制、移动、删除
-布局可保存、加载、重命名、覆盖、删除
-面板持续显示当前工具、坐标、选择数量、最近操作结果
+宸﹂敭閫夋嫨
+Shift / 妗嗛€夎拷鍔犻€夋嫨
+鎷栨嫿妗嗛€夌煩褰㈠尯鍩?鍙抽敭鎵撳紑涓婁笅鏂囨搷浣?蹇嵎閿垏鎹㈠伐鍏?hover cell 鏄剧ず ghost
+鏀剧疆鍓嶆樉绀虹粨鏋勯瑙?閫変腑缁撴瀯鍙鍒躲€佺Щ鍔ㄣ€佸垹闄?甯冨眬鍙繚瀛樸€佸姞杞姐€侀噸鍛藉悕銆佽鐩栥€佸垹闄?闈㈡澘鎸佺画鏄剧ず褰撳墠宸ュ叿銆佸潗鏍囥€侀€夋嫨鏁伴噺銆佹渶杩戞搷浣滅粨鏋?```
+
+浣嗘棫椤圭洰鐨勫簳灞傛帴鍏ヤ笉鑳界洿鎺ヨ縼绉汇€傚綋鍓嶉」鐩繀椤绘妸鏃у伐鍏风殑浜や簰缁忛獙閲嶆柊鎺ュ埌 ECS 缁熶竴閾捐矾涓娿€?
+## 鍒嗗眰杈圭晫
+
+Runtime World Editor 浣嶄簬 Presentation / Debug銆?
+瀹冨彲浠ワ細
+
+```text
+璇诲彇 ECS 褰撳墠鐘舵€?鏄剧ず褰撳墠涓栫晫銆乼ick銆乪ntity銆乧omponent銆乥uffer銆乺equest 鍜?result
+缁存姢绾?UI 灞傞€夋嫨闆嗗拰 hover 鐘舵€?鍒涘缓宸叉壒鍑嗙殑 debug request
+鍒涘缓甯?debug 鏍囪鐨?fixture 璇锋眰
+閫氳繃缁熶竴 TickPipeline 鎺ㄨ繘涓栫晫
+閫氳繃缁熶竴 EntityLifecycle 璇锋眰閿€姣?閫氳繃缁熶竴 BehaviorRequest 鍙戣捣琛屼负
+閫氳繃缁熶竴 Relation Protocol 淇敼鍏崇郴
+閫氳繃缁熶竴 Commit 鎴栧叿浣撹鍒欑郴缁熷啓鏉冨▉浜嬪疄
 ```
 
-但旧项目的底层接入不能直接迁移。当前项目必须把旧工具的交互经验重新接到 ECS 统一链路上。
-
-## 分层边界
-
-Runtime World Editor 位于 Presentation / Debug。
-
-它可以：
+瀹冧笉鑳斤細
 
 ```text
-读取 ECS 当前状态
-显示当前世界、tick、entity、component、buffer、request 和 result
-维护纯 UI 层选择集和 hover 状态
-创建已批准的 debug request
-创建带 debug 标记的 fixture 请求
-通过统一 TickPipeline 推进世界
-通过统一 EntityLifecycle 请求销毁
-通过统一 BehaviorRequest 发起行为
-通过统一 Relation Protocol 修改关系
-通过统一 Commit 或具体规则系统写权威事实
+鐩存帴鍐?GridPosition 浣滀负绉诲姩缁撴灉
+鐩存帴鍐?TreeChild / GraphEdge / BodyMember 浣滀负姝ｅ紡缂栬緫缁撴灉
+鐩存帴 DestroyEntity 鎴栫洿鎺ュ啓 PendingDestroy
+鐩存帴鍒涘缓 Presentation entity 鎴?GameObject proxy 浣滀负绗簩琛ㄧ幇閾捐矾
+缁曡繃 TickPipeline 娑堣垂琛屼负璇锋眰
+缁曡繃 Resolver / Claim / Plan / Commit 浜х敓琛屼负缁撴灉
+缁存姢闀挎湡鏉冨▉ snapshot cache
+鎶婃枃浠跺竷灞€褰撲綔褰撳墠涓栫晫浜嬪疄
 ```
 
-它不能：
+濡傛灉鏌愪釜缂栬緫鍔ㄤ綔闇€瑕佸啓鏉冨▉浜嬪疄锛岃€屽綋鍓嶆病鏈夌粺涓€鍗忚鎴栫粺涓€绯荤粺鎵挎帴锛屽氨鍏堝仠涓嬫潵璁捐瀵瑰簲鑳藉姏锛屼笉鑳藉湪 Runtime Editor 閲屽紑鏃佽矾銆?
+## Debug 鏍囪璇箟
 
+Debug 鏍囪鐨勭洰鏍囨槸璇存槑鏉ユ簮鍜岀敓鍛藉懆鏈燂紝涓嶆敼鍙樹簨瀹炲綊灞炪€?
 ```text
-直接写 GridPosition 作为移动结果
-直接写 TreeChild / GraphEdge / BodyMember 作为正式编辑结果
-直接 DestroyEntity 或直接写 PendingDestroy
-直接创建 Presentation entity 或 GameObject proxy 作为第二表现链路
-绕过 TickPipeline 消费行为请求
-绕过 Resolver / Claim / Plan / Commit 产生行为结果
-维护长期权威 snapshot cache
-把文件布局当作当前世界事实
+DebugSourceId 琛ㄧず鐢卞摢涓皟璇曞伐鍏锋垨浼氳瘽鍙戣捣
+DebugFixtureTag 琛ㄧず杩欐槸璋冭瘯 fixture 浜х敓鐨勫疄浣撴垨璇锋眰
+DebugToolSessionId 琛ㄧず鍚屼竴娆＄紪杈戜細璇?DebugSelectionState 鍙睘浜?UI 灞傦紝涓嶆槸 Domain 浜嬪疄
 ```
 
-如果某个编辑动作需要写权威事实，而当前没有统一协议或统一系统承接，就先停下来设计对应能力，不能在 Runtime Editor 里开旁路。
-
-## Debug 标记语义
-
-Debug 标记的目标是说明来源和生命周期，不改变事实归属。
-
+Debug 鏍囪鍙互鐢ㄤ簬锛?
 ```text
-DebugSourceId 表示由哪个调试工具或会话发起
-DebugFixtureTag 表示这是调试 fixture 产生的实体或请求
-DebugToolSessionId 表示同一次编辑会话
-DebugSelectionState 只属于 UI 层，不是 Domain 事实
+鎵归噺娓呯悊鏈宸ュ叿鍒涘缓鐨?fixture
+鍦?UI 涓珮浜皟璇曞疄浣?杩囨护 latest debug request
+鎶婃搷浣?trace 褰掑洜鍒拌皟璇曚細璇?闄愬埗 Development-only 鑳藉姏
 ```
 
-Debug 标记可以用于：
-
+Debug 鏍囪涓嶈兘鐢ㄤ簬锛?
 ```text
-批量清理本次工具创建的 fixture
-在 UI 中高亮调试实体
-过滤 latest debug request
-把操作 trace 归因到调试会话
-限制 Development-only 能力
+璺宠繃 Resolver
+璺宠繃 Claim Arbitration
+璺宠繃 Plan Arbitration
+璺宠繃 Commit
+璺宠繃 EntityLifecycle
+缁曡繃姝ｅ紡鍏崇郴鍗忚
+鍒涘缓 debug-only 娓叉煋涓栫晫
 ```
 
-Debug 标记不能用于：
+## 绗竴闃舵鐩爣
 
+绗竴闃舵鍏堢敤 IMGUI 寤虹珛鍙敤鐨勮繍琛屾椂缂栬緫鍣ㄩ鏋躲€?
+绗竴闃舵蹇呴』鍏峰锛?
 ```text
-跳过 Resolver
-跳过 Claim Arbitration
-跳过 Plan Arbitration
-跳过 Commit
-跳过 EntityLifecycle
-绕过正式关系协议
-创建 debug-only 渲染世界
-```
-
-## 第一阶段目标
-
-第一阶段先用 IMGUI 建立可用的运行时编辑器骨架。
-
-第一阶段必须具备：
-
-```text
-鼠标 hover cell
-鼠标选择 entity
-矩形框选
-选择集显示
-快捷键切换 Select / palette / Drag / Delete
+榧犳爣 hover cell
+榧犳爣閫夋嫨 entity
+鐭╁舰妗嗛€?閫夋嫨闆嗘樉绀?蹇嵎閿垏鎹?Select / palette / Drag / Delete
 ghost preview
-旧 DG 风格 palette
+鏃?DG 椋庢牸 palette
 selection copy
 RuntimeWorldEditor debug fixture move
-layout 保存 / 加载 / 放置
-delete request 走 EntityLifecycle
-显示 selected entity 当前布局事实
+layout 淇濆瓨 / 鍔犺浇 / 鏀剧疆
+delete request 璧?EntityLifecycle
+鏄剧ず selected entity 褰撳墠甯冨眬浜嬪疄
 ```
 
-第一阶段优先验证一个最小布局编辑切片：
-
+绗竴闃舵浼樺厛楠岃瘉涓€涓渶灏忓竷灞€缂栬緫鍒囩墖锛?
 ```text
-复刻旧 DG 的正交棋盘观感
-默认坐标对齐当前 XZ Presentation 平面
-创建 Blocker / Ball / Conveyor / PortConnector / RotatePivot debug fixture
-框选后复制 selection
-框选后移动 RuntimeWorldEditor 创建的 debug fixture
-保存 selection layout
-加载 layout 后用 ghost preview 放置
-删除 selection 时只提交 EntityLifecycle destroy request
+澶嶅埢鏃?DG 鐨勬浜ゆ鐩樿鎰?榛樿鍧愭爣瀵归綈褰撳墠 XZ Presentation 骞抽潰
+鍒涘缓 Blocker / Ball / Conveyor / PortConnector / RotatePivot debug fixture
+妗嗛€夊悗澶嶅埗 selection
+妗嗛€夊悗绉诲姩 RuntimeWorldEditor 鍒涘缓鐨?debug fixture
+淇濆瓨 selection layout
+鍔犺浇 layout 鍚庣敤 ghost preview 鏀剧疆
+鍒犻櫎 selection 鏃跺彧鎻愪氦 EntityLifecycle destroy request
 ```
 
-这个切片不是工具的最终范围，只是证明编辑器能复刻旧布局体验，并且不会把调试 fixture 重排误扩展成正式玩法移动系统。
+杩欎釜鍒囩墖涓嶆槸宸ュ叿鐨勬渶缁堣寖鍥达紝鍙槸璇佹槑缂栬緫鍣ㄨ兘澶嶅埢鏃у竷灞€浣撻獙锛屽苟涓斾笉浼氭妸璋冭瘯 fixture 閲嶆帓璇墿灞曟垚姝ｅ紡鐜╂硶绉诲姩绯荤粺銆?
+## 鍚庣画鑳藉姏鏂瑰悜
 
-## 后续能力方向
-
-后续能力按统一链路逐步增加：
-
+鍚庣画鑳藉姏鎸夌粺涓€閾捐矾閫愭澧炲姞锛?
 ```text
-通用 entity palette
-结构复制 / 粘贴 / 移动
-布局保存 / 加载
-Tree 编辑
-Graph edge 编辑
-Body / Relation 可视化
-BehaviorRequest palette
+閫氱敤 entity palette
+缁撴瀯澶嶅埗 / 绮樿创 / 绉诲姩
+甯冨眬淇濆瓨 / 鍔犺浇
+Tree 缂栬緫
+Graph edge 缂栬緫
+Body / Relation 鍙鍖?BehaviorRequest palette
 Trace / tick diff / replay
-玩家可用 UGUI 面板
-权限控制和可发布配置
+鐜╁鍙敤 UGUI 闈㈡澘
+鏉冮檺鎺у埗鍜屽彲鍙戝竷閰嶇疆
 ```
 
-每个会写权威事实的新编辑能力，都要先有对应 Domain / Service 统一入口。
-
-例如：
-
+姣忎釜浼氬啓鏉冨▉浜嬪疄鐨勬柊缂栬緫鑳藉姏锛岄兘瑕佸厛鏈夊搴?Domain / Service 缁熶竴鍏ュ彛銆?
+渚嬪锛?
 ```text
-Tree 编辑必须走 Tree request / system
-Graph 编辑必须走 Relation Protocol
-Body 变化必须来自 Body source / Graph / lifecycle
-移动必须走 BehaviorRequest / Plan / Commit
-销毁必须走 EntityLifecycle
-表现必须走 Presentation materialization
+Tree 缂栬緫蹇呴』璧?Tree request / system
+Graph 缂栬緫蹇呴』璧?Relation Protocol
+Body 鍙樺寲蹇呴』鏉ヨ嚜 Body source / Graph / lifecycle
+绉诲姩蹇呴』璧?BehaviorRequest / Plan / Commit
+閿€姣佸繀椤昏蛋 EntityLifecycle
+琛ㄧ幇蹇呴』璧?Presentation materialization
 ```
 
-## UI 技术路线
-
-第一阶段：
-
+## UI 鎶€鏈矾绾?
+绗竴闃舵锛?
 ```text
 IMGUI
-快速迭代
-聚焦交互语义和 ECS 链路验证
+蹇€熻凯浠?鑱氱劍浜や簰璇箟鍜?ECS 閾捐矾楠岃瘉
 ```
 
-第二阶段：
+绗簩闃舵锛?
+```text
+UGUI 鎴?UI Toolkit
+鎷嗗嚭宸ュ叿鐘舵€佹ā鍨?鎶?IMGUI 缁樺埗鏇挎崲涓哄彲浜や簰闈㈡澘
+淇濈暀鍚屼竴濂?ECS request / inspection service
+```
+
+鐜╁鍖栭樁娈碉細
 
 ```text
-UGUI 或 UI Toolkit
-拆出工具状态模型
-把 IMGUI 绘制替换为可交互面板
-保留同一套 ECS request / inspection service
+绉婚櫎 Development-only 鎿嶄綔
+淇濈暀琚帺娉曟壒鍑嗙殑缂栬緫鍔ㄤ綔
+鍔犲叆鏉冮檺銆佽祫婧愭秷鑰椼€佹挙閿€杈圭晫銆佷繚瀛樻牸寮忓拰缃戠粶鍚屾
 ```
 
-玩家化阶段：
+## 楠屾敹鏂瑰悜
+
+Runtime World Editor 鐨勯獙鏀朵笉鍙槸鈥滄寜閽兘鐐光€濓紝鑰屾槸锛?
+```text
+鐢ㄦ埛鑳藉湪 Play Mode 涓€夋嫨銆佹閫夊拰鎵归噺鎿嶄綔瀹炰綋
+鐢ㄦ埛鑳戒繚瀛樸€佸姞杞藉拰鏀剧疆璋冭瘯甯冨眬
+鍒犻櫎鍔ㄤ綔鑳借拷婧埌缁熶竴 EntityLifecycle 閾捐矾
+debug 鏍囪鍙奖鍝嶇瓫閫夈€佹樉绀恒€佹竻鐞嗗拰鏉ユ簮杩借釜
+宸ュ叿涓嶄細浜х敓绗簩濂楁潈濞佷簨瀹?宸ュ叿涓嶄細浜х敓绗簩濂楄〃鐜拌矾寰?绗竴闃舵鑳芥墜鍔ㄩ獙璇佹棫 DG 椋庢牸 palette / selection / copy / move / layout 娴佺▼
+绗竴闃舵鏈?EditMode 娴嬭瘯瑕嗙洊宸ュ叿 helper 鍜岄摼璺竟鐣?```
+
+## 鏄庣‘涓嶅仛
 
 ```text
-移除 Development-only 操作
-保留被玩法批准的编辑动作
-加入权限、资源消耗、撤销边界、保存格式和网络同步
-```
+涓嶆妸 IMGUI 涓存椂 UI 褰撲綔鏈€缁堢帺瀹剁晫闈?涓嶇洿鎺ユ惉鏃ч」鐩?ClientMapWorld / networkSubmitter / RuntimeEffectStore
+涓嶅湪宸ュ叿閲屽疄鐜扮嫭绔嬭繍鍔ㄦ眰瑙?涓嶅湪宸ュ叿閲屽疄鐜扮嫭绔嬪叧绯荤淮鎶?涓嶄负浜嗚皟璇曟柟渚跨洿鎺ュ啓鏉冨▉缁撴灉
+涓嶆妸淇濆瓨甯冨眬浣滀负褰撳墠涓栫晫鐘舵€佺紦瀛?```
 
-## 验收方向
-
-Runtime World Editor 的验收不只是“按钮能点”，而是：
-
+## 绗竴闃舵钀藉湴鐘舵€?
+褰撳墠绗竴闃舵宸茬粡钀藉湴 IMGUI Runtime World Editor 楠ㄦ灦锛?
 ```text
-用户能在 Play Mode 中选择、框选和批量操作实体
-用户能保存、加载和放置调试布局
-删除动作能追溯到统一 EntityLifecycle 链路
-debug 标记只影响筛选、显示、清理和来源追踪
-工具不会产生第二套权威事实
-工具不会产生第二套表现路径
-第一阶段能手动验证旧 DG 风格 palette / selection / copy / move / layout 流程
-第一阶段有 EditMode 测试覆盖工具 helper 和链路边界
+RuntimeWorldEditorState 缁存姢宸ュ叿銆乭over銆乻election set銆乥ox selection 鍜?last result
+RuntimeWorldEditorUtility 鎻愪緵灞忓箷鍒?grid cell銆佸潗鏍囧钩闈㈢瓥鐣ャ€佸崟閫夈€佹閫夈€乸alette 鍒涘缓銆乧opy銆乨ebug fixture move銆乴ayout save/load/place 鍜?DeleteRequest
+RuntimeWorldEditor MonoBehaviour 缁樺埗 IMGUI 闈㈡澘鍜?Game View ghost overlay锛屽苟鍦?Development-only 杈圭晫鍐呭鐞嗗揩鎹烽敭銆侀紶鏍囬€夋嫨銆乧ontext menu銆乬host preview 鍜屾搷浣滄彁浜?MovePushDebugPlaytestSetup 浼氬湪璋冭瘯鍦烘櫙涓寕杞?RuntimeWorldEditor锛屽苟鎶婄浉鏈哄浐瀹氫负姝ｄ氦椤惰 XZ 骞抽潰
 ```
 
-## 明确不做
-
+绗竴闃舵浠嶅潥鎸佺粺涓€閾捐矾锛?
 ```text
-不把 IMGUI 临时 UI 当作最终玩家界面
-不直接搬旧项目 ClientMapWorld / networkSubmitter / RuntimeEffectStore
-不在工具里实现独立运动求解
-不在工具里实现独立关系维护
-不为了调试方便直接写权威结果
-不把保存布局作为当前世界状态缓存
-```
-
-## 第一阶段落地状态
-
-当前第一阶段已经落地 IMGUI Runtime World Editor 骨架：
-
-```text
-RuntimeWorldEditorState 维护工具、hover、selection set、box selection 和 last result
-RuntimeWorldEditorUtility 提供屏幕到 grid cell、坐标平面策略、单选、框选、palette 创建、copy、debug fixture move、layout save/load/place 和 DeleteRequest
-RuntimeWorldEditor MonoBehaviour 绘制 IMGUI 面板和 Game View ghost overlay，并在 Development-only 边界内处理快捷键、鼠标选择、context menu、ghost preview 和操作提交
-MovePushDebugPlaytestSetup 会在调试场景中挂载 RuntimeWorldEditor，并把相机固定为正交顶视 XZ 平面
-```
-
-第一阶段仍坚持统一链路：
-
-```text
-Delete Request 复用 RuntimeDebugDestroyEntityRequest，再进入 EntityLifecycle / DeferredDestroy
-Palette entity 必须带 RuntimeDebugFixtureTag 和 RuntimeWorldEditorEntityMetadata
-Move Here 只移动 RuntimeWorldEditor debug fixture，不代表正式 gameplay move
-hover、selection、box selection、loaded layout 和 last result 不写 ECS 权威事实
-layout 文件只描述 fixture 输入，不描述当前 world authority snapshot
-坐标默认匹配 DG_Entity 的 XZ Presentation 平面；旧 DG 的 XY + cellSize 拾取只作为兼容策略显式存在
-```
+Delete Request 澶嶇敤 RuntimeDebugDestroyEntityRequest锛屽啀杩涘叆 EntityLifecycle / DeferredDestroy
+Palette entity 蹇呴』甯?RuntimeDebugFixtureTag 鍜?RuntimeWorldEditorEntityMetadata
+Move Here 鍙Щ鍔?RuntimeWorldEditor debug fixture锛屼笉浠ｈ〃姝ｅ紡 gameplay move
+hover銆乻election銆乥ox selection銆乴oaded layout 鍜?last result 涓嶅啓 ECS 鏉冨▉浜嬪疄
+layout 鏂囦欢鍙弿杩?fixture 杈撳叆锛屼笉鎻忚堪褰撳墠 world authority snapshot
+鍧愭爣榛樿鍖归厤 DG_Entity 鐨?XZ Presentation 骞抽潰锛涙棫 DG 鐨?XY + cellSize 鎷惧彇鍙綔涓哄吋瀹圭瓥鐣ユ樉寮忓瓨鍦?```

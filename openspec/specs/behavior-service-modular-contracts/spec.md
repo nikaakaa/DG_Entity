@@ -1,4 +1,4 @@
-# behavior-service-modular-contracts Specification
+﻿# behavior-service-modular-contracts Specification
 
 ## Purpose
 TBD - created by archiving change refactor-behavior-service-modular-contracts. Update Purpose after archive.
@@ -22,13 +22,14 @@ Behavior Service SHALL express modular interfaces through ECS component contract
 - **AND** they do not introduce a runtime registry, reflection scan, event bus, or parallel request entry
 
 ### Requirement: Behavior Service Stage Contract
-Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, Resolver, Claim Arbitration, Consequence Resolve, Plan Arbitration, Commit, and Result Lifecycle. DOTS system groups may further split these stages into internal ordering stages, but those internal stages SHALL NOT become separate authority paths or separate behavior entry points.
+Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, Resolver, Claim Arbitration, Consequence Resolve, Plan Arbitration, Commit, and Result Lifecycle. DOTS system groups may further split these stages into internal ordering stages, including typed reducers such as Movement Contribution Reducer inside Consequence Resolve, but those internal stages SHALL NOT become separate authority paths or separate behavior entry points.
 
 #### Scenario: Primary stage order remains explicit
 - **WHEN** Behavior Service systems are inspected
 - **THEN** Runtime / Request runs before Resolver
 - **AND** Resolver runs before Claim Arbitration
 - **AND** Claim Arbitration runs before Consequence Resolve
+- **AND** typed reducers such as Movement Contribution Reducer run inside Consequence Resolve before final plan arbitration
 - **AND** Consequence Resolve runs before Plan Arbitration
 - **AND** Plan Arbitration runs before Commit
 - **AND** Commit runs before Result Lifecycle
@@ -37,7 +38,7 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **WHEN** request build / declaration systems process a `BehaviorRequest`
 - **THEN** they are treated as an internal Runtime / Request stage
 - **AND** they may add resolver declarations, request parameters, policy data, or claim mapping declarations
-- **AND** they do not resolve targets, create claim candidates, choose claim winners, produce plans, write authoritative facts, or create `BehaviorResult`
+- **AND** they do not resolve targets, create claim candidates, choose claim winners, produce movement contributions, produce plans, write authoritative facts, or create `BehaviorResult`
 
 #### Scenario: Resolver declaration is internal to Resolver
 - **WHEN** resolver declaration, declaration count, or count reset systems run
@@ -49,7 +50,7 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **WHEN** claim mapping systems translate resolver output into `BehaviorClaimCandidate`
 - **THEN** they are treated as the candidate build stage inside Claim Arbitration
 - **AND** they do not add `BehaviorAcceptedClaimIntent`
-- **AND** they do not reject losers, produce consequence plans, write authoritative facts, or create `BehaviorResult`
+- **AND** they do not reject losers, produce movement contributions, produce consequence plans, write authoritative facts, or create `BehaviorResult`
 
 #### Scenario: Behavior authorization is required
 - **WHEN** a Behavior Service stage processes behavior work
@@ -57,29 +58,36 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **AND** it does not process gameplay requests outside the approved tick pipeline
 
 #### Scenario: Current tick flag remains BehaviorVm
-- **WHEN** this stage boundary refactor is implemented
-- **THEN** `TickPipelineFlags.BehaviorVm` remains the authorization flag for the whole Behavior Service stage
+- **WHEN** Movement Contribution Reducer is implemented inside Behavior Service
+- **THEN** `TickPipelineFlags.BehaviorVm` remains the authorization flag for Behavior Service stages before Commit
 - **AND** the change does not rename the flag to `BehaviorService`
 - **AND** documentation and tests describe the current broader stage meaning
 
 ### Requirement: Runtime Depends Only On BehaviorRequest Envelope
-Behavior Runtime SHALL create and wait on `BehaviorRequest` envelopes without depending on concrete resolver strategies, claim mappers, arbitration implementations, or rule resolve systems.
+Behavior Runtime SHALL create and wait on `BehaviorRequest` envelopes without depending on concrete resolver strategies, claim mappers, arbitration implementations, rule resolve systems, or legacy untyped request payload fields.
 
 #### Scenario: Runtime emits request envelope
 - **WHEN** a running behavior runtime yields a request step
-- **THEN** it creates a `BehaviorRequest` carrying `RequestId`, `Runtime`, `Owner`, `Anchor`, `Actor`, `Target`, `RequestTypeId`, and tick metadata
+- **THEN** it creates a `BehaviorRequest` carrying `RequestId`, `Runtime`, `Owner`, `Anchor`, `Actor`, `Target`, `RequestTypeId`, `Priority`, and tick metadata
 - **AND** it records `BehaviorWaitRequest` for that `RequestId`
+- **AND** it does not copy or expose a legacy `Payload` integer on the request envelope
 
 #### Scenario: Request declaration handles concrete behavior setup
 - **GIVEN** a behavior request has a `RequestTypeId`
 - **WHEN** request declaration systems process the request
-- **THEN** resolver strategy, scope / group / cache, edge filter, claim mapping, priority, and parameter declarations may be added by declaration modules
+- **THEN** resolver strategy, scope / group / cache, edge filter, claim mapping, priority, policy data, and typed request input components may be added by declaration modules
 - **AND** Runtime does not need to know those concrete declarations
 
 #### Scenario: Priority is explicit
 - **WHEN** claim mapping or arbitration needs request priority
 - **THEN** it reads an explicit `Priority` or `RequestPriority` contract
-- **AND** it does not interpret legacy `Payload` as priority
+- **AND** it does not interpret any untyped payload or behavior parameter as priority
+
+#### Scenario: Request envelope has no legacy payload
+- **WHEN** request declaration systems process a `BehaviorRequest`
+- **THEN** `BehaviorRequestDeclaration` records only declaration identity data such as `RequestTypeId` and `SourceId`
+- **AND** no `Payload`, `Param0`, or equivalent legacy integer parameter field is exposed through the request envelope or declaration contract
+- **AND** behavior-specific data is expressed by typed components such as `BehaviorGridDisplacementInput` or `BehaviorPushRequestInput`
 
 #### Scenario: Test-only request type does not modify runtime
 - **WHEN** a test-only request type is added for contract verification
@@ -125,12 +133,13 @@ Behavior scope declarations SHALL represent selectable resolver context such as 
 - **AND** it still writes only standard resolver output components
 
 ### Requirement: Claim Mapping Contract
-Behavior Claim Mapping SHALL be the candidate build stage inside Claim Arbitration. It SHALL translate resolver output and request declarations into claim candidates without choosing winners, creating final results, producing consequence plans, or writing authoritative facts.
+Behavior Claim Mapping SHALL be the candidate build stage inside Claim Arbitration. It SHALL translate explicit claim requirements and resolver output into claim candidates without choosing winners, creating final results, producing movement contributions, producing consequence plans, or writing authoritative facts. Resolver output alone SHALL NOT impose a hard-coded claim set for every behavior.
 
 #### Scenario: Claim mapper writes candidates only
-- **WHEN** a claim mapper processes a resolved request
+- **WHEN** a claim mapper processes a resolved request with explicit claim requirements
 - **THEN** it may add `BehaviorClaimCandidate` entries to the request entity
 - **AND** it does not add `BehaviorAcceptedClaimIntent`
+- **AND** it does not add movement contributions
 - **AND** it does not add `BehaviorResult`
 - **AND** it does not write Grid, Tree, Graph, Body, Destroy, tag authority facts, or consequence plans
 
@@ -140,24 +149,31 @@ Behavior Claim Mapping SHALL be the candidate build stage inside Claim Arbitrati
 - **AND** arbitration does not need to know which mapper created them
 
 #### Scenario: Claim resources are configured by request semantics
-- **GIVEN** a request type needs action slots, motion slots, tag writes, attributes, structure writes, current cells, target cells, or affected cells
+- **GIVEN** a request type needs action slots, cast slots, weapon slots, interaction slots, rotation slots, tag writes, attributes, structure writes, or other explicit execution resources
 - **WHEN** claim mapping runs
 - **THEN** the request's declaration or configuration determines which execution resources are claimed
 - **AND** resolver output alone does not force a single hard-coded resource set for every behavior
+
+#### Scenario: Request without claim resources skips claim mapping
+- **GIVEN** a request type does not declare claim resources
+- **WHEN** claim mapping runs
+- **THEN** no default claim candidates are created from resolver output
+- **AND** the request is not rejected solely by claim mapping
 
 #### Scenario: Target cell conflicts are not claim mapping output
 - **GIVEN** a request will move, push, pull, rotate, or otherwise affect target cells
 - **WHEN** claim mapping runs
 - **THEN** target cell write or occupancy conflicts are not finalized by claim mapping
-- **AND** those conflicts are expressed later by consequence plan conflict keys after the consequence is resolved
+- **AND** those conflicts are expressed later by Movement Contribution Reducer and consequence plan conflict keys after the consequence is resolved
 
 #### Scenario: Resource kind enum remains v0 contract
-- **WHEN** this stage boundary refactor is implemented
+- **WHEN** Movement Contribution Reducer is implemented
 - **THEN** existing `BehaviorClaimResourceKind` values may remain the v0 claim resource representation
+- **AND** `MotionSlot` does not become the default aggregation point for Move / Push movement sources
 - **AND** migration to `ResourceTypeId` or configurable resource keys is left to a future resource lock model change
 
 ### Requirement: Claim Arbitration Contract
-Behavior Claim Arbitration SHALL arbitrate only `BehaviorClaimCandidate` resource conflicts and SHALL NOT depend on resolver concrete output or write authoritative world facts.
+Behavior Claim Arbitration SHALL arbitrate only explicit `BehaviorClaimCandidate` resource conflicts and SHALL NOT depend on resolver concrete output, merge Movement contributions, or write authoritative world facts.
 
 #### Scenario: Arbitration consumes candidates
 - **WHEN** claim arbitration processes a tick
@@ -171,10 +187,21 @@ Behavior Claim Arbitration SHALL arbitrate only `BehaviorClaimCandidate` resourc
 - **AND** it does not receive a successful `BehaviorResult` from arbitration
 - **AND** no authoritative world facts are written
 
+#### Scenario: Request without candidates is ignored by claim arbitration
+- **WHEN** a request has no claim candidates because it has no claim requirement
+- **THEN** claim arbitration does not add accepted intent
+- **AND** claim arbitration does not mark the request as a loser
+
 #### Scenario: Loser uses request-result lifecycle
 - **WHEN** a request loses any required exclusive claim
 - **THEN** it is marked with `BehaviorRequestTerminal(ArbitrationFailed)`
 - **AND** final result emission remains owned by request-result lifecycle
+
+#### Scenario: Movement merge is not claim arbitration
+- **GIVEN** multiple movement-capable requests have no explicit exclusive claim conflict
+- **WHEN** claim arbitration runs
+- **THEN** it does not merge, cancel, clamp, or choose movement vectors
+- **AND** those same-type movement inputs are handled later by Movement Contribution Reducer
 
 ### Requirement: Accepted Intent Lifecycle Boundary
 Behavior accepted intent SHALL be a pending downstream input for future rule resolve or commit systems, not a final result or presentation fact.
@@ -208,3 +235,48 @@ Behavior Service modularization SHALL include EditMode tests that prove new modu
 - **WHEN** a test-only request type is declared
 - **THEN** the test proves request declaration can attach resolver and claim declarations without modifying Runtime core systems
 
+### Requirement: Behavior Request Core Boundary
+Behavior Request Core SHALL contain only generic request envelope, request declaration identity, ready tick gate, and request-stage filter contracts. Concrete behavior request type ids, typed behavior inputs, dedupe / causality metadata, and behavior-specific declaration systems SHALL live in concrete request modules instead of `Request/Core`.
+
+#### Scenario: Request Core does not know MovePush
+- **WHEN** `Service/Behavior/Request/Core` code is inspected
+- **THEN** it does not declare `BehaviorMovePushRequestTypes`
+- **AND** it does not declare `BehaviorPushRequestInput`
+- **AND** it does not declare `BehaviorPushRequestDedupeKey`
+- **AND** it does not declare `BehaviorPushCausalitySample`
+- **AND** it does not run Move / Push request declaration systems
+
+#### Scenario: MovePush request setup is a concrete request module
+- **WHEN** Move / Push request declaration code is implemented
+- **THEN** MovePush request type ids, typed push input, downstream push dedupe, causality metadata, and Move / Push declaration systems live under `Service/Behavior/Request/MovePush`
+- **AND** those declaration systems still run in the approved Runtime / Request declaration stage
+
+#### Scenario: Request Core stays consequence-agnostic
+- **WHEN** Request Core code is inspected
+- **THEN** it does not reference movement-specific rule input such as `BehaviorGridDisplacementInput`
+- **AND** it does not reference `MoveDirection`
+- **AND** it does not reference `RigidBodyScopeTag`
+- **AND** it does not produce movement contributions, consequence plans, request results, or authoritative facts
+
+### Requirement: Behavior Pipeline And Module Ownership
+Behavior Service SHALL use `Pipeline` folders for stable stage contracts and `Modules` folders for concrete behavior-family adapters. Concrete modules may attach systems to approved pipeline stages, but they SHALL NOT own private behavior pipelines or bypass shared authority boundaries.
+
+#### Scenario: Pipeline owns stable stage contracts
+- **WHEN** code defines standard runtime, request, resolver, claim, plan, commit, or result lifecycle contracts
+- **THEN** it lives under `Service/Behavior/Pipeline`
+- **AND** it does not depend on concrete module types such as MovePush request ids
+
+#### Scenario: Modules own concrete adapters
+- **WHEN** a concrete behavior family defines behavior-specific request ids, typed request inputs, contribution producers, outcome handlers, or debug helpers
+- **THEN** that code lives under `Service/Behavior/Modules/<Family>`
+- **AND** it connects to the shared pipeline through approved component contracts and system groups
+
+#### Scenario: Module stage folders are local adapters
+- **WHEN** a module contains subfolders named `Request`, `Consequence`, `Presentation`, or similar
+- **THEN** those folders describe which shared pipeline stage the module adapter plugs into
+- **AND** they do not define a new top-level execution path
+
+#### Scenario: Commit and ResultLifecycle remain shared
+- **WHEN** a module produces an accepted plan or terminal request
+- **THEN** shared Commit and request-result lifecycle systems process the final authority write and result emission
+- **AND** the module does not create `BehaviorResult` directly

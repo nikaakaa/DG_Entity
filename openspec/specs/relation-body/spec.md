@@ -1,7 +1,7 @@
 # relation-body Specification
 
 ## Purpose
-Relation Body 记录 Relation 域下的作用单位事实。当前事实是泛型 `Body<TScope>`：entity 通过 `BodySourceTag<TScope>` 声明参与某个 scope，Graph edge tag 声明传播规则，Body lifecycle 在 TickPipeline 授权阶段 materialize scoped Body entity 与 `BodyMember`，并通过 transient event 暴露创建、合并、拆分、变更和销毁结果。
+Relation Body 璁板綍 Relation 鍩熶笅鐨勪綔鐢ㄥ崟浣嶄簨瀹炪€傚綋鍓嶄簨瀹炴槸娉涘瀷 `Body<TScope>`锛歟ntity 閫氳繃 `BodySourceTag<TScope>` 澹版槑鍙備笌鏌愪釜 scope锛孏raph edge tag 澹版槑浼犳挱瑙勫垯锛孊ody lifecycle 鍦?TickPipeline 鎺堟潈闃舵 materialize scoped Body entity 涓?`BodyMember`锛屽苟閫氳繃 transient event 鏆撮湶鍒涘缓銆佸悎骞躲€佹媶鍒嗐€佸彉鏇村拰閿€姣佺粨鏋溿€?
 
 ## Requirements
 ### Requirement: Relation Body Component Shape
@@ -220,3 +220,24 @@ Relation Body SHALL replace the legacy non-generic single-scope lifecycle rather
 - **WHEN** single-member Body entities are inspected
 - **THEN** single-member Body state is determined from `BodyMember` length
 - **AND** `SingleEntityBodyTag` is not present as a retained debug or classification component
+
+### Requirement: Player Controller Source Does Not Replace Relation Body Source
+Relation Body membership SHALL continue to be driven by scoped `BodySourceTag<TScope>` and approved Relation Protocol commands. `PlayerControllerBodySource` SHALL be treated only as ability/player input source data and SHALL NOT replace Relation Body membership facts or become a body source.
+
+#### Scenario: Player source is not body membership
+- **GIVEN** an entity has `PlayerControllerBodySource`
+- **WHEN** Relation Body lifecycle reconciles scoped bodies
+- **THEN** that component alone does not make the entity a `BodySourceTag<RigidBodyScopeTag>`
+- **AND** it does not create or update `BodyMember`
+
+#### Scenario: Body membership remains protocol controlled
+- **WHEN** code needs to add or remove rigid body source membership
+- **THEN** it still uses approved Relation Protocol body source commands or existing debug fixture creation paths
+- **AND** it does not use `PlayerControllerBodySource` as a shortcut for relation authority
+
+#### Scenario: Debug fixture repair stays scoped
+- **GIVEN** Runtime World Editor repairs a selected debug Actor fixture before assigning `PlayerControllerBodySource`
+- **WHEN** the Actor is missing minimal rigid body membership required by Move / Push debug verification
+- **THEN** the editor may submit a `BodySourceDeclareRequest<RigidBodyScopeTag>` through Relation Protocol for that Actor fixture
+- **AND** it may repair `BodyMemberOwner<RigidBodyScopeTag>` through its debug fixture path
+- **AND** it still does not use `PlayerControllerBodySource` itself as the body source authority

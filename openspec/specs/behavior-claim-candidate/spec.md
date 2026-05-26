@@ -1,13 +1,14 @@
-# behavior-claim-candidate Specification
+﻿# behavior-claim-candidate Specification
 
 ## Purpose
 TBD - created by archiving change add-behavior-claim-candidate. Update Purpose after archive.
 ## Requirements
 ### Requirement: Claim Candidate Layer
-Behavior claim handling SHALL produce claim candidates from resolved behavior requests before any final arbitration decision is made.
+Behavior claim handling SHALL produce claim candidates only from explicit claim requirements or request semantics declarations after resolver output is available and before final arbitration decision is made. Resolver output alone SHALL NOT force a default claim set for every behavior request.
 
-#### Scenario: Resolved request produces claim candidates
-- **GIVEN** a behavior request already has resolver candidates
+#### Scenario: Explicit claim requirement produces claim candidates
+- **GIVEN** a behavior request has resolver output
+- **AND** the request declaration explicitly requires a claim resource
 - **WHEN** the claim candidate layer runs
 - **THEN** it produces claim candidates on the same request chain
 - **AND** it does not decide the final winner
@@ -18,23 +19,45 @@ Behavior claim handling SHALL produce claim candidates from resolved behavior re
 - **THEN** it does not invent claim candidates
 - **AND** it preserves the failure / terminal state for later lifecycle handling
 
-### Requirement: Claim Candidate Maps To Concrete Resources
-Claim candidates SHALL map behavior intent to concrete execution resource locks rather than remaining as abstract resolver outputs. Claim candidates SHALL NOT replace consequence plan conflict keys for target cell, write fact, or affected target conflicts that are only known after consequence resolve.
+#### Scenario: Request without claim requirement is not failed by claim candidate layer
+- **GIVEN** a behavior request has resolver output
+- **AND** the request has no explicit claim requirement
+- **WHEN** the claim candidate layer runs
+- **THEN** it does not invent default claim candidates from resolver output
+- **AND** it does not mark the request terminal solely because no claim candidate exists
 
-#### Scenario: Body candidate maps to motion or action resources
+### Requirement: Claim Candidate Maps To Concrete Resources
+Claim candidates SHALL map explicit behavior resource requirements to concrete execution resource locks rather than remaining as abstract resolver outputs. Claim candidates SHALL NOT replace consequence plan conflict keys for target cell, write fact, or affected target conflicts that are only known after consequence resolve.
+
+#### Scenario: Body candidate maps only when requested
 - **GIVEN** a resolved body candidate exists
+- **AND** the request explicitly requires a body-scoped claim resource
 - **WHEN** claim candidate generation runs
-- **THEN** it may produce ActionSlot or MotionSlot candidates
+- **THEN** it may produce ActionSlot or MotionSlot candidates for that body
 - **AND** it does not keep the candidate as a pure body resolution only
 
-#### Scenario: Member candidate maps to execution resources only
-- **GIVEN** a resolved member candidate exists
+#### Scenario: Body candidate does not imply default motion lock
+- **GIVEN** a resolved body candidate exists
+- **AND** the request does not explicitly require `MotionSlot`
 - **WHEN** claim candidate generation runs
-- **THEN** it may produce current v0 execution candidates such as RotationSlot or current-cell compatibility candidates
+- **THEN** it does not produce a `MotionSlot` candidate solely from the resolved body
+
+#### Scenario: Member candidate maps only when requested
+- **GIVEN** a resolved member candidate exists
+- **AND** the request explicitly requires a member or current-cell execution claim
+- **WHEN** claim candidate generation runs
+- **THEN** it may produce v0 execution candidates such as RotationSlot or CurrentGridCell
 - **AND** it does not claim target cell occupancy as a final plan conflict
 
-#### Scenario: Edge candidate maps to edge-related resource intent
+#### Scenario: Member candidate does not imply default current-cell lock
+- **GIVEN** a resolved member candidate exists
+- **AND** the request does not explicitly require `CurrentGridCell`
+- **WHEN** claim candidate generation runs
+- **THEN** it does not produce a `CurrentGridCell` candidate solely from the member's current `GridPosition`
+
+#### Scenario: Edge candidate maps only when requested
 - **GIVEN** a resolved edge candidate exists
+- **AND** the request explicitly requires an edge-related claim
 - **WHEN** claim candidate generation runs
 - **THEN** it may produce TagWrite or structure-related candidates
 - **AND** the candidate does not write authoritative tag or structure facts

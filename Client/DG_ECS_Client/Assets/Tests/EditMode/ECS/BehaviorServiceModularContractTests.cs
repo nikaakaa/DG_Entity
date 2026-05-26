@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
@@ -29,20 +30,22 @@ public sealed class BehaviorServiceModularContractTests
     [Test]
     public void BehaviorServiceModularContract_RequestDeclarationAddsResolverAndClaimDeclarations()
     {
-        var requestGroup = world.CreateSystemManaged<BehaviorRuntimeRequestDeclarationSystemGroup>();
+        var requestGroup = world.CreateSystemManaged<BehaviorRequestDeclarationSystemGroup>();
         requestGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestRequestDeclarationSystem>());
         requestGroup.SortSystems();
-        var request = CreateRequest(CreateRequestId(1), target: entityManager.CreateEntity(), priority: 6, payload: 44);
+        var request = CreateRequest(CreateRequestId(1), target: entityManager.CreateEntity(), priority: 6);
         SetTick(10, TickPipelineFlags.BehaviorVm);
 
         requestGroup.Update();
 
         Assert.That(entityManager.HasComponent<BehaviorRequestDeclaration>(request), Is.True);
+        var declaration = entityManager.GetComponentData<BehaviorRequestDeclaration>(request);
+        Assert.That(declaration.RequestTypeId.Value, Is.EqualTo(9001));
+        Assert.That(declaration.SourceId, Is.EqualTo(1));
         Assert.That(entityManager.HasComponent<BehaviorServiceModularTestResolveStrategy>(request), Is.True);
         Assert.That(entityManager.HasComponent<BehaviorResolveScope<BehaviorServiceModularTestScope>>(request), Is.True);
         Assert.That(entityManager.HasComponent<BehaviorServiceModularTestClaimMapper>(request), Is.True);
         Assert.That(entityManager.GetComponentData<BehaviorRequest>(request).Priority, Is.EqualTo(6));
-        Assert.That(entityManager.GetComponentData<BehaviorRequest>(request).Payload, Is.EqualTo(44));
         Assert.That(entityManager.HasComponent<BehaviorResolveResult>(request), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorClaimCandidate>(request), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorAcceptedClaimIntent>(request), Is.False);
@@ -87,7 +90,7 @@ public sealed class BehaviorServiceModularContractTests
     {
         var body = CreateBody();
         var serviceGroup = CreateServiceGroup();
-        var request = CreateRequest(CreateRequestId(2), body, priority: 8, payload: 99);
+        var request = CreateRequest(CreateRequestId(2), body, priority: 8);
         SetTick(12, TickPipelineFlags.BehaviorVm);
 
         serviceGroup.Update();
@@ -112,8 +115,7 @@ public sealed class BehaviorServiceModularContractTests
         {
             AdvanceMode = BehaviorStepAdvanceMode.WaitRequest,
             RequestTypeId = TestRequestType,
-            Priority = 7,
-            Payload = 13
+            Priority = 7
         }), runtimeId: 23);
         SetTick(30, TickPipelineFlags.BehaviorVm);
 
@@ -151,10 +153,73 @@ public sealed class BehaviorServiceModularContractTests
         Assert.That(GetSingleBehaviorResult().RequestId.LocalSequence, Is.EqualTo(1));
     }
 
+    [Test]
+    public void BehaviorServiceModularContract_PrimaryStageOrderIsPreserved()
+    {
+        var serviceGroup = world.CreateSystemManaged<TickServiceSystemGroup>();
+        var requestGateGroup = world.CreateSystemManaged<BehaviorRequestGateSystemGroup>();
+        var requestGroup = world.CreateSystemManaged<BehaviorRequestDeclarationSystemGroup>();
+        var resolverDeclarationGroup = world.CreateSystemManaged<BehaviorResolverDeclarationValidationSystemGroup>();
+        var resolverStrategyGroup = world.CreateSystemManaged<BehaviorResolverStrategySystemGroup>();
+        var claimGroup = world.CreateSystemManaged<BehaviorClaimCandidateBuildSystemGroup>();
+        var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
+        var planGroup = world.CreateSystemManaged<BehaviorPlanArbitrationSystemGroup>();
+        var commitGroup = world.CreateSystemManaged<BehaviorCommitSystemGroup>();
+
+        requestGateGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularRequestGateStageProbeSystem>());
+        requestGateGroup.SortSystems();
+        requestGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularRequestDeclarationStageProbeSystem>());
+        requestGroup.SortSystems();
+        resolverDeclarationGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularResolverDeclarationStageProbeSystem>());
+        resolverDeclarationGroup.SortSystems();
+        resolverStrategyGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularResolverStrategyStageProbeSystem>());
+        resolverStrategyGroup.SortSystems();
+        claimGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularClaimCandidateStageProbeSystem>());
+        claimGroup.SortSystems();
+        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularConsequenceStageProbeSystem>());
+        consequenceGroup.SortSystems();
+        planGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorPlanArbitrationSystem>());
+        planGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularPlanArbitrationStageProbeSystem>());
+        planGroup.SortSystems();
+        commitGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularCommitStageProbeSystem>());
+        commitGroup.SortSystems();
+
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorProgramRuntimeAdvanceSystem>());
+        serviceGroup.AddSystemToUpdateList(requestGateGroup);
+        serviceGroup.AddSystemToUpdateList(requestGroup);
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorResolverDeclarationCountResetSystem>());
+        serviceGroup.AddSystemToUpdateList(resolverDeclarationGroup);
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorPropagationResolverSystem>());
+        serviceGroup.AddSystemToUpdateList(resolverStrategyGroup);
+        serviceGroup.AddSystemToUpdateList(claimGroup);
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorClaimArbitrationSystem>());
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularClaimArbitrationStageProbeSystem>());
+        serviceGroup.AddSystemToUpdateList(consequenceGroup);
+        serviceGroup.AddSystemToUpdateList(planGroup);
+        serviceGroup.AddSystemToUpdateList(commitGroup);
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>());
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularResultLifecycleStageProbeSystem>());
+        serviceGroup.SortSystems();
+        SetTick(40, TickPipelineFlags.BehaviorVm);
+        BehaviorServiceModularTestStageLog.Clear();
+
+        serviceGroup.Update();
+
+        AssertStageBefore(BehaviorServiceModularTestStage.RequestGate, BehaviorServiceModularTestStage.RequestDeclaration);
+        AssertStageBefore(BehaviorServiceModularTestStage.RequestDeclaration, BehaviorServiceModularTestStage.ResolverDeclaration);
+        AssertStageBefore(BehaviorServiceModularTestStage.ResolverDeclaration, BehaviorServiceModularTestStage.ResolverStrategy);
+        AssertStageBefore(BehaviorServiceModularTestStage.ResolverStrategy, BehaviorServiceModularTestStage.ClaimCandidate);
+        AssertStageBefore(BehaviorServiceModularTestStage.ClaimCandidate, BehaviorServiceModularTestStage.ClaimArbitration);
+        AssertStageBefore(BehaviorServiceModularTestStage.ClaimArbitration, BehaviorServiceModularTestStage.Consequence);
+        AssertStageBefore(BehaviorServiceModularTestStage.Consequence, BehaviorServiceModularTestStage.PlanArbitration);
+        AssertStageBefore(BehaviorServiceModularTestStage.PlanArbitration, BehaviorServiceModularTestStage.Commit);
+        AssertStageBefore(BehaviorServiceModularTestStage.Commit, BehaviorServiceModularTestStage.ResultLifecycle);
+    }
+
     private TickServiceSystemGroup CreateServiceGroup()
     {
         var serviceGroup = world.CreateSystemManaged<TickServiceSystemGroup>();
-        var requestGroup = world.CreateSystemManaged<BehaviorRuntimeRequestDeclarationSystemGroup>();
+        var requestGroup = world.CreateSystemManaged<BehaviorRequestDeclarationSystemGroup>();
         var resolverDeclarationGroup = world.CreateSystemManaged<BehaviorResolverDeclarationValidationSystemGroup>();
         var resolverStrategyGroup = world.CreateSystemManaged<BehaviorResolverStrategySystemGroup>();
         var claimMappingGroup = world.CreateSystemManaged<BehaviorClaimCandidateBuildSystemGroup>();
@@ -225,8 +290,7 @@ public sealed class BehaviorServiceModularContractTests
     private Entity CreateRequest(
         BehaviorRequestId requestId,
         Entity target,
-        int priority,
-        int payload = 0)
+        int priority)
     {
         var runtime = entityManager.CreateEntity();
         var request = entityManager.CreateEntity();
@@ -240,8 +304,7 @@ public sealed class BehaviorServiceModularContractTests
             Target = target,
             RequestTypeId = TestRequestType,
             CreatedTick = 1,
-            Priority = priority,
-            Payload = payload
+            Priority = priority
         });
         return request;
     }
@@ -345,6 +408,131 @@ public sealed class BehaviorServiceModularContractTests
             LocalSequence = localSequence
         };
     }
+
+    private static void AssertStageBefore(
+        BehaviorServiceModularTestStage before,
+        BehaviorServiceModularTestStage after)
+    {
+        var stages = BehaviorServiceModularTestStageLog.Stages;
+        Assert.That(stages, Does.Contain(before));
+        Assert.That(stages, Does.Contain(after));
+        Assert.That(stages.IndexOf(before), Is.LessThan(stages.IndexOf(after)));
+    }
+}
+
+public enum BehaviorServiceModularTestStage : byte
+{
+    RequestGate,
+    RequestDeclaration,
+    ResolverDeclaration,
+    ResolverStrategy,
+    ClaimCandidate,
+    ClaimArbitration,
+    Consequence,
+    PlanArbitration,
+    Commit,
+    ResultLifecycle
+}
+
+public static class BehaviorServiceModularTestStageLog
+{
+    public static readonly List<BehaviorServiceModularTestStage> Stages = new List<BehaviorServiceModularTestStage>();
+
+    public static void Clear()
+    {
+        Stages.Clear();
+    }
+
+    public static void Record(BehaviorServiceModularTestStage stage)
+    {
+        Stages.Add(stage);
+    }
+}
+
+[UpdateInGroup(typeof(BehaviorRequestGateSystemGroup))]
+public partial class BehaviorServiceModularRequestGateStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.RequestGate;
+}
+
+[UpdateInGroup(typeof(BehaviorRequestDeclarationSystemGroup))]
+public partial class BehaviorServiceModularRequestDeclarationStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.RequestDeclaration;
+}
+
+[UpdateInGroup(typeof(BehaviorResolverDeclarationValidationSystemGroup))]
+public partial class BehaviorServiceModularResolverDeclarationStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.ResolverDeclaration;
+}
+
+[UpdateInGroup(typeof(BehaviorResolverStrategySystemGroup))]
+public partial class BehaviorServiceModularResolverStrategyStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.ResolverStrategy;
+}
+
+[UpdateInGroup(typeof(BehaviorClaimCandidateBuildSystemGroup))]
+public partial class BehaviorServiceModularClaimCandidateStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.ClaimCandidate;
+}
+
+[UpdateInGroup(typeof(TickServiceSystemGroup))]
+[UpdateAfter(typeof(BehaviorClaimArbitrationSystem))]
+[UpdateBefore(typeof(BehaviorConsequenceResolveSystemGroup))]
+public partial class BehaviorServiceModularClaimArbitrationStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.ClaimArbitration;
+}
+
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+public partial class BehaviorServiceModularConsequenceStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.Consequence;
+}
+
+[UpdateInGroup(typeof(BehaviorPlanArbitrationSystemGroup))]
+[UpdateAfter(typeof(BehaviorPlanArbitrationSystem))]
+public partial class BehaviorServiceModularPlanArbitrationStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.PlanArbitration;
+}
+
+[UpdateInGroup(typeof(BehaviorCommitSystemGroup))]
+public partial class BehaviorServiceModularCommitStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.Commit;
+}
+
+[UpdateInGroup(typeof(TickServiceSystemGroup))]
+[UpdateAfter(typeof(BehaviorRequestResultLifecycleSystem))]
+public partial class BehaviorServiceModularResultLifecycleStageProbeSystem : BehaviorServiceModularStageProbeSystem
+{
+    protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.ResultLifecycle;
+}
+
+public abstract partial class BehaviorServiceModularStageProbeSystem : SystemBase
+{
+    protected abstract BehaviorServiceModularTestStage Stage { get; }
+
+    protected override void OnCreate()
+    {
+        RequireForUpdate<TickPipelineEvent>();
+    }
+
+    protected override void OnUpdate()
+    {
+        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+
+        if ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) == 0)
+        {
+            return;
+        }
+
+        BehaviorServiceModularTestStageLog.Record(Stage);
+    }
 }
 
 public struct BehaviorServiceModularTestResolveStrategy : IComponentData
@@ -364,7 +552,7 @@ public struct BehaviorServiceModularTestDeclarationTarget : IComponentData
     public Entity Target;
 }
 
-[UpdateInGroup(typeof(BehaviorRuntimeRequestDeclarationSystemGroup))]
+[UpdateInGroup(typeof(BehaviorRequestDeclarationSystemGroup))]
 public partial class BehaviorServiceModularTestRequestDeclarationSystem : SystemBase
 {
     protected override void OnCreate()
@@ -401,8 +589,7 @@ public partial class BehaviorServiceModularTestRequestDeclarationSystem : System
             EntityManager.AddComponentData(requestEntity, new BehaviorRequestDeclaration
             {
                 RequestTypeId = request.RequestTypeId,
-                SourceId = tickEvent.SourceId,
-                Param0 = request.Payload
+                SourceId = tickEvent.SourceId
             });
             EntityManager.AddComponentData(requestEntity, new BehaviorServiceModularTestResolveStrategy());
             EntityManager.AddComponentData(requestEntity, new BehaviorResolveScope<BehaviorServiceModularTestScope>());

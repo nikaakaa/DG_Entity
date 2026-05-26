@@ -1,10 +1,10 @@
-# event-infrastructure Specification
+﻿# event-infrastructure Specification
 
 ## Purpose
 TBD - created by archiving change add-transient-event-writer. Update Purpose after archive.
 ## Requirements
 ### Requirement: Transient Event Writer
-ECS 事件基础设施 SHALL provide a single bottom-level API for creating transient event entities.
+ECS 浜嬩欢鍩虹璁炬柦 SHALL provide a single bottom-level API for creating transient event entities.
 
 #### Scenario: Transient event receives event component
 - **GIVEN** external ECS infrastructure code submits an unmanaged event component through the transient event writer

@@ -5,11 +5,14 @@ using Unity.Mathematics;
 
 public sealed class BehaviorConsequencePlanTests
 {
-    private static readonly BehaviorRequestTypeId TestRequestType = new BehaviorRequestTypeId { Value = 74 };
+    private static readonly BehaviorRequestTypeId TestRequestType = BehaviorMovePushRequestTypes.MoveRequest;
 
     private World world;
     private EntityManager entityManager;
-    private BehaviorRigidBodyGridDisplacementResolveSystem resolveSystem;
+    private BehaviorMovePushMovementContributionSystem contributionSystem;
+    private BehaviorMovementContributionReducerSystem reducerSystem;
+    private BehaviorMovementSolveSystem solveSystem;
+    private BehaviorMovementPlanBuildSystem planBuildSystem;
     private BehaviorPlanArbitrationSystem arbitrationSystem;
     private BehaviorGridPositionCommitSystem commitSystem;
     private BehaviorRequestResultLifecycleSystem lifecycleSystem;
@@ -20,7 +23,10 @@ public sealed class BehaviorConsequencePlanTests
     {
         world = new World("BehaviorConsequencePlanTests");
         entityManager = world.EntityManager;
-        resolveSystem = world.CreateSystemManaged<BehaviorRigidBodyGridDisplacementResolveSystem>();
+        contributionSystem = world.CreateSystemManaged<BehaviorMovePushMovementContributionSystem>();
+        reducerSystem = world.CreateSystemManaged<BehaviorMovementContributionReducerSystem>();
+        solveSystem = world.CreateSystemManaged<BehaviorMovementSolveSystem>();
+        planBuildSystem = world.CreateSystemManaged<BehaviorMovementPlanBuildSystem>();
         arbitrationSystem = world.CreateSystemManaged<BehaviorPlanArbitrationSystem>();
         commitSystem = world.CreateSystemManaged<BehaviorGridPositionCommitSystem>();
         lifecycleSystem = world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>();
@@ -37,7 +43,7 @@ public sealed class BehaviorConsequencePlanTests
     public void BehaviorConsequencePlan_DataExpressesMultiEffectRequestPlan()
     {
         var requestId = CreateRequestId(1);
-        var request = CreateRequest(requestId, payload: 1, priority: 7);
+        var request = CreateRequest(requestId, priority: 7);
         var target = CreateGridEntity(new int2(1, 1), stableId: 1);
         var planId = AddPlan(request, requestId, BehaviorConsequencePlanStatus.Proposed, priority: 7, stableSortKey: 2);
         AddEffect(request, planId, target, new int2(1, 1), new int2(2, 1));
@@ -64,22 +70,23 @@ public sealed class BehaviorConsequencePlanTests
     }
 
     [Test]
-    public void BehaviorConsequencePlan_UnacceptedRequestDoesNotGeneratePlan()
+    public void BehaviorConsequencePlan_RequestWithoutAcceptedIntentCanGeneratePlan()
     {
         var requestId = CreateRequestId(2);
         var first = CreateGridEntity(new int2(0, 0), stableId: 1);
         var second = CreateGridEntity(new int2(1, 0), stableId: 2);
         var body = CreateRigidBody(first, second);
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, first, second);
+        AddGridDisplacementInput(request, new int2(1, 0));
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
 
-        resolveSystem.Update();
+        RunMovementResolve();
 
-        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
-        Assert.That(entityManager.HasBuffer<BehaviorGridDisplacementEffect>(request), Is.False);
-        Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.True);
+        Assert.That(entityManager.GetBuffer<BehaviorGridDisplacementEffect>(request).Length, Is.EqualTo(2));
+        Assert.That(entityManager.GetBuffer<BehaviorPlanConflictKey>(request).Length, Is.EqualTo(6));
         Assert.That(entityManager.GetComponentData<GridPosition>(first).Value, Is.EqualTo(new int2(0, 0)));
     }
 
@@ -90,14 +97,13 @@ public sealed class BehaviorConsequencePlanTests
         var first = CreateGridEntity(new int2(0, 0), stableId: 1);
         var second = CreateGridEntity(new int2(1, 0), stableId: 2);
         var body = CreateRigidBody(first, second);
-        var request = CreateRequest(requestId, payload: 1, priority: 5);
+        var request = CreateRequest(requestId, priority: 5);
         AddResolvedBody(request, body, first, second);
-        AddAcceptedIntent(request, requestId, body, priority: 5, stableSortKey: 9);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
         AddGridDisplacementInput(request, new int2(1, 0));
 
-        resolveSystem.Update();
+        RunMovementResolve();
 
         var plans = entityManager.GetBuffer<BehaviorConsequencePlan>(request);
         var effects = entityManager.GetBuffer<BehaviorGridDisplacementEffect>(request);
@@ -106,7 +112,7 @@ public sealed class BehaviorConsequencePlanTests
         Assert.That(effects.Length, Is.EqualTo(2));
         Assert.That(conflictKeys.Length, Is.EqualTo(6));
         Assert.That(plans[0].Priority, Is.EqualTo(5));
-        Assert.That(plans[0].StableSortKey, Is.EqualTo(9));
+        Assert.That(plans[0].StableSortKey, Is.EqualTo(requestId.Value));
         Assert.That(effects[0].FromCell, Is.EqualTo(new int2(0, 0)));
         Assert.That(effects[0].ToCell, Is.EqualTo(new int2(1, 0)));
         Assert.That(effects[1].FromCell, Is.EqualTo(new int2(1, 0)));
@@ -122,14 +128,13 @@ public sealed class BehaviorConsequencePlanTests
         var first = CreateGridEntity(new int2(0, 0), stableId: 1);
         var second = CreateGridEntity(new int2(1, 0), stableId: 2);
         var body = CreateRigidBody(first, second);
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, first, second);
-        AddAcceptedIntent(request, requestId, body);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
         AddGridDisplacementInput(request, new int2(1, 0));
 
-        resolveSystem.Update();
+        RunMovementResolve();
 
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
         Assert.That(entityManager.GetBuffer<BehaviorGridDisplacementEffect>(request).Length, Is.EqualTo(2));
@@ -144,14 +149,13 @@ public sealed class BehaviorConsequencePlanTests
         var second = CreateGridEntity(new int2(1, 0), stableId: 2);
         var body = CreateRigidBody(first, second);
         var blocker = CreateGridEntity(new int2(2, 0), stableId: 3);
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, first, second);
-        AddAcceptedIntent(request, requestId, body);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
         AddGridDisplacementInput(request, new int2(1, 0));
 
-        resolveSystem.Update();
+        RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
@@ -167,13 +171,12 @@ public sealed class BehaviorConsequencePlanTests
         var requestId = CreateRequestId(6);
         var member = CreateGridEntity(new int2(0, 0), stableId: 1);
         var body = CreateRigidBody(member);
-        var request = CreateRequest(requestId, payload: 0);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, member);
-        AddAcceptedIntent(request, requestId, body);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
 
-        resolveSystem.Update();
+        RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
@@ -182,18 +185,17 @@ public sealed class BehaviorConsequencePlanTests
     }
 
     [Test]
-    public void BehaviorConsequencePlan_LegacyPayloadDoesNotProvideDirection()
+    public void BehaviorConsequencePlan_RequestEnvelopeDoesNotProvideDirection()
     {
         var requestId = CreateRequestId(35);
         var member = CreateGridEntity(new int2(0, 0), stableId: 1);
         var body = CreateRigidBody(member);
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, member);
-        AddAcceptedIntent(request, requestId, body);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
 
-        resolveSystem.Update();
+        RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
@@ -213,14 +215,13 @@ public sealed class BehaviorConsequencePlanTests
         entityManager.AddComponentData(member, new GridBlockerTag());
         entityManager.AddComponentData(member, new StableEntityId { Value = 1 });
         var body = CreateRigidBody(member);
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, member);
-        AddAcceptedIntent(request, requestId, body);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
         AddGridDisplacementInput(request, new int2(1, 0));
 
-        resolveSystem.Update();
+        RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
@@ -235,8 +236,8 @@ public sealed class BehaviorConsequencePlanTests
         var secondId = CreateRequestId(9);
         var firstTarget = CreateGridEntity(new int2(0, 0), stableId: 1);
         var secondTarget = CreateGridEntity(new int2(4, 0), stableId: 2);
-        var first = CreateRequest(firstId, payload: 1);
-        var second = CreateRequest(secondId, payload: 1);
+        var first = CreateRequest(firstId);
+        var second = CreateRequest(secondId);
         AddGeneratedPlan(first, firstId, firstTarget, new int2(0, 0), new int2(1, 0), priority: 1, stableSortKey: 1);
         AddGeneratedPlan(second, secondId, secondTarget, new int2(4, 0), new int2(5, 0), priority: 1, stableSortKey: 2);
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -255,8 +256,8 @@ public sealed class BehaviorConsequencePlanTests
         var target = CreateGridEntity(new int2(0, 0), stableId: 1);
         var highId = CreateRequestId(10);
         var lowId = CreateRequestId(11);
-        var high = CreateRequest(highId, payload: 1, priority: 5);
-        var low = CreateRequest(lowId, payload: 1, priority: 1);
+        var high = CreateRequest(highId, priority: 5);
+        var low = CreateRequest(lowId, priority: 1);
         AddGeneratedPlan(high, highId, target, new int2(0, 0), new int2(1, 0), priority: 5, stableSortKey: 2);
         AddGeneratedPlan(low, lowId, target, new int2(0, 0), new int2(0, 1), priority: 1, stableSortKey: 1);
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -272,14 +273,77 @@ public sealed class BehaviorConsequencePlanTests
     }
 
     [Test]
+    public void BehaviorConsequencePlan_RejectedReductionPlanRejectsAssociatedSources()
+    {
+        var target = CreateGridEntity(new int2(0, 0), stableId: 1);
+        var winnerId = CreateRequestId(36);
+        var loserId = CreateRequestId(37);
+        var sourceId = CreateRequestId(38);
+        var winner = CreateRequest(winnerId, priority: 2);
+        var loser = CreateRequest(loserId, priority: 1);
+        var source = CreateRequest(sourceId, priority: 1);
+        var winnerPlanId = AddPlan(winner, winnerId, BehaviorConsequencePlanStatus.Proposed, priority: 2, stableSortKey: 1);
+        var loserPlanId = AddPlan(loser, loserId, BehaviorConsequencePlanStatus.Proposed, priority: 1, stableSortKey: 1);
+        AddEffect(winner, winnerPlanId, target, new int2(0, 0), new int2(1, 0));
+        AddEffect(loser, loserPlanId, target, new int2(0, 0), new int2(0, 1));
+        AddPlanSource(loser, loserPlanId, loserId, loserId, loser, BehaviorConsequencePlanSourceRole.Representative);
+        AddPlanSource(loser, loserPlanId, loserId, sourceId, source, BehaviorConsequencePlanSourceRole.Associated);
+        entityManager.AddComponentData(winner, new BehaviorConsequencePlanGenerated { Tick = 10 });
+        entityManager.AddComponentData(loser, new BehaviorConsequencePlanGenerated { Tick = 10 });
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        arbitrationSystem.Update();
+
+        Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(loser)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(loser).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PlanRejected));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PlanRejected));
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void BehaviorConsequencePlan_RejectedReductionPlanDoesNotOverwriteTerminalSource()
+    {
+        var target = CreateGridEntity(new int2(0, 0), stableId: 1);
+        var winnerId = CreateRequestId(39);
+        var loserId = CreateRequestId(40);
+        var sourceId = CreateRequestId(41);
+        var winner = CreateRequest(winnerId, priority: 2);
+        var loser = CreateRequest(loserId, priority: 1);
+        var source = CreateRequest(sourceId, priority: 1);
+        var winnerPlanId = AddPlan(winner, winnerId, BehaviorConsequencePlanStatus.Proposed, priority: 2, stableSortKey: 1);
+        var loserPlanId = AddPlan(loser, loserId, BehaviorConsequencePlanStatus.Proposed, priority: 1, stableSortKey: 1);
+        AddEffect(winner, winnerPlanId, target, new int2(0, 0), new int2(1, 0));
+        AddEffect(loser, loserPlanId, target, new int2(0, 0), new int2(0, 1));
+        AddPlanSource(loser, loserPlanId, loserId, sourceId, source, BehaviorConsequencePlanSourceRole.Associated);
+        entityManager.AddComponentData(source, new BehaviorRequestTerminal
+        {
+            ResultKind = BehaviorResultKind.Failed,
+            Reason = BehaviorRequestTerminalReason.ResolverFailed,
+            Detail = new FixedString64Bytes("AlreadyTerminal"),
+            ResultEmitted = 0,
+            TerminalTick = 9
+        });
+        entityManager.AddComponentData(winner, new BehaviorConsequencePlanGenerated { Tick = 10 });
+        entityManager.AddComponentData(loser, new BehaviorConsequencePlanGenerated { Tick = 10 });
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        arbitrationSystem.Update();
+
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(source);
+        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
+        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ResolverFailed));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("AlreadyTerminal"));
+    }
+
+    [Test]
     public void BehaviorConsequencePlan_SameTargetCellConflictSelectsStableWinner()
     {
         var firstTarget = CreateGridEntity(new int2(0, 0), stableId: 1);
         var secondTarget = CreateGridEntity(new int2(0, 1), stableId: 2);
         var firstId = CreateRequestId(12);
         var secondId = CreateRequestId(13);
-        var first = CreateRequest(firstId, payload: 1, priority: 3);
-        var second = CreateRequest(secondId, payload: 1, priority: 3);
+        var first = CreateRequest(firstId, priority: 3);
+        var second = CreateRequest(secondId, priority: 3);
         AddGeneratedPlan(first, firstId, firstTarget, new int2(0, 0), new int2(1, 0), priority: 3, stableSortKey: 1);
         AddGeneratedPlan(second, secondId, secondTarget, new int2(0, 1), new int2(1, 0), priority: 3, stableSortKey: 9);
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -297,8 +361,8 @@ public sealed class BehaviorConsequencePlanTests
         var target = CreateGridEntity(new int2(0, 0), stableId: 1);
         var firstId = CreateRequestId(31);
         var secondId = CreateRequestId(32);
-        var first = CreateRequest(firstId, payload: 1, priority: 2);
-        var second = CreateRequest(secondId, payload: 1, priority: 1);
+        var first = CreateRequest(firstId, priority: 2);
+        var second = CreateRequest(secondId, priority: 1);
         var firstPlanId = AddPlan(first, firstId, BehaviorConsequencePlanStatus.Proposed, priority: 2, stableSortKey: 1);
         var secondPlanId = AddPlan(second, secondId, BehaviorConsequencePlanStatus.Proposed, priority: 1, stableSortKey: 1);
         AddEffect(first, firstPlanId, target, new int2(0, 0), new int2(1, 0), addKeys: false);
@@ -323,8 +387,8 @@ public sealed class BehaviorConsequencePlanTests
         var secondTarget = CreateGridEntity(new int2(0, 1), stableId: 2);
         var firstId = CreateRequestId(33);
         var secondId = CreateRequestId(34);
-        var first = CreateRequest(firstId, payload: 1, priority: 1);
-        var second = CreateRequest(secondId, payload: 1, priority: 1);
+        var first = CreateRequest(firstId, priority: 1);
+        var second = CreateRequest(secondId, priority: 1);
         AddGeneratedPlan(first, firstId, firstTarget, new int2(0, 0), new int2(1, 0), priority: 1, stableSortKey: 1, addKeys: false);
         AddGeneratedPlan(second, secondId, secondTarget, new int2(0, 1), new int2(1, 0), priority: 1, stableSortKey: 2, addKeys: false);
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -342,7 +406,7 @@ public sealed class BehaviorConsequencePlanTests
     {
         var requestId = CreateRequestId(14);
         var target = CreateGridEntity(new int2(0, 0), stableId: 1);
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         var firstPlanId = AddPlan(request, requestId, BehaviorConsequencePlanStatus.Proposed, priority: 1, stableSortKey: 1, localSequence: 1);
         var secondPlanId = AddPlan(request, requestId, BehaviorConsequencePlanStatus.Proposed, priority: 1, stableSortKey: 1, localSequence: 2);
         AddEffect(request, firstPlanId, target, new int2(0, 0), new int2(1, 0));
@@ -364,8 +428,8 @@ public sealed class BehaviorConsequencePlanTests
         var target = CreateGridEntity(new int2(0, 0), stableId: 1);
         var winnerId = CreateRequestId(15);
         var loserId = CreateRequestId(16);
-        var winner = CreateRequest(winnerId, payload: 1, priority: 2);
-        var loser = CreateRequest(loserId, payload: 1, priority: 1);
+        var winner = CreateRequest(winnerId, priority: 2);
+        var loser = CreateRequest(loserId, priority: 1);
         AddGeneratedPlan(winner, winnerId, target, new int2(0, 0), new int2(1, 0), priority: 2, stableSortKey: 1);
         AddGeneratedPlan(loser, loserId, target, new int2(0, 0), new int2(0, 1), priority: 1, stableSortKey: 1);
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -389,14 +453,13 @@ public sealed class BehaviorConsequencePlanTests
         var first = CreateGridEntity(new int2(0, 0), stableId: 1);
         var second = CreateGridEntity(new int2(1, 0), stableId: 2);
         var body = CreateRigidBody(first, second);
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, first, second);
-        AddAcceptedIntent(request, requestId, body);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
         AddGridDisplacementInput(request, new int2(1, 0));
 
-        resolveSystem.Update();
+        RunMovementResolve();
         arbitrationSystem.Update();
         SetTick(10, TickPipelineFlags.Commit);
         commitSystem.Update();
@@ -417,15 +480,14 @@ public sealed class BehaviorConsequencePlanTests
         var parent = entityManager.CreateEntity();
         entityManager.AddComponentData(first, new TreeChild { Parent = parent, NextSibling = Entity.Null });
         entityManager.AddComponentData(edge, new GraphEdge { A = first, B = parent });
-        var request = CreateRequest(requestId, payload: 1);
+        var request = CreateRequest(requestId);
         AddResolvedBody(request, body, first, second);
-        AddAcceptedIntent(request, requestId, body);
         var bodyMemberCount = Count<BodyMember>();
         SetTick(10, TickPipelineFlags.BehaviorVm);
         BuildGridIndex();
         AddGridDisplacementInput(request, new int2(1, 0));
 
-        resolveSystem.Update();
+        RunMovementResolve();
         arbitrationSystem.Update();
 
         Assert.That(entityManager.GetComponentData<GridPosition>(first).Value, Is.EqualTo(new int2(0, 0)));
@@ -463,7 +525,7 @@ public sealed class BehaviorConsequencePlanTests
         return body;
     }
 
-    private Entity CreateRequest(BehaviorRequestId requestId, int payload, int priority = 0)
+    private Entity CreateRequest(BehaviorRequestId requestId, int priority = 0)
     {
         var request = entityManager.CreateEntity();
         entityManager.AddComponentData(request, new BehaviorRequest
@@ -476,14 +538,22 @@ public sealed class BehaviorConsequencePlanTests
             Target = Entity.Null,
             RequestTypeId = TestRequestType,
             CreatedTick = 1,
-            Priority = priority,
-            Payload = payload
+            Priority = priority
         });
         return request;
     }
 
     private void AddResolvedBody(Entity request, Entity body, params Entity[] members)
     {
+        if (!entityManager.HasComponent<BehaviorResolveResult>(request))
+        {
+            entityManager.AddComponentData(request, new BehaviorResolveResult
+            {
+                Status = BehaviorResolveStatus.Succeeded,
+                IsTerminal = 0
+            });
+        }
+
         entityManager.AddBuffer<BehaviorResolvedBody>(request).Add(new BehaviorResolvedBody { Body = body });
         var resolvedMembers = entityManager.AddBuffer<BehaviorResolvedMember>(request);
 
@@ -495,29 +565,6 @@ public sealed class BehaviorConsequencePlanTests
                 Member = members[i]
             });
         }
-    }
-
-    private void AddAcceptedIntent(
-        Entity request,
-        BehaviorRequestId requestId,
-        Entity resourceEntity,
-        int priority = 1,
-        ulong stableSortKey = 1)
-    {
-        var accepted = entityManager.HasBuffer<BehaviorAcceptedClaimIntent>(request)
-            ? entityManager.GetBuffer<BehaviorAcceptedClaimIntent>(request)
-            : entityManager.AddBuffer<BehaviorAcceptedClaimIntent>(request);
-        accepted.Add(new BehaviorAcceptedClaimIntent
-        {
-            RequestId = requestId,
-            ResourceKind = BehaviorClaimResourceKind.MotionSlot,
-            ResourceEntity = resourceEntity,
-            ResourceCell = default,
-            Priority = priority,
-            CreatedTick = 1,
-            StableSortKey = stableSortKey,
-            ArbitrationTick = 10
-        });
     }
 
     private void AddGeneratedPlan(
@@ -610,6 +657,28 @@ public sealed class BehaviorConsequencePlanTests
         AddConflictKey(conflictKeys, planId, kind, target, cell);
     }
 
+    private void AddPlanSource(
+        Entity planRequest,
+        BehaviorConsequencePlanId planId,
+        BehaviorRequestId planRequestId,
+        BehaviorRequestId sourceRequestId,
+        Entity sourceRequest,
+        BehaviorConsequencePlanSourceRole role)
+    {
+        var sources = entityManager.HasBuffer<BehaviorConsequencePlanSource>(planRequest)
+            ? entityManager.GetBuffer<BehaviorConsequencePlanSource>(planRequest)
+            : entityManager.AddBuffer<BehaviorConsequencePlanSource>(planRequest);
+        sources.Add(new BehaviorConsequencePlanSource
+        {
+            PlanId = planId,
+            PlanRequestId = planRequestId,
+            SourceRequestId = sourceRequestId,
+            SourceRequestEntity = sourceRequest,
+            Tick = 10,
+            SourceRole = role
+        });
+    }
+
     private static void AddConflictKey(
         DynamicBuffer<BehaviorPlanConflictKey> conflictKeys,
         BehaviorConsequencePlanId planId,
@@ -676,6 +745,14 @@ public sealed class BehaviorConsequencePlanTests
     private void AddGridDisplacementInput(Entity request, int2 direction)
     {
         entityManager.AddComponentData(request, new BehaviorGridDisplacementInput { Direction = direction });
+    }
+
+    private void RunMovementResolve()
+    {
+        contributionSystem.Update();
+        reducerSystem.Update();
+        solveSystem.Update();
+        planBuildSystem.Update();
     }
 
     private void SetSingleton<T>(T value)

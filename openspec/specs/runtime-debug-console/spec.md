@@ -1,41 +1,24 @@
-# runtime-debug-console Specification
+﻿# runtime-debug-console Specification
 
 ## Purpose
 TBD - created by archiving change add-runtime-debug-imgui-console. Update Purpose after archive.
 ## Requirements
-### Requirement: IMGUI Runtime Debug Console Availability
-Runtime Debug Console SHALL provide a Unity IMGUI based Play Mode debugging surface that is available only in Editor or Development Build contexts.
-
-#### Scenario: Console uses Unity IMGUI without extra package
-- **GIVEN** the runtime debug console is enabled in Play Mode
-- **WHEN** the debug UI is rendered
-- **THEN** it is rendered through Unity IMGUI / `OnGUI`
-- **AND** it does not require a third-party Dear ImGui or ImGui.NET package
-
-#### Scenario: Console is disabled for ordinary release builds
-- **GIVEN** the project is built as a non-development release build
-- **WHEN** runtime code is compiled or started
-- **THEN** the debug console UI and debug write entry points are not enabled
-
 ### Requirement: Debug Tick Requests Use TickDriverRequest
-Runtime Debug Console SHALL request tick pipeline execution by creating `TickDriverRequest` and SHALL NOT write tick facts directly.
+Runtime debug utility SHALL request tick pipeline execution by creating `TickDriverRequest` and SHALL NOT write tick facts directly.
 
-#### Scenario: Cleanup tick button creates driver request
-- **GIVEN** the IMGUI console is open
-- **WHEN** the user clicks the cleanup tick action
+#### Scenario: Cleanup tick helper creates driver request
+- **WHEN** a debug tool requests cleanup through the runtime debug utility
 - **THEN** a `TickDriverRequest` is created with `Cleanup`
-- **AND** the console does not write `SimulationTick` or `TickPipelineEvent`
+- **AND** the utility does not write `SimulationTick` or `TickPipelineEvent`
 
-#### Scenario: Active gameplay tick button creates driver request
-- **GIVEN** the IMGUI console is open
-- **WHEN** the user clicks the active gameplay step action
+#### Scenario: Active gameplay tick helper creates driver request
+- **WHEN** a debug tool requests an active gameplay step through the runtime debug utility
 - **THEN** a `TickDriverRequest` is created with `ActiveGameplay | AdvanceSimulation`
 - **AND** normal tick systems decide how the pipeline is opened
 
-#### Scenario: Commit tick button creates driver request
-- **GIVEN** the IMGUI console is open
-- **WHEN** the user clicks the commit tick action
-- **THEN** a `TickDriverRequest` is created with `Commit`
+#### Scenario: Commit-capable tick helper creates driver request
+- **WHEN** a debug tool requests commit-capable execution through the runtime debug utility
+- **THEN** a `TickDriverRequest` can be created with caller-provided flags including `Commit`
 - **AND** commit-capable systems remain responsible for consuming commit authorization
 
 ### Requirement: Debug Grid Entity Spawn
@@ -60,18 +43,18 @@ Runtime Debug Console SHALL create test grid entities only through a debug spawn
 - **THEN** any `BehaviorPresentationNodeView` and presentation entity are produced only by the existing approved systems
 
 ### Requirement: Debug Entity Inspection Is Read-Only
-Runtime Debug Console SHALL inspect current ECS state without becoming a long-lived fact source.
+Runtime debug utility SHALL inspect current ECS state without becoming a long-lived fact source.
 
-#### Scenario: Inspector shows selected entity summary
-- **GIVEN** an entity is selected in the IMGUI console
-- **WHEN** the inspector is drawn
-- **THEN** it can display entity id, availability, `GridPosition`, `GridPresenceTag`, `StableEntityId`, `BehaviorPresentationNodeView`, `PresentationSource`, and `PresentationNodeState`
+#### Scenario: Inspector helper shows selected entity summary
+- **GIVEN** a debug tool asks the utility to inspect an entity
+- **WHEN** the utility returns an inspection snapshot
+- **THEN** it can include entity id, availability, `GridPosition`, `GridPresenceTag`, `StableEntityId`, `BehaviorPresentationNodeView`, `PresentationSource`, and `PresentationNodeState`
 - **AND** it does not add, remove, or modify these inspected facts
 
-#### Scenario: Inspector does not maintain authoritative cache
-- **GIVEN** the IMGUI console lists entities
-- **WHEN** the world changes between frames
-- **THEN** the console refreshes from current ECS state
+#### Scenario: Inspector helper does not maintain authoritative cache
+- **GIVEN** the world changes between two inspections
+- **WHEN** the utility is called again
+- **THEN** it reads from current ECS state
 - **AND** no runtime debug cache is treated as authoritative gameplay or presentation state
 
 ### Requirement: Debug Destroy Uses EntityLifecycle
@@ -102,5 +85,57 @@ Runtime Debug Console implementation and documentation SHALL describe its debug-
 #### Scenario: Dependency links remain bidirectional
 - **GIVEN** runtime debug console Path documentation has been added or updated
 - **WHEN** dependency validation is run
-- **THEN** every `依赖了谁` and `被谁依赖` link remains bidirectionally consistent
+- **THEN** every `渚濊禆浜嗚皝` and `琚皝渚濊禆` link remains bidirectionally consistent
 
+### Requirement: Debug PlayerControl Move Input
+Runtime debug tools SHALL provide an Editor / Development Build only PlayerControl input bridge for Move / Push debugging. The bridge SHALL create standard Move behavior requests from keyboard direction input and SHALL NOT directly write movement results or tick facts.
+
+#### Scenario: Direction input creates standard Move requests for marked Actors
+- **GIVEN** one or more usable Actor debug fixtures are marked by `PlayerControllerBodySource`
+- **WHEN** Debug PlayerControl receives a direction key press
+- **THEN** it creates one standard `BehaviorRequest(Move)` with `MoveDirection` for each usable marked Actor
+- **AND** it creates no more than one auto `TickDriverRequest` for that input
+- **AND** it does not directly change `GridPosition`
+
+#### Scenario: Optional auto tick uses TickDriverRequest
+- **GIVEN** Debug PlayerControl is configured to auto tick after move
+- **WHEN** it successfully creates a Move request
+- **THEN** it creates `TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)`
+- **AND** it does not directly write `SimulationTick` or `TickPipelineEvent`
+
+#### Scenario: Auto follow-up ticks keep ready push test usable
+- **GIVEN** Debug PlayerControl is configured with follow-up full ticks after move
+- **AND** a Move request produces downstream Move / Push work that is still pending
+- **WHEN** later Unity updates run without another movement key press
+- **THEN** Debug PlayerControl may create another `TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)`
+- **AND** it stops creating follow-up requests after the configured budget or when no non-terminal Move / Push request remains
+- **AND** it does not directly write movement results, `SimulationTick`, or `TickPipelineEvent`
+
+#### Scenario: Non actor targets are ignored
+- **GIVEN** the world contains `PushBox` or `Wall` debug fixtures but no usable Actor fixture
+- **WHEN** Debug PlayerControl receives a direction key press
+- **THEN** no Move request is created
+- **AND** no tick request is created
+
+### Requirement: Debug PlayerControl Setup
+Move / Push debug scene setup SHALL attach Debug PlayerControl to the same debug scene object that hosts Runtime World Editor, without creating a new formal gameplay object or tile path.
+
+#### Scenario: Setup attaches debug PlayerControl
+- **WHEN** the Move / Push playtest setup menu configures the debug scene
+- **THEN** the debug object has `RuntimeWorldEditor`
+- **AND** the same debug object has `MovePushDebugPlayerControl`
+- **AND** missing script components left by old UI deletion are cleaned from the debug object
+
+### Requirement: Runtime Debug Utility Primitives
+Runtime debug primitives SHALL be available as static Editor / Development Build utility helpers instead of a standalone scene UI.
+
+#### Scenario: Utility creates primitive debug requests
+- **WHEN** Runtime World Editor or tests need debug tick, spawn, destroy, or inspection primitives
+- **THEN** they can call the static utility helpers
+- **AND** the helpers create the same approved ECS request components as before
+- **AND** no standalone debug IMGUI MonoBehaviour is required
+
+#### Scenario: Setup removes legacy scene UI
+- **WHEN** the Move / Push playtest setup menu configures the debug scene
+- **THEN** the scene does not retain `RuntimeDebugImGuiConsoleAuthoring`, `RuntimeDebugImGuiConsole`, or `MovePushDebugPlaytestConsole`
+- **AND** missing script components left by old UI deletion are cleaned from the debug object

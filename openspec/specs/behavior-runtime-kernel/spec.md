@@ -1,4 +1,4 @@
-# behavior-runtime-kernel Specification
+﻿# behavior-runtime-kernel Specification
 
 ## Purpose
 TBD - created by archiving change add-behavior-runtime-kernel. Update Purpose after archive.

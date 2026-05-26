@@ -1,0 +1,53 @@
+{
+    "Name": "debug-selection",
+    "Entries": [
+        {
+            "Kind": "Blocker",
+            "OffsetX": 0,
+            "OffsetY": 2,
+            "Direction": "Right",
+            "EffectKind": "None",
+            "PortDirection": "None"
+        },
+        {
+            "Kind": "Blocker",
+            "OffsetX": 1,
+            "OffsetY": 2,
+            "Direction": "Right",
+            "EffectKind": "None",
+            "PortDirection": "None"
+        },
+        {
+            "Kind": "Blocker",
+            "OffsetX": 2,
+            "OffsetY": 2,
+            "Direction": "Right",
+            "EffectKind": "None",
+            "PortDirection": "None"
+        },
+        {
+            "Kind": "Blocker",
+            "OffsetX": 0,
+            "OffsetY": 0,
+            "Direction": "Right",
+            "EffectKind": "None",
+            "PortDirection": "None"
+        },
+        {
+            "Kind": "Blocker",
+            "OffsetX": 1,
+            "OffsetY": 0,
+            "Direction": "Right",
+            "EffectKind": "None",
+            "PortDirection": "None"
+        },
+        {
+            "Kind": "Blocker",
+            "OffsetX": 2,
+            "OffsetY": 0,
+            "Direction": "Right",
+            "EffectKind": "None",
+            "PortDirection": "None"
+        }
+    ]
+}

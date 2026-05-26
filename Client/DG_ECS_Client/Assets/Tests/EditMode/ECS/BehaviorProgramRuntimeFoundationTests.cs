@@ -204,8 +204,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             {
                 AdvanceMode = BehaviorStepAdvanceMode.WaitRequest,
                 RequestTypeId = TestRequestType,
-                Priority = 9,
-                Payload = 24
+                Priority = 9
             }),
             7);
         SetTick(0, TickPipelineFlags.BehaviorVm);
@@ -219,7 +218,6 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         Assert.That(request.Target, Is.EqualTo(Entity.Null));
         Assert.That(request.RequestTypeId.Value, Is.EqualTo(TestRequestType.Value));
         Assert.That(request.Priority, Is.EqualTo(9));
-        Assert.That(request.Payload, Is.EqualTo(24));
         Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.WaitingForRequest));
         Assert.That(entityManager.HasComponent<BehaviorWaitRequest>(runtime), Is.True);
     }
@@ -1250,7 +1248,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         serviceGroup.AddSystemToUpdateList(controlSystem);
         serviceGroup.AddSystemToUpdateList(resultSystem);
         serviceGroup.AddSystemToUpdateList(advanceSystem);
-        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRuntimeRequestDeclarationSystemGroup>());
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestDeclarationSystemGroup>());
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestGateSystemGroup>());
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorResolverDeclarationCountResetSystem>());
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorResolverDeclarationValidationSystemGroup>());

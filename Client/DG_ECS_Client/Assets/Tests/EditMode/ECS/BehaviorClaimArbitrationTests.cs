@@ -192,6 +192,19 @@ public sealed class BehaviorClaimArbitrationTests
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(second), Is.False);
     }
 
+    [Test]
+    public void BehaviorClaimArbitration_RequestWithoutClaimCandidatesIsSkipped()
+    {
+        var request = CreateRequestWithoutClaims(CreateRequestId(12), generatedTick: 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        arbitrationSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorClaimArbitrated>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorAcceptedClaimIntent>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
+    }
+
     private Entity CreateClaimRequest(
         BehaviorRequestId requestId,
         BehaviorClaimResourceKind resourceKind,
@@ -222,8 +235,7 @@ public sealed class BehaviorClaimArbitrationTests
             Target = Entity.Null,
             RequestTypeId = TestRequestType,
             CreatedTick = createdTick,
-            Priority = priority,
-            Payload = priority
+            Priority = priority
         });
         entityManager.AddBuffer<BehaviorClaimCandidate>(request).Add(new BehaviorClaimCandidate
         {
@@ -234,6 +246,30 @@ public sealed class BehaviorClaimArbitrationTests
             Priority = priority,
             CreatedTick = createdTick,
             StableSortKey = resourceEntity == Entity.Null ? 0UL : 100UL
+        });
+        entityManager.AddComponentData(request, new BehaviorClaimCandidateGenerated
+        {
+            Tick = generatedTick
+        });
+        return request;
+    }
+
+    private Entity CreateRequestWithoutClaims(
+        BehaviorRequestId requestId,
+        uint generatedTick)
+    {
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorRequest
+        {
+            RequestId = requestId,
+            Runtime = entityManager.CreateEntity(),
+            Owner = Entity.Null,
+            Anchor = Entity.Null,
+            Actor = Entity.Null,
+            Target = Entity.Null,
+            RequestTypeId = TestRequestType,
+            CreatedTick = 1,
+            Priority = 0
         });
         entityManager.AddComponentData(request, new BehaviorClaimCandidateGenerated
         {

@@ -322,8 +322,7 @@ public sealed class BehaviorRequestLifecycleTests
             Target = Entity.Null,
             RequestTypeId = TestRequestType,
             CreatedTick = createdTick,
-            Priority = 0,
-            Payload = 0
+            Priority = 0
         });
         entityManager.AddComponentData(request, new BehaviorRequestTerminal
         {

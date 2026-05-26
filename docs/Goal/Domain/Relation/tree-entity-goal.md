@@ -264,33 +264,31 @@ Cannon Fire
 Wheel Move
 ```
 
-是否冲突由 claim 决定。
+是否冲突不能只由 claim 决定。Claim 只处理显式独占执行资源；movement 业务族会先按 Body / Relation / Grid 求解或聚合同类来源，最终写事实冲突再交给 Plan Arbitration。
 
 示例：
 
 ```text
 CarRoot Move
-  Claim Motion(TileA)
-  Claim Motion(TileB)
-  Claim Occupancy(TargetCellA)
-  Claim Occupancy(TargetCellB)
+  Movement contribution: Body(CarRoot), Direction(+X)
 
 Wheel Spin
   Claim Rotation(Wheel)
 
 Cannon Fire
   Claim ActionSlot(Cannon)
-  Claim Ammo(Cannon)
+  Claim WeaponSlot(Cannon)
 
 Wheel Move
-  Claim Motion(WheelTile)
+  Movement contribution: Body(WheelTile), Direction(+X)
 ```
 
 规则：
 
 ```text
-claim 不冲突的行为可以并行
-claim 冲突的行为按优先级和稳定 key 仲裁
+claim 不冲突的行为可以继续进入后果求解
+claim 冲突的显式独占执行资源按优先级和稳定 key 仲裁
+movement 来源不默认用 claim 互斥，后续由 Movement Contribution Reducer / Plan Arbitration 处理
 结构层只提供边界，不负责行为去重
 行为 Resolve 负责按意图解析 Body、遍历关系图、展开作用对象并去重
 Commit 前必须再次防止同一事实被写两次

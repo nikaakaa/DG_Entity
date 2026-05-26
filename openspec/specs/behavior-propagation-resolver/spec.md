@@ -1,4 +1,4 @@
-# behavior-propagation-resolver Specification
+﻿# behavior-propagation-resolver Specification
 
 ## Purpose
 TBD - created by archiving change add-behavior-propagation-resolver. Update Purpose after archive.

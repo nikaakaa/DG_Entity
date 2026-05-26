@@ -112,64 +112,76 @@ public static class MovePushDebugPlaytestSetup
             ? EditorSceneManager.OpenScene(DebugScenePath)
             : EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
 
-        EnsureCamera();
-        EnsureLight();
-        EnsureDebugConsole();
+        EnsureCamera(scene);
+        EnsureLight(scene);
+        EnsureDebugConsole(scene);
         var presentationSubScene = EnsurePresentationSubScene(nodePrefab);
         EnsurePresentationSubSceneReference(presentationSubScene);
         RemoveLegacyMainSceneCatalog();
         EditorSceneManager.SaveScene(scene, DebugScenePath);
     }
 
-    private static void EnsureCamera()
+    private static void EnsureCamera(Scene scene)
     {
-        var camera = Camera.main;
+        var cameraObject = FindRootObject(scene, "Main Camera");
+
+        if (cameraObject == null)
+        {
+            cameraObject = new GameObject("Main Camera");
+            SceneManager.MoveGameObjectToScene(cameraObject, scene);
+        }
+
+        var camera = cameraObject.GetComponent<Camera>();
 
         if (camera == null)
         {
-            var cameraObject = new GameObject("Main Camera");
             camera = cameraObject.AddComponent<Camera>();
-            cameraObject.tag = "MainCamera";
         }
 
+        if (cameraObject.GetComponent<AudioListener>() == null)
+        {
+            cameraObject.AddComponent<AudioListener>();
+        }
+
+        cameraObject.tag = "MainCamera";
         camera.transform.position = DebugCameraPosition;
         camera.transform.rotation = Quaternion.Euler(DebugCameraEulerAngles);
         camera.orthographic = true;
         camera.orthographicSize = DebugCameraOrthographicSize;
     }
 
-    private static void EnsureLight()
+    private static void EnsureLight(Scene scene)
     {
-        var light = Object.FindFirstObjectByType<Light>();
+        var lightObject = FindRootObject(scene, "Directional Light");
+
+        if (lightObject == null)
+        {
+            lightObject = new GameObject("Directional Light");
+            SceneManager.MoveGameObjectToScene(lightObject, scene);
+        }
+
+        var light = lightObject.GetComponent<Light>();
 
         if (light == null)
         {
-            var lightObject = new GameObject("Directional Light");
             light = lightObject.AddComponent<Light>();
-            light.type = LightType.Directional;
         }
 
+        light.type = LightType.Directional;
         light.transform.rotation = Quaternion.Euler(50f, 330f, 0f);
     }
 
-    private static void EnsureDebugConsole()
+    private static void EnsureDebugConsole(Scene scene)
     {
-        var debugObject = GameObject.Find("MovePushDebugConsole");
+        var debugObject = FindRootObject(scene, "MovePushDebugConsole");
 
         if (debugObject == null)
         {
             debugObject = new GameObject("MovePushDebugConsole");
+            SceneManager.MoveGameObjectToScene(debugObject, scene);
         }
 
-        if (debugObject.GetComponent<RuntimeDebugImGuiConsoleAuthoring>() == null)
-        {
-            debugObject.AddComponent<RuntimeDebugImGuiConsoleAuthoring>();
-        }
-
-        if (debugObject.GetComponent<MovePushDebugPlaytestConsole>() == null)
-        {
-            debugObject.AddComponent<MovePushDebugPlaytestConsole>();
-        }
+        GameObjectUtility.RemoveMonoBehavioursWithMissingScript(debugObject);
 
         var worldEditor = debugObject.GetComponent<RuntimeWorldEditor>();
 
@@ -180,6 +192,16 @@ public static class MovePushDebugPlaytestSetup
 
         worldEditor.GridPlane = RuntimeWorldEditorGridPlane.XZ;
         worldEditor.CellSize = 1f;
+
+        var playerControl = debugObject.GetComponent<MovePushDebugPlayerControl>();
+
+        if (playerControl == null)
+        {
+            playerControl = debugObject.AddComponent<MovePushDebugPlayerControl>();
+        }
+
+        playerControl.AutoFullTickAfterMove = true;
+        playerControl.AutoFollowUpFullTicksAfterMove = 3;
     }
 
     private static SceneAsset EnsurePresentationSubScene(GameObject nodePrefab)

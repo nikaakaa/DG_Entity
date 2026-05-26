@@ -22,6 +22,7 @@ public partial class PresentationMaterializationSystem : SystemBase
         if (catalog.NodePrefab != Entity.Null)
         {
             MaterializeNodes(catalog.NodePrefab);
+            DestroyStaleNodePresentations();
         }
 
         if (catalog.RelationPrefab != Entity.Null)
@@ -55,6 +56,52 @@ public partial class PresentationMaterializationSystem : SystemBase
             SetNodeState(presentation, view);
             SetTransform(presentation, view.GridPosition);
         }
+    }
+
+    private void DestroyStaleNodePresentations()
+    {
+        using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<PresentationSource>(), ComponentType.ReadOnly<PresentationNodeState>());
+        using var presentations = query.ToEntityArray(Allocator.Temp);
+        using var viewQuery = EntityManager.CreateEntityQuery(typeof(BehaviorPresentationNodeView));
+        using var views = viewQuery.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < presentations.Length; i++)
+        {
+            var presentation = presentations[i];
+            var source = EntityManager.GetComponentData<PresentationSource>(presentation).Source;
+
+            if (source != Entity.Null
+                && EntityManager.Exists(source)
+                && EntityLifecycle.CanUse(EntityManager, source)
+                && HasUsableNodeViewForSource(source, views))
+            {
+                continue;
+            }
+
+            EntityManager.DestroyEntity(presentation);
+        }
+    }
+
+    private bool HasUsableNodeViewForSource(Entity source, NativeArray<Entity> views)
+    {
+        for (var i = 0; i < views.Length; i++)
+        {
+            var viewEntity = views[i];
+
+            if (!EntityLifecycle.CanUse(EntityManager, viewEntity))
+            {
+                continue;
+            }
+
+            var view = EntityManager.GetComponentData<BehaviorPresentationNodeView>(viewEntity);
+
+            if (view.Source == source)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void MaterializeRelations(Entity prefab)

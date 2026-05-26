@@ -1,190 +1,163 @@
 # presentation-layer Specification
 
 ## Purpose
-定义 ECS 表现层的输入契约、prefab catalog 和 materialization 边界，保证表现层只消费 presentation view / cue 与烘焙 prefab，不反向解释或写入 Domain 权威事实。
+瀹氫箟 ECS 琛ㄧ幇灞傜殑杈撳叆濂戠害銆乸refab catalog 鍜?materialization 杈圭晫锛屼繚璇佽〃鐜板眰鍙秷璐?presentation view / cue 涓庣儤鐒?prefab锛屼笉鍙嶅悜瑙ｉ噴鎴栧啓鍏?Domain 鏉冨▉浜嬪疄銆?
+
 ## Requirements
 ### Requirement: Presentation Input Contract
-表现输入 SHALL 通过 presentation view / cue 组件表达；第一版允许 EditMode 测试或调试 bootstrap 手动创建这些输入，后续 Service / Behavior SHALL 复用同一组输入组件。
-
+琛ㄧ幇杈撳叆 SHALL 閫氳繃 presentation view / cue 缁勪欢琛ㄨ揪锛涚涓€鐗堝厑璁?EditMode 娴嬭瘯鎴栬皟璇?bootstrap 鎵嬪姩鍒涘缓杩欎簺杈撳叆锛屽悗缁?Service / Behavior SHALL 澶嶇敤鍚屼竴缁勮緭鍏ョ粍浠躲€?
 #### Scenario: Manual node presentation view is accepted
-- **GIVEN** 测试手动创建了 `BehaviorPresentationNodeView`
-- **AND** 存在已烘焙的 node presentation prefab
-- **WHEN** Presentation materialization 系统更新
-- **THEN** 系统根据该 view 创建或更新 node presentation entity
-- **AND** 系统不要求真实 Behavior emission 系统存在
+- **GIVEN** 娴嬭瘯鎵嬪姩鍒涘缓浜?`BehaviorPresentationNodeView`
+- **AND** 瀛樺湪宸茬儤鐒欑殑 node presentation prefab
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** 绯荤粺鏍规嵁璇?view 鍒涘缓鎴栨洿鏂?node presentation entity
+- **AND** 绯荤粺涓嶈姹傜湡瀹?Behavior emission 绯荤粺瀛樺湪
 
 #### Scenario: Presentation does not read domain structure
-- **GIVEN** 世界中存在 Tree、Relation Graph 或 Body 组件
-- **WHEN** Presentation materialization 系统更新
-- **THEN** Presentation 只读取 presentation view / cue 和 prefab catalog
-- **AND** Presentation 不直接遍历 Tree、Relation Graph 或 Body 来生成表现语义
-
+- **GIVEN** 涓栫晫涓瓨鍦?Tree銆丷elation Graph 鎴?Body 缁勪欢
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** Presentation 鍙鍙?presentation view / cue 鍜?prefab catalog
+- **AND** Presentation 涓嶇洿鎺ラ亶鍘?Tree銆丷elation Graph 鎴?Body 鏉ョ敓鎴愯〃鐜拌涔?
 ### Requirement: ECS Presentation Materialization
-Presentation 层 SHALL 通过 ECS-to-ECS materialization 维护表现实体，并 SHALL NOT 使用 GameObject proxy 表示游戏实体。
-
+Presentation 灞?SHALL 閫氳繃 ECS-to-ECS materialization 缁存姢琛ㄧ幇瀹炰綋锛屽苟 SHALL NOT 浣跨敤 GameObject proxy 琛ㄧず娓告垙瀹炰綋銆?
 #### Scenario: Node presentation is materialized from view
-- **GIVEN** 存在 node presentation view
-- **AND** 存在已烘焙的 node presentation prefab
-- **WHEN** Presentation materialization 系统更新
-- **THEN** 系统创建或更新一个 presentation entity
-- **AND** 该 presentation entity 记录它的 source domain entity
-- **AND** 该 presentation entity 的表现状态来自 presentation view
+- **GIVEN** 瀛樺湪 node presentation view
+- **AND** 瀛樺湪宸茬儤鐒欑殑 node presentation prefab
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** 绯荤粺鍒涘缓鎴栨洿鏂颁竴涓?presentation entity
+- **AND** 璇?presentation entity 璁板綍瀹冪殑 source domain entity
+- **AND** 璇?presentation entity 鐨勮〃鐜扮姸鎬佹潵鑷?presentation view
 
 #### Scenario: Relation presentation is materialized from view
-- **GIVEN** 存在 relation presentation view
-- **AND** 存在已烘焙的 relation presentation prefab
-- **WHEN** Presentation materialization 系统更新
-- **THEN** 系统创建或更新一个 relation presentation entity
-- **AND** 该 presentation entity 的表现状态来自 relation presentation view
+- **GIVEN** 瀛樺湪 relation presentation view
+- **AND** 瀛樺湪宸茬儤鐒欑殑 relation presentation prefab
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** 绯荤粺鍒涘缓鎴栨洿鏂颁竴涓?relation presentation entity
+- **AND** 璇?presentation entity 鐨勮〃鐜扮姸鎬佹潵鑷?relation presentation view
 
 #### Scenario: Presentation does not write domain facts
-- **GIVEN** Presentation materialization 系统更新 node、relation 或 scoped body debug presentation entity
-- **WHEN** 更新完成
-- **THEN** `GridPosition`、Tree、`GraphEdge`、`BodyMember`、Body 和 destroy request 等 domain facts 不会被 Presentation 层写入
-
+- **GIVEN** Presentation materialization 绯荤粺鏇存柊 node銆乺elation 鎴?scoped body debug presentation entity
+- **WHEN** 鏇存柊瀹屾垚
+- **THEN** `GridPosition`銆乀ree銆乣GraphEdge`銆乣BodyMember`銆丅ody 鍜?destroy request 绛?domain facts 涓嶄細琚?Presentation 灞傚啓鍏?
 ### Requirement: Presentation Prefab Catalog
-表现层 SHALL 通过 Baker 烘焙表现 prefab catalog，运行时 SHALL 只实例化 ECS presentation prefab。
-
+琛ㄧ幇灞?SHALL 閫氳繃 Baker 鐑樼剻琛ㄧ幇 prefab catalog锛岃繍琛屾椂 SHALL 鍙疄渚嬪寲 ECS presentation prefab銆?
 #### Scenario: Catalog provides node and relation prefabs
-- **GIVEN** Authoring 中配置了 node presentation prefab 和 relation presentation prefab
-- **WHEN** Baker 运行
-- **THEN** 系统生成 `PresentationPrefabCatalog`
-- **AND** catalog 保存 node 和 relation 的 ECS prefab entity 引用
+- **GIVEN** Authoring 涓厤缃簡 node presentation prefab 鍜?relation presentation prefab
+- **WHEN** Baker 杩愯
+- **THEN** 绯荤粺鐢熸垚 `PresentationPrefabCatalog`
+- **AND** catalog 淇濆瓨 node 鍜?relation 鐨?ECS prefab entity 寮曠敤
 
 #### Scenario: Runtime uses baked ECS prefab
-- **GIVEN** `PresentationPrefabCatalog` 已存在
-- **WHEN** Presentation materialization 系统需要创建新的表现实体
-- **THEN** 系统实例化 catalog 中的 ECS prefab
-- **AND** 系统不会调用 GameObject 实例化路径
-
+- **GIVEN** `PresentationPrefabCatalog` 宸插瓨鍦?- **WHEN** Presentation materialization 绯荤粺闇€瑕佸垱寤烘柊鐨勮〃鐜板疄浣?- **THEN** 绯荤粺瀹炰緥鍖?catalog 涓殑 ECS prefab
+- **AND** 绯荤粺涓嶄細璋冪敤 GameObject 瀹炰緥鍖栬矾寰?
 #### Scenario: Runtime waits without catalog
-- **GIVEN** presentation view 已存在
-- **AND** `PresentationPrefabCatalog` 不存在
-- **WHEN** Presentation materialization 系统更新
-- **THEN** 系统不会创建 GameObject proxy
-- **AND** 系统不会创建独立渲染路径
+- **GIVEN** presentation view 宸插瓨鍦?- **AND** `PresentationPrefabCatalog` 涓嶅瓨鍦?- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** 绯荤粺涓嶄細鍒涘缓 GameObject proxy
+- **AND** 绯荤粺涓嶄細鍒涘缓鐙珛娓叉煋璺緞
 
 ### Requirement: Entities Graphics Instancing Compatibility
-表现 prefab SHALL 使用 Entities Graphics 兼容的共享渲染资源形状，以便后续 GPU instancing 可以复用 Mesh 和 Material。
-
+琛ㄧ幇 prefab SHALL 浣跨敤 Entities Graphics 鍏煎鐨勫叡浜覆鏌撹祫婧愬舰鐘讹紝浠ヤ究鍚庣画 GPU instancing 鍙互澶嶇敤 Mesh 鍜?Material銆?
 #### Scenario: Shared render resources are preserved
-- **GIVEN** 多个 domain entity 使用同一种 node presentation prefab
-- **WHEN** Presentation materialization 系统创建多个 node presentation entity
-- **THEN** 这些 presentation entity 复用 prefab 上烘焙的共享 Mesh 和 Material 配置
-- **AND** 单实例差异由 transform 或 presentation data 表达
+- **GIVEN** 澶氫釜 domain entity 浣跨敤鍚屼竴绉?node presentation prefab
+- **WHEN** Presentation materialization 绯荤粺鍒涘缓澶氫釜 node presentation entity
+- **THEN** 杩欎簺 presentation entity 澶嶇敤 prefab 涓婄儤鐒欑殑鍏变韩 Mesh 鍜?Material 閰嶇疆
+- **AND** 鍗曞疄渚嬪樊寮傜敱 transform 鎴?presentation data 琛ㄨ揪
 
 #### Scenario: Runtime does not duplicate materials per entity
-- **GIVEN** 多个 presentation entity 被创建
-- **WHEN** 系统更新它们的表现状态
-- **THEN** 系统不会为每个实例运行时复制独立 Material
+- **GIVEN** 澶氫釜 presentation entity 琚垱寤?- **WHEN** 绯荤粺鏇存柊瀹冧滑鐨勮〃鐜扮姸鎬?- **THEN** 绯荤粺涓嶄細涓烘瘡涓疄渚嬭繍琛屾椂澶嶅埗鐙珛 Material
 
 ### Requirement: Structural Debug Presentation Views
-`BehaviorPresentationRelationView` 和 `BehaviorPresentationBodyView<TScope>` SHALL 作为结构调试表现输入存在；第一版 SHALL NOT 要求 Presentation 直接读取 Relation facts 来创建这些 view。
-
+`BehaviorPresentationRelationView` 鍜?`BehaviorPresentationBodyView<TScope>` SHALL 浣滀负缁撴瀯璋冭瘯琛ㄧ幇杈撳叆瀛樺湪锛涚涓€鐗?SHALL NOT 瑕佹眰 Presentation 鐩存帴璇诲彇 Relation facts 鏉ュ垱寤鸿繖浜?view銆?
 #### Scenario: Relation presentation view is manually materialized
-- **GIVEN** 测试手动创建了 `BehaviorPresentationRelationView`
-- **WHEN** Presentation materialization 系统更新
-- **THEN** 系统根据该 view 创建或更新 relation presentation entity
-- **AND** Presentation 不直接读取 `GraphEdge`
+- **GIVEN** 娴嬭瘯鎵嬪姩鍒涘缓浜?`BehaviorPresentationRelationView`
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** 绯荤粺鏍规嵁璇?view 鍒涘缓鎴栨洿鏂?relation presentation entity
+- **AND** Presentation 涓嶇洿鎺ヨ鍙?`GraphEdge`
 
 #### Scenario: Body presentation view is debug-only
-- **GIVEN** 测试手动创建了 `BehaviorPresentationBodyView<TScope>`
-- **WHEN** Presentation materialization 系统更新
-- **THEN** 系统把该 view 当作调试表现输入
-- **AND** 该 view 不成为行为入口或权威事实
+- **GIVEN** 娴嬭瘯鎵嬪姩鍒涘缓浜?`BehaviorPresentationBodyView<TScope>`
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** 绯荤粺鎶婅 view 褰撲綔璋冭瘯琛ㄧ幇杈撳叆
+- **AND** 璇?view 涓嶆垚涓鸿涓哄叆鍙ｆ垨鏉冨▉浜嬪疄
 
 ### Requirement: Presentation Event Cues
-Presentation cue SHALL 表达瞬时表现输入；第一版 SHALL 支持由测试或调试 bootstrap 手动创建 cue，真实 domain / behavior result bridge SHALL 后续接入同一组 cue。
-
+Presentation cue SHALL 琛ㄨ揪鐬椂琛ㄧ幇杈撳叆锛涚涓€鐗?SHALL 鏀寔鐢辨祴璇曟垨璋冭瘯 bootstrap 鎵嬪姩鍒涘缓 cue锛岀湡瀹?domain / behavior result bridge SHALL 鍚庣画鎺ュ叆鍚屼竴缁?cue銆?
 #### Scenario: Displacement cue is consumed as presentation input
-- **GIVEN** 存在 `PresentationDisplacementCue`
-- **WHEN** Presentation materialization 或 cue 消费系统更新
-- **THEN** cue 可驱动表现反馈
-- **AND** cue 不改变长期 node、relation 或 scoped body debug 表现状态
-
+- **GIVEN** 瀛樺湪 `PresentationDisplacementCue`
+- **WHEN** Presentation materialization 鎴?cue 娑堣垂绯荤粺鏇存柊
+- **THEN** cue 鍙┍鍔ㄨ〃鐜板弽棣?- **AND** cue 涓嶆敼鍙橀暱鏈?node銆乺elation 鎴?scoped body debug 琛ㄧ幇鐘舵€?
 #### Scenario: Destroy cue is consumed as presentation input
-- **GIVEN** 存在 `PresentationDestroyingCue` 或 `PresentationDestroyedCue`
-- **WHEN** Presentation materialization 或 cue 消费系统更新
-- **THEN** cue 可驱动销毁表现反馈
-- **AND** Presentation 不直接写 `DestroyRequest` 或销毁 Domain entity
+- **GIVEN** 瀛樺湪 `PresentationDestroyingCue` 鎴?`PresentationDestroyedCue`
+- **WHEN** Presentation materialization 鎴?cue 娑堣垂绯荤粺鏇存柊
+- **THEN** cue 鍙┍鍔ㄩ攢姣佽〃鐜板弽棣?- **AND** Presentation 涓嶇洿鎺ュ啓 `DestroyRequest` 鎴栭攢姣?Domain entity
 
 #### Scenario: Cue does not become authority
-- **GIVEN** 表现 cue 已创建
-- **WHEN** 后续 Presentation 系统更新
-- **THEN** 长期表现状态仍然由 presentation view 决定
+- **GIVEN** 琛ㄧ幇 cue 宸插垱寤?- **WHEN** 鍚庣画 Presentation 绯荤粺鏇存柊
+- **THEN** 闀挎湡琛ㄧ幇鐘舵€佷粛鐒剁敱 presentation view 鍐冲畾
 
 ### Requirement: Future Behavior Emission Boundary
-后续 Service / Behavior 发射系统 SHALL 复用本 change 定义的 presentation view / cue；该后续系统 SHALL NOT 要求 Presentation 读取 Tree、Relation Graph 或 Body。
-
+鍚庣画 Service / Behavior 鍙戝皠绯荤粺 SHALL 澶嶇敤鏈?change 瀹氫箟鐨?presentation view / cue锛涜鍚庣画绯荤粺 SHALL NOT 瑕佹眰 Presentation 璇诲彇 Tree銆丷elation Graph 鎴?Body銆?
 #### Scenario: Future behavior emission reuses the contract
-- **GIVEN** 后续 Service / Behavior 已经基于 Relation public facts 生成 presentation view
-- **WHEN** Presentation materialization 系统更新
-- **THEN** Presentation 按同一组 view / cue materialize
-- **AND** Presentation 不需要知道这些 view 来自测试、调试 bootstrap 或真实 Behavior emission
+- **GIVEN** 鍚庣画 Service / Behavior 宸茬粡鍩轰簬 Relation public facts 鐢熸垚 presentation view
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** Presentation 鎸夊悓涓€缁?view / cue materialize
+- **AND** Presentation 涓嶉渶瑕佺煡閬撹繖浜?view 鏉ヨ嚜娴嬭瘯銆佽皟璇?bootstrap 鎴栫湡瀹?Behavior emission
 
 ### Requirement: UGUI Boundary
-表现层 SHALL 不实现 UGUI；UGUI 后续 SHALL 作为独立 UI 层读取 ECS 状态或 UI 专用事件。
-
+琛ㄧ幇灞?SHALL 涓嶅疄鐜?UGUI锛沀GUI 鍚庣画 SHALL 浣滀负鐙珛 UI 灞傝鍙?ECS 鐘舵€佹垨 UI 涓撶敤浜嬩欢銆?
 #### Scenario: Entity presentation does not depend on UGUI
-- **GIVEN** 没有任何 UGUI 系统存在
-- **WHEN** Presentation materialization 系统更新
-- **THEN** ECS 实体表现仍可通过 presentation entity 维护
+- **GIVEN** 娌℃湁浠讳綍 UGUI 绯荤粺瀛樺湪
+- **WHEN** Presentation materialization 绯荤粺鏇存柊
+- **THEN** ECS 瀹炰綋琛ㄧ幇浠嶅彲閫氳繃 presentation entity 缁存姢
 
 ### Requirement: Behavior Node Presentation Emission
-Service / Behavior SHALL 提供 node presentation emission 系统，把已批准的 public facts 转换成 `BehaviorPresentationNodeView`，且不要求 Presentation 读取 Domain 或 Behavior 内部状态。
-
+Service / Behavior SHALL 鎻愪緵 node presentation emission 绯荤粺锛屾妸宸叉壒鍑嗙殑 public facts 杞崲鎴?`BehaviorPresentationNodeView`锛屼笖涓嶈姹?Presentation 璇诲彇 Domain 鎴?Behavior 鍐呴儴鐘舵€併€?
 #### Scenario: Eligible grid entity emits node view
-- **GIVEN** 一个 entity 拥有 `GridPosition`、`GridPresenceTag` 和 `StableEntityId`
-- **AND** `EntityLifecycle.CanUse` 对该 entity 返回 true
-- **WHEN** node presentation emission 系统在授权 tick 中更新
-- **THEN** source entity 拥有 `BehaviorPresentationNodeView`
-- **AND** 该 view 记录 source entity、grid position、stable id 和当前 tick
+- **GIVEN** 涓€涓?entity 鎷ユ湁 `GridPosition`銆乣GridPresenceTag` 鍜?`StableEntityId`
+- **AND** `EntityLifecycle.CanUse` 瀵硅 entity 杩斿洖 true
+- **WHEN** node presentation emission 绯荤粺鍦ㄦ巿鏉?tick 涓洿鏂?- **THEN** source entity 鎷ユ湁 `BehaviorPresentationNodeView`
+- **AND** 璇?view 璁板綍 source entity銆乬rid position銆乻table id 鍜屽綋鍓?tick
 
 #### Scenario: Node view updates from changed grid position
-- **GIVEN** 一个符合条件的 source entity 已经拥有 `BehaviorPresentationNodeView`
-- **AND** 它的 `GridPosition` 已通过授权事实写入者改变
-- **WHEN** node presentation emission 系统在授权 tick 中更新
-- **THEN** 已有 view 根据当前 `GridPosition` 更新
-- **AND** emission 系统不创建 presentation entity
+- **GIVEN** 涓€涓鍚堟潯浠剁殑 source entity 宸茬粡鎷ユ湁 `BehaviorPresentationNodeView`
+- **AND** 瀹冪殑 `GridPosition` 宸查€氳繃鎺堟潈浜嬪疄鍐欏叆鑰呮敼鍙?- **WHEN** node presentation emission 绯荤粺鍦ㄦ巿鏉?tick 涓洿鏂?- **THEN** 宸叉湁 view 鏍规嵁褰撳墠 `GridPosition` 鏇存柊
+- **AND** emission 绯荤粺涓嶅垱寤?presentation entity
 
 #### Scenario: Ineligible source does not emit node view
-- **GIVEN** 一个 entity 缺少 `GridPresenceTag` 或 `StableEntityId`
-- **WHEN** node presentation emission 系统更新
-- **THEN** 该 entity 不会获得 `BehaviorPresentationNodeView`
+- **GIVEN** 涓€涓?entity 缂哄皯 `GridPresenceTag` 鎴?`StableEntityId`
+- **WHEN** node presentation emission 绯荤粺鏇存柊
+- **THEN** 璇?entity 涓嶄細鑾峰緱 `BehaviorPresentationNodeView`
 
 #### Scenario: Pending destroy source does not keep node view
-- **GIVEN** 一个 entity 拥有 `BehaviorPresentationNodeView`
-- **AND** `EntityLifecycle.CanUse` 判定该 entity 已不可用
-- **WHEN** node presentation emission 系统在授权 tick 中更新
-- **THEN** source entity 不再拥有 `BehaviorPresentationNodeView`
+- **GIVEN** 涓€涓?entity 鎷ユ湁 `BehaviorPresentationNodeView`
+- **AND** `EntityLifecycle.CanUse` 鍒ゅ畾璇?entity 宸蹭笉鍙敤
+- **WHEN** node presentation emission 绯荤粺鍦ㄦ巿鏉?tick 涓洿鏂?- **THEN** source entity 涓嶅啀鎷ユ湁 `BehaviorPresentationNodeView`
 
 ### Requirement: Behavior Node Emission Tick Boundary
-Behavior node presentation emission SHALL 在既有 tick pipeline 内运行，位置晚于 Domain / Commit facts 可用之后，早于 Presentation materialization 消费 view 之前。
-
+Behavior node presentation emission SHALL 鍦ㄦ棦鏈?tick pipeline 鍐呰繍琛岋紝浣嶇疆鏅氫簬 Domain / Commit facts 鍙敤涔嬪悗锛屾棭浜?Presentation materialization 娑堣垂 view 涔嬪墠銆?
 #### Scenario: Emission waits without authorized tick
-- **GIVEN** 一个符合条件的 grid entity 存在
-- **AND** 当前 `TickPipelineEvent.Flags` 不包含 `ActiveGameplay`、`Commit` 或 `Cleanup`
-- **WHEN** node presentation emission 系统更新
-- **THEN** 不创建或更新 `BehaviorPresentationNodeView`
+- **GIVEN** 涓€涓鍚堟潯浠剁殑 grid entity 瀛樺湪
+- **AND** 褰撳墠 `TickPipelineEvent.Flags` 涓嶅寘鍚?`ActiveGameplay`銆乣Commit` 鎴?`Cleanup`
+- **WHEN** node presentation emission 绯荤粺鏇存柊
+- **THEN** 涓嶅垱寤烘垨鏇存柊 `BehaviorPresentationNodeView`
 
 #### Scenario: Emission precedes materialization
-- **GIVEN** 一个符合条件的 grid entity 存在
-- **AND** node presentation prefab catalog 存在
-- **WHEN** 一个 tick 依次运行 node presentation emission 和 Presentation materialization
-- **THEN** node presentation emission 在 Presentation materialization 读取之前写入 `BehaviorPresentationNodeView`
-- **AND** Presentation materialization 可以在同一 tick 创建或更新 node presentation entity
+- **GIVEN** 涓€涓鍚堟潯浠剁殑 grid entity 瀛樺湪
+- **AND** node presentation prefab catalog 瀛樺湪
+- **WHEN** 涓€涓?tick 渚濇杩愯 node presentation emission 鍜?Presentation materialization
+- **THEN** node presentation emission 鍦?Presentation materialization 璇诲彇涔嬪墠鍐欏叆 `BehaviorPresentationNodeView`
+- **AND** Presentation materialization 鍙互鍦ㄥ悓涓€ tick 鍒涘缓鎴栨洿鏂?node presentation entity
 
 ### Requirement: Behavior Node Emission Preserves Authority Boundaries
-Behavior node presentation emission SHALL 只写 presentation input state，并 SHALL NOT 成为 Domain fact writer、behavior result producer 或 rendering path。
-
+Behavior node presentation emission SHALL 鍙啓 presentation input state锛屽苟 SHALL NOT 鎴愪负 Domain fact writer銆乥ehavior result producer 鎴?rendering path銆?
 #### Scenario: Emission does not write authority facts
-- **GIVEN** node presentation emission 系统更新符合条件和不符合条件的 entities
-- **WHEN** 更新完成
-- **THEN** 它没有写入 `GridPosition`、Tree、`GraphEdge`、`BodyMember`、Body、`DestroyRequest`、`PendingDestroy`、GameplayTag authority facts、`BehaviorResult` 或 `BehaviorRequestTerminal`
+- **GIVEN** node presentation emission 绯荤粺鏇存柊绗﹀悎鏉′欢鍜屼笉绗﹀悎鏉′欢鐨?entities
+- **WHEN** 鏇存柊瀹屾垚
+- **THEN** 瀹冩病鏈夊啓鍏?`GridPosition`銆乀ree銆乣GraphEdge`銆乣BodyMember`銆丅ody銆乣DestroyRequest`銆乣PendingDestroy`銆丟ameplayTag authority facts銆乣BehaviorResult` 鎴?`BehaviorRequestTerminal`
 
 #### Scenario: Presentation remains view-only
-- **GIVEN** `BehaviorPresentationNodeView` 由 Behavior node presentation emission 创建
-- **WHEN** Presentation materialization 更新
-- **THEN** Presentation 仍然只读取 presentation view / cue 和 prefab catalog
-- **AND** Presentation 不需要知道 view 来自测试、debug bootstrap 还是真实 Behavior node presentation emission
+- **GIVEN** `BehaviorPresentationNodeView` 鐢?Behavior node presentation emission 鍒涘缓
+- **WHEN** Presentation materialization 鏇存柊
+- **THEN** Presentation 浠嶇劧鍙鍙?presentation view / cue 鍜?prefab catalog
+- **AND** Presentation 涓嶉渶瑕佺煡閬?view 鏉ヨ嚜娴嬭瘯銆乨ebug bootstrap 杩樻槸鐪熷疄 Behavior node presentation emission
 

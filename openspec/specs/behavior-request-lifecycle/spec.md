@@ -1,4 +1,4 @@
-# behavior-request-lifecycle Specification
+﻿# behavior-request-lifecycle Specification
 
 ## Purpose
 TBD - created by archiving change add-behavior-request-result-lifecycle. Update Purpose after archive.

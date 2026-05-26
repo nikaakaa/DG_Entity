@@ -1,4 +1,4 @@
-# behavior-program-runtime Specification
+﻿# behavior-program-runtime Specification
 
 ## Purpose
 TBD - created by archiving change add-behavior-vm-foundation. Update Purpose after archive.

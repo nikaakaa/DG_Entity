@@ -4,7 +4,7 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
-public sealed class RuntimeDebugConsoleTests
+public sealed class RuntimeDebugUtilityTests
 {
     private World world;
     private EntityManager entityManager;
@@ -14,7 +14,7 @@ public sealed class RuntimeDebugConsoleTests
     [SetUp]
     public void SetUp()
     {
-        world = new World("RuntimeDebugConsoleTests");
+        world = new World("RuntimeDebugUtilityTests");
         entityManager = world.EntityManager;
         spawnSystem = world.CreateSystemManaged<RuntimeDebugGridEntitySpawnSystem>();
         destroySystem = world.CreateSystemManaged<RuntimeDebugEntityDestroySystem>();
@@ -134,14 +134,14 @@ public sealed class RuntimeDebugConsoleTests
     [Test]
     public void RuntimeDebugTickButton_CreatesTickDriverRequest()
     {
-        RuntimeDebugImGuiConsole.CreateTickDriverRequest(
+        RuntimeDebugUtility.CreateTickDriverRequest(
             entityManager,
             TickPipelineFlags.ActiveGameplay | TickPipelineFlags.AdvanceSimulation);
 
         Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
         var request = GetSingle<TickDriverRequest>();
         Assert.That(request.Flags, Is.EqualTo(TickPipelineFlags.ActiveGameplay | TickPipelineFlags.AdvanceSimulation));
-        Assert.That(request.SourceId, Is.EqualTo(9001));
+        Assert.That(request.SourceId, Is.EqualTo(RuntimeDebugUtility.DebugSourceId));
         Assert.That(Count<TickPipelineRequest>(), Is.EqualTo(0));
         Assert.That(Count<TickPipelineEvent>(), Is.EqualTo(0));
         Assert.That(Count<SimulationTick>(), Is.EqualTo(0));
@@ -173,7 +173,7 @@ public sealed class RuntimeDebugConsoleTests
             Tick = 8
         });
 
-        var inspection = RuntimeDebugImGuiConsole.Inspect(entityManager, source);
+        var inspection = RuntimeDebugUtility.Inspect(entityManager, source);
 
         Assert.That(inspection.Exists, Is.True);
         Assert.That(inspection.CanUse, Is.True);

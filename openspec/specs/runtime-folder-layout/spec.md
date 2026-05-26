@@ -1,50 +1,44 @@
-# runtime-folder-layout Specification
+﻿# runtime-folder-layout Specification
 
 ## Purpose
 TBD - created by archiving change refactor-runtime-folder-by-layer. Update Purpose after archive.
 ## Requirements
 ### Requirement: Runtime Folder Top-Level Boundaries
 
-运行时代码目录 SHALL 先按装载 / 编译边界划分，再按项目领域层划分，而不是先按 DOTS 实现形态划分。
-
+杩愯鏃朵唬鐮佺洰褰?SHALL 鍏堟寜瑁呰浇 / 缂栬瘧杈圭晫鍒掑垎锛屽啀鎸夐」鐩鍩熷眰鍒掑垎锛岃€屼笉鏄厛鎸?DOTS 瀹炵幇褰㈡€佸垝鍒嗐€?
 #### Scenario: AOT runtime exposes layer directories first
 
-- **GIVEN** 开发者浏览 `Client/DG_ECS_Client/Assets/Game/Runtime/AOT`
-- **WHEN** 他们查看 AOT 运行时代码的顶层目录
-- **THEN** 他们能直接看到 `Infrastructure`、`Domain`、`Service`、`Presentation` 四层目录
-- **AND** 不需要先进入 `ECS/Component` 或 `ECS/System` 才能判断模块所属领域层
+- **GIVEN** 寮€鍙戣€呮祻瑙?`Client/DG_ECS_Client/Assets/Game/Runtime/AOT`
+- **WHEN** 浠栦滑鏌ョ湅 AOT 杩愯鏃朵唬鐮佺殑椤跺眰鐩綍
+- **THEN** 浠栦滑鑳界洿鎺ョ湅鍒?`Infrastructure`銆乣Domain`銆乣Service`銆乣Presentation` 鍥涘眰鐩綍
+- **AND** 涓嶉渶瑕佸厛杩涘叆 `ECS/Component` 鎴?`ECS/System` 鎵嶈兘鍒ゆ柇妯″潡鎵€灞為鍩熷眰
 
 #### Scenario: DOTS implementation shape is nested inside modules
 
-- **GIVEN** 一个 AOT 运行时模块需要同时包含 ECS component 和 ECS system
-- **WHEN** 该模块在目录中表达代码结构
-- **THEN** `Components` 和 `Systems` 目录位于该领域模块内部
-- **AND** `Component`、`System`、`Authoring`、`Baker` 不作为 AOT 运行时代码的第一层业务分类
-
+- **GIVEN** 涓€涓?AOT 杩愯鏃舵ā鍧楅渶瑕佸悓鏃跺寘鍚?ECS component 鍜?ECS system
+- **WHEN** 璇ユā鍧楀湪鐩綍涓〃杈句唬鐮佺粨鏋?- **THEN** `Components` 鍜?`Systems` 鐩綍浣嶄簬璇ラ鍩熸ā鍧楀唴閮?- **AND** `Component`銆乣System`銆乣Authoring`銆乣Baker` 涓嶄綔涓?AOT 杩愯鏃朵唬鐮佺殑绗竴灞備笟鍔″垎绫?
 ### Requirement: AOT Folder Refactor Preserves Runtime Semantics
 
-AOT 目录重构 SHALL preserve existing runtime behavior, assembly identity, ECS system ordering, and authority boundaries.
+AOT 鐩綍閲嶆瀯 SHALL preserve existing runtime behavior, assembly identity, ECS system ordering, and authority boundaries.
 
 #### Scenario: Code move does not change ECS behavior
 
-- **GIVEN** AOT ECS 文件被移动到新的四层目录结构
-- **WHEN** Unity 编译并运行 EditMode 测试
-- **THEN** 现有 ECS component shape、system group、update ordering 和 namespace 语义保持不变
-- **AND** 测试结果与目录迁移前一致
-
+- **GIVEN** AOT ECS 鏂囦欢琚Щ鍔ㄥ埌鏂扮殑鍥涘眰鐩綍缁撴瀯
+- **WHEN** Unity 缂栬瘧骞惰繍琛?EditMode 娴嬭瘯
+- **THEN** 鐜版湁 ECS component shape銆乻ystem group銆乽pdate ordering 鍜?namespace 璇箟淇濇寔涓嶅彉
+- **AND** 娴嬭瘯缁撴灉涓庣洰褰曡縼绉诲墠涓€鑷?
 #### Scenario: Assembly identity remains stable
 
-- **GIVEN** `DG_ECS_Client.ECS` 程序集内的文件被迁移
-- **WHEN** Unity 解析 asmdef 和测试程序集引用
-- **THEN** `DG_ECS_Client.ECS` 程序集 name 保持不变
-- **AND** EditMode 测试程序集仍能引用运行时代码
+- **GIVEN** `DG_ECS_Client.ECS` 绋嬪簭闆嗗唴鐨勬枃浠惰杩佺Щ
+- **WHEN** Unity 瑙ｆ瀽 asmdef 鍜屾祴璇曠▼搴忛泦寮曠敤
+- **THEN** `DG_ECS_Client.ECS` 绋嬪簭闆?name 淇濇寔涓嶅彉
+- **AND** EditMode 娴嬭瘯绋嬪簭闆嗕粛鑳藉紩鐢ㄨ繍琛屾椂浠ｇ爜
 
 #### Scenario: Refactor does not create split authority path
 
-- **GIVEN** 目录重构完成
-- **WHEN** 检查 Tick、EntityLifecycle、Behavior Resolver、Arbitration、Commit 和 Presentation 的调用边界
-- **THEN** 没有新增 EventBus、请求入口、Resolver、Commit、Presentation proxy 或 Domain 权威事实写入路径
-- **AND** Presentation 仍然只读事实和 cue，不写 Domain 权威事实
+- **GIVEN** 鐩綍閲嶆瀯瀹屾垚
+- **WHEN** 妫€鏌?Tick銆丒ntityLifecycle銆丅ehavior Resolver銆丄rbitration銆丆ommit 鍜?Presentation 鐨勮皟鐢ㄨ竟鐣?- **THEN** 娌℃湁鏂板 EventBus銆佽姹傚叆鍙ｃ€丷esolver銆丆ommit銆丳resentation proxy 鎴?Domain 鏉冨▉浜嬪疄鍐欏叆璺緞
+- **AND** Presentation 浠嶇劧鍙浜嬪疄鍜?cue锛屼笉鍐?Domain 鏉冨▉浜嬪疄
 
 ### Requirement: HotUpdate Boundary Is Reserved Without Authority Bypass
 
@@ -52,17 +46,14 @@ HotUpdate SHALL be represented as a separate future loading boundary, but it MUS
 
 #### Scenario: HotUpdate provides data rather than authoritative writes
 
-- **GIVEN** 未来 HotUpdate 提供行为配置、规则表、VM 指令数据或表现配置
-- **WHEN** 这些数据影响运行时行为
-- **THEN** 最终权威事实写入仍通过 AOT 中已批准的 Request、Resolver、Arbitration、Commit 和 Domain Fact 链路完成
-- **AND** HotUpdate 不直接写 Domain 权威事实
+- **GIVEN** 鏈潵 HotUpdate 鎻愪緵琛屼负閰嶇疆銆佽鍒欒〃銆乂M 鎸囦护鏁版嵁鎴栬〃鐜伴厤缃?- **WHEN** 杩欎簺鏁版嵁褰卞搷杩愯鏃惰涓?- **THEN** 鏈€缁堟潈濞佷簨瀹炲啓鍏ヤ粛閫氳繃 AOT 涓凡鎵瑰噯鐨?Request銆丷esolver銆丄rbitration銆丆ommit 鍜?Domain Fact 閾捐矾瀹屾垚
+- **AND** HotUpdate 涓嶇洿鎺ュ啓 Domain 鏉冨▉浜嬪疄
 
 #### Scenario: HotUpdate ECS path requires separate approval
 
-- **GIVEN** 有人希望在 HotUpdate 下新增 ECS system、事实组件、实体销毁入口或 Presentation proxy
-- **WHEN** 该能力会改变执行路径或权威事实来源
-- **THEN** 必须先创建并批准单独的 OpenSpec change
-- **AND** 不能把该能力混入目录重构实施
+- **GIVEN** 鏈変汉甯屾湜鍦?HotUpdate 涓嬫柊澧?ECS system銆佷簨瀹炵粍浠躲€佸疄浣撻攢姣佸叆鍙ｆ垨 Presentation proxy
+- **WHEN** 璇ヨ兘鍔涗細鏀瑰彉鎵ц璺緞鎴栨潈濞佷簨瀹炴潵婧?- **THEN** 蹇呴』鍏堝垱寤哄苟鎵瑰噯鍗曠嫭鐨?OpenSpec change
+- **AND** 涓嶈兘鎶婅鑳藉姏娣峰叆鐩綍閲嶆瀯瀹炴柦
 
 ### Requirement: Path Documentation Tracks Folder Layout
 
@@ -70,15 +61,33 @@ Path and Goal documentation SHALL reflect the approved folder layout and preserv
 
 #### Scenario: Path documents point to migrated files
 
-- **GIVEN** AOT 文件完成目录迁移
-- **WHEN** 开发者阅读相关 Path 文档
-- **THEN** 文档中的当前代码路径指向新的 `Runtime/AOT/{Infrastructure,Domain,Service,Presentation}` 结构
-- **AND** 不再把 `Runtime/AOT/ECS/{Component,System,Authoring,Baker}` 作为当前实现路径
+- **GIVEN** AOT 鏂囦欢瀹屾垚鐩綍杩佺Щ
+- **WHEN** 寮€鍙戣€呴槄璇荤浉鍏?Path 鏂囨。
+- **THEN** 鏂囨。涓殑褰撳墠浠ｇ爜璺緞鎸囧悜鏂扮殑 `Runtime/AOT/{Infrastructure,Domain,Service,Presentation}` 缁撴瀯
+- **AND** 涓嶅啀鎶?`Runtime/AOT/ECS/{Component,System,Authoring,Baker}` 浣滀负褰撳墠瀹炵幇璺緞
 
 #### Scenario: Dependency links remain bidirectional
 
-- **GIVEN** 目录迁移修改了一个或多个 Path 文档
-- **WHEN** 运行 Path dependency checker
-- **THEN** 每个 `依赖了谁` 和 `被谁依赖` 链接都保持双向一致
-- **AND** 不存在缺失文件、相对路径或单向链接错误
+- **GIVEN** 鐩綍杩佺Щ淇敼浜嗕竴涓垨澶氫釜 Path 鏂囨。
+- **WHEN** 杩愯 Path dependency checker
+- **THEN** 姣忎釜 `渚濊禆浜嗚皝` 鍜?`琚皝渚濊禆` 閾炬帴閮戒繚鎸佸弻鍚戜竴鑷?- **AND** 涓嶅瓨鍦ㄧ己澶辨枃浠躲€佺浉瀵硅矾寰勬垨鍗曞悜閾炬帴閿欒
+
+### Requirement: Behavior Pipeline Modules Folder Layout
+Behavior Service runtime code SHALL distinguish stable pipeline code from concrete behavior modules in folder layout. Stable behavior stage contracts and systems SHALL live under `Service/Behavior/Pipeline`, while concrete behavior-family adapters SHALL live under `Service/Behavior/Modules`.
+
+#### Scenario: Behavior folder exposes Pipeline and Modules
+- **WHEN** developers inspect `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior`
+- **THEN** they can identify `Pipeline` as the stable Behavior Service execution path
+- **AND** they can identify `Modules` as the location for concrete behavior-family adapters
+
+#### Scenario: Folder refactor preserves runtime semantics
+- **WHEN** Behavior files are moved under `Pipeline` and `Modules`
+- **THEN** ECS system order, TickPipeline authorization, component shape, assembly identity, and authority boundaries remain unchanged
+- **AND** no new request entry, EventBus, Motion queue, Commit path, or ResultLifecycle path is introduced
+
+#### Scenario: Modules do not fork the pipeline
+- **WHEN** a concrete behavior module needs request declaration, consequence production, or presentation helper code
+- **THEN** it may place adapter systems under its module folder
+- **AND** those systems still run in the shared Behavior Pipeline system groups
+- **AND** the module does not create private Commit, private ResultLifecycle, or private TickPipeline groups
 

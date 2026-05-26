@@ -2,7 +2,8 @@
 using Unity.Collections;
 using Unity.Entities;
 
-[UpdateInGroup(typeof(SimulationSystemGroup))]
+[UpdateInGroup(typeof(TickCommitSystemGroup))]
+[UpdateBefore(typeof(DeferredDestroySystem))]
 public partial class RuntimeDebugEntityDestroySystem : SystemBase
 {
     private static readonly FixedString64Bytes DestroyReason = new FixedString64Bytes("RuntimeDebug");

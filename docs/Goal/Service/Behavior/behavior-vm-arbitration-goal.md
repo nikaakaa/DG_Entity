@@ -27,9 +27,11 @@
 
 ```text
 VM 负责想做什么
-ECS 仲裁负责能不能尝试
-行为后果求解负责会发生什么运动后果
-Plan Arbitration 负责多个后果计划如何并存或互斥
+Ability Activation / Tag Policy 负责 ability 是否能启动、是否能同 tick 并存
+Claim 只负责显式独占执行资源能不能被占用
+行为后果求解负责当前 request 会产生什么业务后果
+同类后果聚合使用 typed reducer，不新增泛化 Channel
+Plan Arbitration 负责多个最终计划之间如何并存或互斥
 Commit 负责世界真实发生
 Trace 负责解释为什么发生或没发生
 ```
@@ -47,6 +49,8 @@ Result Lifecycle
 ```
 
 `RequestDeclaration`、Resolver declaration / count reset、`ClaimMapping`、`TagPolicy` 是内部 stage 或 adapter，不是和这些主阶段并列的新层。它们不能绕过 Plan / Commit 写事实，也不能成为新的 request / result 路径。
+
+目录边界上，`Service/Behavior/Pipeline` 承载这些稳定主阶段和统一执行契约；`Service/Behavior/Modules` 只承载 Movement、MovePush 等具体行为族的 adapter / producer / handler。模块可以产出 contribution、outcome、plan、terminal 或后续标准 request，但不能建立私有仲裁、私有提交、私有 result lifecycle 或第二套 tick 入口。
 
 VM 不直接写 ECS 事实。
 
@@ -174,28 +178,29 @@ rope 拉动
 
 ## Claim
 
-Claim 是行为或计划要占用的资源锁。
+Claim 是 request / ability 显式声明的独占执行资源锁。
 
 父子关系本身不决定互斥。
 
-当前已落地的是 Claim Candidate 和 Claim Arbitration v0。它们共同属于 Claim Arbitration 主阶段：Claim Candidate / ClaimMapping 是内部 candidate build stage，Claim Arbitration v0 才做 exclusive 资源互斥裁决。Tag gate / interrupt policy 属于 Runtime / Request 的 request gate / execution policy，不属于 Claim，也不写权威 tag 事实。
+当前已落地的是 Claim Candidate 和 Claim Arbitration v0。它们共同属于 Claim 主阶段：Claim Candidate / ClaimMapping 是内部 candidate build stage，Claim Arbitration v0 才做 explicit resource lock 的互斥裁决。Tag gate / interrupt policy 属于 Runtime / Request 的 request gate / execution policy，不属于 Claim，也不写权威 tag 事实。
 
-Claim Candidate 的职责是把 resolver 输出转换成资源锁候选：
+Claim Candidate 的职责是把 request 语义、配置和 resolver 输出转换成资源锁候选。它不是 resolver output 的默认展开，也不是运动合法性检查：
 
 ```text
 BehaviorResolvedBody
 -> ActionSlot(body)
--> MotionSlot(body)
+-> CastSlot(body)
+-> WeaponSlot(weapon)
 
 BehaviorResolvedMember
--> CurrentGridCell(member 当前 GridPosition)
 -> RotationSlot(member)
+-> InteractionSlot(member)
 
 BehaviorResolvedEdge
 -> TagWrite(edge)
 ```
 
-Claim 只处理“能否尝试”的执行资源锁。目标格占用、写 `GridPosition`、MoveTarget 或后续 push / rope / relation effect 的已求解后果冲突，必须由 Consequence Resolve 写 `BehaviorPlanConflictKey`，再交给 Plan Arbitration。Claim candidate 不能被当成 plan conflict key 的替代品。
+Claim 只处理“谁能占用某个独占执行资源”。目标格占用、写 `GridPosition`、MoveTarget、push / rope / relation effect、attribute modifier 聚合和 tag 最终写入，都不属于 Claim。Movement 输入必须先进入 Consequence / Movement Contribution Reducer；GE / Attribute / Tag 必须先进入对应 GameplayEffect / Aggregator 或 typed plan，再由 Plan Arbitration 和 Commit 处理。
 
 Claim candidate build 运行在 `BehaviorClaimCandidateBuildSystemGroup`，只写在同一个 `BehaviorRequest` entity 上，不选择 winner，不拒绝冲突败者，不做 motion resolve，不创建 `BehaviorResult`。当前 v0 mapper 保留 Body / Member / Edge 到 `BehaviorClaimResourceKind` 的映射；新增 mapper 可以先输出 `BehaviorClaimCandidate`，中心 mapper 只在最终没有任何 candidate 时标记 `BehaviorRequestTerminal(ClaimFailed)`，由 request-result lifecycle 统一产生结果。
 
@@ -203,38 +208,32 @@ Claim Arbitration v0 消费同 tick 已生成的 `BehaviorClaimCandidate`，按�
 
 `BehaviorAcceptedClaimIntent` 不是事实，也不是最终成功。它只表示该 request 在当前资源锁裁决中可以进入后续行为后果求解 / 具体规则系统。后续规则仍可能因为 blocker、距离、免疫、消耗、目标失效或策略 gate 失败而 terminal。
 
-Claim 资源锁长期必须可配置。Resolver output 只说明“解析到了哪些候选对象”；`RequestTypeId` 或行为配置决定本 request 需要锁哪些资源、锁当前格还是目标格、是否锁 tag / attribute / structure write、是否允许 additive / merge / queue。当前 `BehaviorClaimResourceKind` 是 v0 的最小枚举，不是最终扩展模型。
+Claim 资源锁长期必须可配置。Resolver output 只说明“解析到了哪些候选对象”；`RequestTypeId`、Ability Activation 配置或 tag requirements 决定本 request 是否需要独占 ActionSlot / CastSlot / WeaponSlot / InteractionSlot 等执行资源。当前 `BehaviorClaimResourceKind` 是 v0 的最小枚举，不是最终扩展模型。
 
-Claim 要落到真正冲突的资源上：
+Claim 要落到真正需要独占的执行资源上：
 
 ```text
 ActionSlot(Entity)
-AbilitySlot(Entity)
-MotionSlot(Entity)
+CastSlot(Entity)
+WeaponSlot(Entity)
+InteractionSlot(Entity)
 RotationSlot(Entity)
-CurrentGridCell(cell)
-TargetGridCell(cell)
-AffectedGridCell(cell)
-HealthWrite(Entity)
-TagWrite(Entity, Tag)
-StructureWrite(Entity)
-AnimationChannel(Entity, Channel)
+AbilityActivationGroup(Entity, Group)
+TagWrite(Entity, Tag)    // 只在 tag 写入需要提前独占时使用
 ```
 
 例子：
 
 ```text
-Car Move
-  Claim MotionSlot(Car)
-  Claim TargetGridCell(10,5)
-  Claim TargetGridCell(11,5)
+Fireball Cast
+  Claim CastSlot(Mage)
 
 Wheel Spin
   Claim RotationSlot(WheelFL)
 
 Cannon Fire
   Claim ActionSlot(Cannon)
-  Claim Ammo(Cannon)
+  Claim WeaponSlot(Cannon)
 ```
 
 这些可以并行。
@@ -242,33 +241,26 @@ Cannon Fire
 但：
 
 ```text
-Car Move
-  Claim MotionSlot(WheelFL)
+Reload Cannon
+  Claim WeaponSlot(Cannon)
 
-Wheel Move
-  Claim MotionSlot(WheelFL)
+Cannon Fire
+  Claim WeaponSlot(Cannon)
 ```
 
 会冲突。
 
-第一阶段 claim 已先做 Exclusive。一个 request 只要任意资源 claim 输掉，就整体进入 `ArbitrationFailed`，避免部分 accepted intent 继续下游。后续再支持：
-
-```text
-Additive
-Merge
-MaxOnly
-Queue
-```
+第一阶段 claim 只做 Exclusive。一个 request 只要任意独占资源 claim 输掉，就整体进入 `ArbitrationFailed`，避免部分 accepted intent 继续下游。Additive、Merge、MaxOnly、Queue 不属于 Claim；它们属于 GameplayEffect / Attribute Aggregator 或 Movement 业务族的 typed reduction 规则。
 
 `ArbitrationFailed` 后续应记录更细的非权威调试信息，例如失败的 resource key、winner request id、双方 priority 和 tie-break 来源。该信息属于 Trace / Result detail，不是权威事实。
 
 ## Behavior Consequence Resolve
 
-Behavior Consequence Resolve 是 Service / Behavior 内部的离散格子玩法后果求解阶段。它面向 Body，而不是分叉处理单个 entity 和组合刚体。
+Behavior Consequence Resolve 是 Service / Behavior 内部的玩法后果求解阶段。Movement 是其中一个业务族，负责离散格移动、push、rebound、rope 等空间后果；它不是独立物理层，也不是新的主架构层。
 
 它不是独立 Motion 层，不新增并行管线，也不写权威事实。所有权威事实仍由 Commit 或具体规则系统写入。
 
-当前 v0 已落地通用 `BehaviorConsequencePlan` / `BehaviorGridDisplacementEffect` / `BehaviorPlanConflictKey` envelope，并用 rigid body grid displacement rule 验证该层。v0 只处理已经获得 `BehaviorAcceptedClaimIntent` 的 request，只读取 `BehaviorResolvedBody` / `BehaviorResolvedMember`、`GridPosition` 和 `GridSpatialIndex` blocker 快照；自身旧格不算 blocker，外部 blocker 只让 request 进入 `BehaviorRequestTerminal(Blocked, ConsequenceBlocked)`。每个 grid displacement effect 会声明 `WriteGridPosition`、`OccupyGridCell` 和 `MoveTarget` conflict key。v0 不实现 push、rebound、rope 或 rotate。
+当前 v0 已落地通用 `BehaviorConsequencePlan` / `BehaviorGridDisplacementEffect` / `BehaviorPlanConflictKey` envelope，并引入 Movement 业务族的 typed reducer。Move / Push 不再由旧 direct resolve system 直接生成 plan，而是先产出 `BehaviorMovementContribution`，再由 Movement Contribution Reducer / Solve 产出 movement outcome。`CanMove` outcome 由 Movement Plan Build 转成 final `GridDisplacement` plan；`BlockedByPushable` outcome 只由 MovePush 具体 handler 创建 ready tick `PushRequest`。v0 不要求 Move / Push 通过默认 `MotionSlot` claim；没有显式 claim 的 request 可以直接进入 movement contribution / aggregation / solve。规则只读取 `BehaviorResolvedBody` / `BehaviorResolvedMember`、`GridPosition` 和 `GridSpatialIndex` blocker 快照；自身旧格不算 blocker，外部 blocker 只让 request 进入 terminal 或 pushable outcome。每个 grid displacement effect 会声明 `WriteGridPosition`、`OccupyGridCell` 和 `MoveTarget` conflict key。
 
 它负责：
 
@@ -302,6 +294,19 @@ Blocker 阻挡
 绳子拉动其他节点
 Body 成员一起移动
 ```
+
+同 tick 多来源运动合成走 Service / Behavior 内的 Movement 业务族 typed reducer，而不是恢复独立 Motion 层或用 Claim 互斥掉所有运动来源：
+
+```text
+Move / Push / Conveyor / Wind / 已批准的 movement 参数或规则来源
+-> Movement contribution
+-> Movement Contribution Reducer
+-> final GridDisplacement plan
+-> Plan Arbitration
+-> Commit 写 GridPosition
+```
+
+当前 v0 reducer 支持同向合成、反向抵消和垂直轴 unresolved；后续覆盖、clamp、Rooted block、Conveyor / Wind / GE 派生 movement 参数仍需独立切片接入，且 GE / Attribute / Tag Aggregator 不复用当前 Movement Contribution Reducer。Plan Arbitration 只处理聚合后的最终计划与其他最终计划之间的写事实冲突。
 
 ### Push
 
@@ -353,7 +358,7 @@ A Move Right
 
 ## Plan Arbitration
 
-同 tick 多个行为可能都获得尝试权，但最终运动计划冲突。
+同 tick 多个行为可能都获得尝试权，也可能经过 typed reducer 产出最终计划。Plan Arbitration 只处理这些最终计划之间的世界写入冲突。
 
 例子：
 
@@ -363,15 +368,16 @@ C 推 B 往左
 B 自己想往上
 ```
 
-第一层行为仲裁可能都接受。
+Claim 可能都接受；Movement Contribution Reducer 可能已经把同一个 body 的多个运动来源合成为一个最终 movement plan。
 
 Plan Arbitration 要决定：
 
 ```text
-B 最终能否移动
-B 往哪个方向移动
-哪些计划失败
-哪些事件生成
+两个 final movement plan 是否写同一个 target
+两个 plan 是否占同一个目标 cell
+同一个 target 是否同时 move / teleport / destroy
+哪些计划 accepted
+哪些计划 rejected
 ```
 
 第一阶段规则建议：
@@ -402,7 +408,7 @@ tick 授权：TickPipelineEvent.Flags 包含 Commit
 
 Commit 不能把 `BehaviorAcceptedClaimIntent` 直接当作可写事实。accepted intent 只表示 request 通过资源锁仲裁，可以进入后续规则求解；没有显式计划时，Commit 不推导目标格、不执行移动、不做 blocker 判断。
 
-当前 Commit v0 已迁移为 `BehaviorConsequencePlan` / `BehaviorGridDisplacementEffect` / `BehaviorCommitApplied` / `BehaviorGridPositionCommitSystem`。系统只消费 accepted GridDisplacement plan，并在写入前重新校验每个 effect target 可用、仍在 FromCell 且 request 仍有 accepted intent；任一 effect 失败时不写任何 partial GridPosition。
+当前 Commit v0 已迁移为 `BehaviorConsequencePlan` / `BehaviorGridDisplacementEffect` / `BehaviorCommitApplied` / `BehaviorGridPositionCommitSystem`。系统只消费 accepted GridDisplacement plan，并在写入前重新校验每个 effect target 可用且仍在 FromCell；任一 effect 失败时不写任何 partial GridPosition。Commit 不再要求 `BehaviorAcceptedClaimIntent`，因为显式 claim 不是所有规则的通用前置。
 
 Commit v0 不承担：
 
@@ -432,6 +438,23 @@ Effect：持续效果或修改器
 Event：一次性事件
 State：明确生命周期状态
 ```
+
+后续 GameplayEffect 应接近 UE GAS 的语义：GE 产生 `GameplayEffectSpec`、modifier、tag operation 或 active effect operation；Attribute / Tag 使用对应 Aggregator 或 typed plan 聚合；Commit 才写权威 Attribute、GameplayTag 或 ActiveGameplayEffect fact。GE 不直接查格子、不直接求 push 链、不直接写 `GridPosition`。
+
+推荐链路：
+
+```text
+GameplayAbility / BehaviorRequest
+-> GameplayEffectSpec
+-> GameplayEffectExecutionCalculation
+-> Attribute / Tag / ActiveEffect modifier
+-> AttributeAggregator / TagAggregator
+-> AttributePlan / TagPlan / ActiveGameplayEffectPlan
+-> Plan Arbitration
+-> Commit
+```
+
+Movement 业务族可以读取 GE 带来的 tag / attribute / modifier，例如 Rooted、MoveSpeed、PushPower、PushWeight，但 Move / Push / Conveyor / Wind 的空间求解仍属于 Consequence / Movement，不把 GE 变成第二套运动系统。
 
 示例：
 
@@ -533,7 +556,7 @@ Tree subtree 可以作为结构边界参与 Body 解析
 Resolve target to Body
 读取 BodyMember
 筛选参与运动或格子阻挡的具体实体
-生成 BodyMotion
+生成 Movement contribution / reduction / final GridDisplacement plan
 验证所有目标格
 全部可用才提交
 任意外部 blocker 阻挡则整体失败
@@ -579,23 +602,25 @@ Trace 是调试和验证记录，不是玩法事实。
 它解释：
 
 ```text
-为什么某个行为触发
-为什么某个行为失败
+为什么某个 ability 没有启动
+为什么某个 request 被 tag gate 阻止
+resolver 找到了哪些目标
 哪个 claim 冲突
-哪个 ability 被打断
-push chain 怎么传递
-反弹为什么失败
+Movement Contribution Reducer 如何融合 / 抵消 / clamp
+GE Aggregator 如何计算 attribute / tag 结果
+哪个 plan 被 rejected
+Commit 为什么失败
 客户端预测和服务器权威哪里分歧
 ```
 
 示例：
 
 ```text
-VM 选择 MoveRight
-Proposal 仲裁成功
-ConsequenceResolve 撞到 Reflector
-Rebound 尝试失败，因为左边有 Wall
-最终 ConsequencePlan Blocked
+AbilityActivationBlocked: Tag=Stunned
+ClaimRejected: WeaponSlot(Cannon), Winner=Request42
+MovementReduced: Move(+X), Conveyor(+X), Rooted(block voluntary)
+PlanRejected: OccupyGridCell(3,2), Winner=Request17
+CommitFailed: FromCellMismatch
 ```
 
 第一阶段可以 debug-only。
@@ -663,10 +688,11 @@ Commit 集中写事实
 ```text
 VM 只输出请求
 ECS Commit 是唯一事实写入层
-行为仲裁只决定行动权和打断，不求解完整运动
+Ability Activation / Tag Policy 决定 ability 是否能启动；Claim 只决定显式独占执行资源
 行为后果求解处理 move / push / rebound / rope / Body，且不作为独立 Motion 层
-Plan Arbitration 能处理多个运动计划冲突
-Claim 落到具体资源
+Movement Contribution Reducer 处理同 tick 多 movement 来源融合
+Plan Arbitration 能处理多个最终计划之间的写事实冲突
+Claim 落到具体独占执行资源
 Tag 不再是唯一状态系统
 GridPosition / GridPresence / GridBlocker / GridLayer 拆分
 单体和组合体通过 Body + BodyMember 统一表达
@@ -685,7 +711,7 @@ Vm_DoesNotWriteFacts
 Vm_EmitsSerializableRequest
 Arbitration_AcceptsHigherPriorityActionSlot
 Arbitration_AllowsNonConflictingClaims
-Arbitration_RejectsConflictingMotionSlot
+Arbitration_RejectsConflictingWeaponSlot
 BehaviorTagPolicy_BlockedRequestUsesRequestResultLifecycle
 BehaviorTagPolicy_InterruptTagDrivesControlRequest
 BehaviorTagPolicy_DoesNotWriteWorldFactsDirectly

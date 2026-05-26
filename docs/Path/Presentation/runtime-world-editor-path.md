@@ -2,41 +2,44 @@
 
 ## 目的
 
-Runtime World Editor 是 Editor / Development Build only 的运行时布局编辑入口。当前阶段复刻旧项目 `D:\Unity_Project_1\DG` 的棋盘式编辑体验，但接入 DG_Entity 当前 ECS 分层边界。
+Runtime World Editor 是 Editor / Development Build only 的运行时调试编辑入口。它是 Move / Push v1 的最小手动验证工具：可以放置 `Actor`、`PushBox`、`Wall`，选中 Actor 创建标准 `BehaviorRequest(Move)`，通过 `TickDriverRequest` 推进 Full / Presentation / Cleanup tick，并只读展示 Move / Push request 状态。
+
+Debug PlayerControl 复用 Runtime World Editor 放置和标记的 Actor，用键盘创建同一类标准 Move request。Runtime World Editor 创建 Actor 时会创建或复用该 Actor 对应的 `PlayerControllerBodySource`；选中 Actor 后点 `Set Player` 会把该 Actor 标记为可响应 WASD，不会覆盖其他 Actor 的控制 source。这个 source 只是 Ability / 输入侧引用，不是 Relation Body membership。
 
 它解决：
 
 ```text
 运行时 hover cell 和 ghost preview
-旧 DG 风格 palette 放置 Blocker / Ball / Conveyor / PortConnector / RotatePivot
+Actor / PushBox / Wall 最小 Move Push fixture 放置
 单选、Shift 追加选择、矩形框选和清空选择
-selection copy
-RuntimeWorldEditor debug fixture move
-layout save / load / place
-delete request 走 EntityLifecycle
-正交顶视相机对齐当前 XZ 表现平面
+debug fixture copy / move / layout save / load / place
+selected Actor 的 Move Right / Left / Up / Down 请求创建
+selected Actor 的 Set Player 调试控制源创建 / 复用；旧 debug Actor 缺少 rigid body owner 时可修复最小调试 body fixture
+Full Tick / Presentation Tick / Cleanup Tick 请求创建
+selected entity 的 Grid / Pushable / Body facts 只读显示
+最近 MoveRequest / PushRequest 状态只读显示
+delete request 走 EntityLifecycle / DeferredDestroy
 ```
 
 它不解决：
 
 ```text
-不实现正式玩家 UI
-不引入第三方 UI
-不迁移旧项目 ClientMapWorld / network submitter / RuntimeEffectStore
-不实现正式 gameplay move request 工具
-不实现 Tree / Graph / Relation Protocol 编辑
-不实现 Body fixture 编辑
-不实现撤销、权限、资源消耗或网络同步
-不把 layout 文件当成当前 world 权威事实
-不直接 DestroyEntity 或直接写 PendingDestroy
-不创建 GameObject proxy 或第二套表现路径
+不实现 GE
+不实现正式 tile
+不实现 MovementPermission
+不实现 PushBackfill 或 Actor 跟随箱子移动
+不绕过 TickPipeline / Resolver / Plan Arbitration / Commit
+不把 request inspection 当权威缓存
+不保留 RuntimeDebugImGuiConsole 或 MovePushDebugPlaytestConsole 场景 UI
+不创建 presentation entity 或 GameObject proxy
 ```
 
 ## 当前代码路径
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeDebugImGuiConsole.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/MovePushDebugPlayerControl.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/RuntimeDebugUtility.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/Systems/RuntimeDebugEntityDestroySystem.cs
 Client/DG_ECS_Client/Assets/Game/Editor/MovePushDebugPlaytestSetup.cs
 Client/DG_ECS_Client/Assets/Scenes/Sandbox/MovePushDebug.unity
@@ -46,14 +49,17 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 
 ## 依赖了谁
 
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：复用 `RuntimeDebugImGuiConsole.CreateDestroyEntityRequest` 和 `RuntimeDebugEntityDestroySystem` 的 destroy 边界，不创建第二套销毁调试入口。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Runtime World Editor 读取和写入 Development-only debug fixture 的 `GridPosition + GridPresenceTag`，GridSpatialIndex 仍是派生快照，不作为编辑器权威缓存。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Delete 只创建 runtime debug destroy request，后续通过 `EntityLifecycle.TryRequestDestroy` 和 Deferred Destroy 落地。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：palette fixture 可写同 source entity 上的 debug node view 以便现有表现链路读取；Runtime World Editor 不创建 presentation entity 或 GameObject proxy。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：复用 Runtime Debug Utility 的 tick / destroy / inspection primitive，不保留旧 IMGUI 场景 UI。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：`Move selected` 和 Debug PlayerControl 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Full / Presentation / Cleanup 只创建 `TickDriverRequest`，不直接写 `SimulationTick` 或 `TickPipelineEvent`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：`Actor`、`PushBox`、`Wall` 写入最小 Grid facts，GridSpatialIndex 仍是派生快照。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：`Actor`、`PushBox`、`Wall` 调试 fixture 通过 Relation Protocol 声明 `RigidBodyScopeTag` source，并在需要时修复最小 RigidBody membership，供 TargetScopedBody resolver 读取。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Delete 只创建 runtime debug destroy request，后续通过 EntityLifecycle 和 Deferred Destroy 落地。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Runtime World Editor 只写 source entity 上的 debug node view，不创建 presentation entity 或 GameObject proxy。
 
 ## 被谁依赖
 
-- 无
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 复用 Runtime World Editor 设置的 Actor、`PlayerControllerBodySource` 标记和 `RuntimeWorldEditorUtility.CreateMoveRequest / CreateFullTickRequest`。
 
 ## 当前组件与类型
 
@@ -62,185 +68,89 @@ RuntimeWorldEditor
 RuntimeWorldEditorState
 RuntimeWorldEditorUtility
 RuntimeWorldEditorSlot
-RuntimeWorldEditorPaletteKind
-RuntimeWorldEditorToolState
-RuntimeWorldEditorGridPlane
 RuntimeWorldEditorEntityKind
-RuntimeWorldEditorDirection
-RuntimeWorldEditorRuntimeEffectKind
 RuntimeWorldEditorEntityMetadata
 RuntimeWorldEditorSelectionSet
-RuntimeWorldEditorEntitySnapshot
+RuntimeWorldEditorMovePushInspection
+RuntimeWorldEditorMovePushRequestSnapshot
 RuntimeWorldEditorLayoutDocument
-RuntimeWorldEditorLayoutEntry
-RuntimeWorldEditorGhostCell
 ```
-
-这些类型都位于 `UNITY_EDITOR || DEVELOPMENT_BUILD` 编译边界内。
 
 ## 当前流程
 
 ```text
-Setup Move Push Playtest
--> MovePushDebugPlaytestSetup.EnsureCamera
--> Main Camera 正交顶视 XZ 平面
--> MovePushDebugPlaytestSetup.EnsureDebugConsole
--> RuntimeWorldEditor.GridPlane = XZ
-```
-
-```text
-鼠标移动
--> RuntimeWorldEditorUtility.TryScreenToGridCell
--> 默认 XZ plane，对齐 PresentationMaterializationSystem 的 LocalTransform(x, 0, y)
--> RuntimeWorldEditorState.SetHoverCell
--> OnGUI 绘制 ghost overlay
--> 不写 ECS 事实
-```
-
-```text
-UI 拾取保护
--> IsPointerOverDebugUi
--> 鼠标在 RuntimeWorldEditor window 或 context menu 上时清空 hover
--> 不执行世界选择、放置或删除
-```
-
-```text
-Select / Box Select
--> FindGridEntityAt 或 SelectRectangle
--> RuntimeWorldEditorSelectionSet 保存 snapshot
--> 面板显示 selection
--> 不写 Domain / Service / Presentation 权威事实
-```
-
-```text
 Palette Place
 -> RuntimeWorldEditorUtility.CreateEntity
--> 创建 GridPosition + GridPresenceTag + StableEntityId
--> 写 RuntimeDebugFixtureTag + RuntimeWorldEditorEntityMetadata
--> Blocker / Conveyor / PortConnector / RotatePivot 写 GridBlockerTag
--> Ball / RotatePivot 写 PushableTag
--> Conveyor / PortConnector 写 temporary effect metadata
--> AddOrUpdateNodeView 写同 source entity 上的 debug node view
+-> GridPosition + GridPresenceTag + StableEntityId
+-> RuntimeDebugFixtureTag + RuntimeWorldEditorEntityMetadata
+-> GridBlockerTag
+-> PushBox 额外 PushableTag
+-> 通过 RelationCrud.DeclareBodySource<RigidBodyScopeTag> 创建 BodySourceDeclareRequest
+-> BodyTag / BodyTag<RigidBodyScopeTag> / BodyMember / BodyMemberOwner<RigidBodyScopeTag>
+-> source entity 上的 debug BehaviorPresentationNodeView
+-> Actor 额外创建或复用指向自己的 PlayerControllerBodySource
+-> 创建或合并 TickDriverRequest(ActiveGameplay)，让 Body source command、Body lifecycle 和 GridSpatialIndex 在正常 tick 中刷新派生事实
+-> 不直接写 BodySourceTag<RigidBodyScopeTag> / BodyDirtyTag<RigidBodyScopeTag>；Body source 仍经 Relation Protocol 落地
 ```
 
 ```text
-Copy Here
--> selection snapshot anchor
--> RuntimeWorldEditorUtility.CopySelectionTo
--> 按 offset 重新创建 Development-only debug fixture
+Move selected
+-> RuntimeWorldEditorUtility.CreateMoveRequest
+-> BehaviorRequest(RequestTypeId = Move, Actor = selected Actor, Target = selected Actor)
+-> MoveDirection
+-> 不写 GridPosition
 ```
 
 ```text
-Move Here
--> selection snapshot anchor
--> RuntimeWorldEditorUtility.MoveSelectionTo
--> 只允许带 RuntimeDebugFixtureTag 的 entity 改 GridPosition
--> AddOrUpdateNodeView 更新同 source entity 上的 debug node view
-```
-
-`Move Here` 是布局编辑器对 debug fixture 的重排，不是正式行为移动。正式玩法移动仍必须另走 Behavior Request / Resolver / Plan / Commit。
-
-```text
-Save Layout
--> RuntimeWorldEditorSelectionSet.ToLayoutDocument
--> 保存 kind / offset / direction / effect kind / port direction
--> 写入 Assets/DebugLayouts/*.dgentitylayout.json
+Set Player
+-> RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource
+-> 若 selected Actor 是 Runtime World Editor debug fixture 且缺少 BodyMemberOwner<RigidBodyScopeTag>，先经 Relation Protocol 补 RigidBody source 声明、最小 RigidBody membership 和 debug node view
+-> 若已有 PlayerControllerBodySource.SourceEntity 指向 selected Actor，复用该 source
+-> 若没有指向 selected Actor 的 source，新建一个 debug control source entity
+-> 不覆盖其他 Actor 的 PlayerControllerBodySource
+-> 不把 PlayerControllerBodySource 当成 Relation Body source
 ```
 
 ```text
-Load / Place Layout
--> RuntimeWorldEditorUtility.TryLoadLayout
--> RuntimeWorldEditorState.LoadLayout
--> BuildGhostCells 显示 loaded layout ghost
--> PlaceLayout 在 hover anchor 重新创建 Development-only debug fixture
+Tick buttons
+-> Full Tick: TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)
+-> Presentation Tick: TickDriverRequest(ActiveGameplay | AdvanceSimulation)
+-> Cleanup Tick: TickDriverRequest(Cleanup)
+-> 若已有同 source 的 debug tick request，则合并 flags，避免同一调试输入留下多个待消费 tick request
+-> 不写 SimulationTick / TickPipelineEvent
 ```
 
 ```text
-Delete
--> RuntimeWorldEditorUtility.DeleteSelectionOrEntity
--> RuntimeDebugImGuiConsole.CreateDestroyEntityRequest
--> RuntimeDebugEntityDestroySystem
--> EntityLifecycle.TryRequestDestroy
--> DestroyRequest
--> DeferredDestroySystem
-```
-
-## 设计边界
-
-```text
-RuntimeWorldEditor 位于 Presentation / Debug
-UI state 只属于 RuntimeWorldEditorState
-selection set、hover cell、box selection、loaded layout、last result 不进入 ECS 权威事实
-默认坐标平面是 XZ，旧 DG 的 XY + cellSize helper 只用于兼容测试和迁移参照
-debug 场景相机用正交顶视复刻旧 DG 棋盘观感，而不是把当前 Presentation 改成 XY
-palette 直接创建的实体必须带 RuntimeDebugFixtureTag
-Move Here 只能移动 RuntimeDebugFixtureTag entity
-Move Here 不代表正式 gameplay move
-Delete 不直接写 PendingDestroy 或 DestroyEntity
-layout 文件只描述 fixture 输入，不描述当前 world authority snapshot
-RuntimeWorldEditor 不创建 presentation entity 或 GameObject proxy
-```
-
-## 当前未实现
-
-```text
-正式 BehaviorRequest(Move) 工具
-Tree / Graph / Relation Protocol 编辑
-Body / Relation 可视化编辑
-UGUI / UI Toolkit 面板
-撤销 / 重做
-玩家权限、资源消耗和网络同步
-layout 删除 / 重命名 / 覆盖确认 UI
-```
-
-## 下一步
-
-```text
-1. 如需正式移动工具，单独设计 BehaviorRequest palette 和 inspection，不复用 debug fixture Move Here。
-2. 如需 relation 编辑，按 Relation Protocol 单独 OpenSpec。
-3. 如需把 palette 创建改成 request 化，单独设计 RuntimeWorldEditor debug layout command。
-4. 如需玩家化，先定义权限、保存格式、撤销边界和网络同步。
+Request inspection
+-> RuntimeWorldEditorUtility.InspectMovePush
+-> 只读 selected entity facts
+-> 只读最近 MoveRequest / PushRequest 的 target、direction、ready tick、waiting、terminal result / reason
+-> 不写业务事实
 ```
 
 ## 测试清单
 
 ```text
-State_SelectSlotMatchesLegacyPaletteModes
-Coordinates_DefaultToLegacyXyPlaneWithCellSize
-Coordinates_DefaultEditorPlaneMatchesPresentationXzPlane
-PointerOverDebugUi_IsExcludedFromWorldPicking
-CreateEntity_BlockerCreatesVisibleDebugBlocker
-CreateEntity_PaletteKindsMapToMetadataAndTags
-SelectRectangle_SelectsInclusiveGridRange
-CopySelectionTo_RecreatesKindsAtTargetAnchor
-MoveSelectionTo_MovesDebugFixturesAndUpdatesSelectionSnapshots
-LayoutDocument_SavesLoadsAndPlacesStructure
-BuildGhostCells_ShowsBuildSelectionAndLoadedLayout
-DeleteSelection_CreatesLifecycleRequestsWithoutDestroyingDirectly
-MovePushDebugPlaytest_SetupMenu_ConfiguresPresentationCatalogThroughSubScene
+RuntimeWorldEditorTests
+MovePushDebugPlaytestTests
+RuntimeDebugUtilityTests
+BehaviorMovePushTests
+BehaviorPresentationEmissionTests
+PresentationSystemTests
 ```
 
 ## 手动端到端验证
 
 ```text
 1. 运行 `DG Entity/Debug/Setup Move Push Playtest`。
-2. 打开 `Assets/Scenes/Sandbox/MovePushDebug.unity`，确认 Main Camera 是正交顶视，位置约为 `(1.5, 10, 1.5)`，RuntimeWorldEditor 的 GridPlane 为 XZ。
-3. Play `BootStrap`，确认进入 `MovePushDebug`。
-4. 打开 Runtime World Editor，确认 IMGUI 面板显示 tool、palette、hover、direction、selection、last result。
-5. 移动鼠标，确认 hover cell 和 ghost preview 与可见棋盘对齐。
-6. 点击 UI 面板区域，确认不会在世界里放置或选择。
-7. 按 `1` 放置 Blocker。
-8. 按 `2` 放置 Ball。
-9. 按 `3` 放置 Conveyor。
-10. 按 `4` 放置 PortConnector。
-11. 按 `5` 放置 RotatePivot。
-12. 按 `Q` 选择实体，Shift 追加选择。
-13. 从空格拖拽矩形框选，确认 selection count 正确。
-14. 使用 `Save` 保存当前 selection layout。
-15. 点击 layout 文件加载，移动鼠标确认 loaded layout ghost。
-16. 点击 `Place Loaded` 或直接点击世界，确认 layout 被放到 hover cell。
-17. 使用 `Copy Here` 复制 selection。
-18. 使用 `Move Here` 移动 RuntimeWorldEditor 创建的 debug fixture。
-19. 使用 Delete 或右键菜单删除 selection，确认只生成 destroy request，再由 Cleanup / DeferredDestroy 处理。
-20. 确认全流程没有新增正式移动、关系、销毁或表现旁路。
+2. Play `BootStrap` 进入 `MovePushDebug`。
+3. 用 Runtime World Editor 放置 `Actor(0,0)` 和 `PushBox(1,0)`。
+4. 选中 Actor，点 `Move Right`，确认只出现 MoveRequest，实体不移动。
+5. 点 `Full Tick` 一次，确认 MoveRequest terminal 为 `PushRequestCreated`，出现 PushRequest，Actor 和 PushBox 都不动。
+6. 再点 `Full Tick` 一次，确认 PushBox 从 `(1,0)` 到 `(2,0)`，Actor 仍在 `(0,0)`。
+7. 用 `Wall(1,0)` 替代 PushBox，确认 MoveRequest blocked。
+8. Actor 前方留空，确认 Full Tick 后 Actor 到 `(1,0)`。
+9. 放置两个 Actor，分别选中后点 `Set Player`，确认第二个不会覆盖第一个；重复点同一个 Actor 不会新增重复 source。
+10. 按 WASD，确认 Debug PlayerControl 为每个被 Set Player 标记的 Actor 各创建一个 MoveRequest，且只发一个 Full Tick request。
+11. 全程确认没有 GE、没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit。
 ```

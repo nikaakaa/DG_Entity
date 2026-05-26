@@ -14,7 +14,7 @@ Runtime / Request
   -> BehaviorRuntime entity
   -> BehaviorProgramRuntimeAdvanceSystem
   -> BehaviorRequest
-  -> BehaviorRuntimeRequestDeclarationSystemGroup
+  -> BehaviorRequestDeclarationSystemGroup
   -> BehaviorRequestGateSystemGroup
 Resolver
   -> BehaviorResolverDeclarationCountResetSystem
@@ -22,12 +22,12 @@ Resolver
   -> BehaviorPropagationResolverSystem
   -> BehaviorResolverStrategySystemGroup
 -> BehaviorResolveResult / BehaviorResolvedBody / BehaviorResolvedMember / BehaviorResolvedEdge
-Claim Arbitration
+Claim
   -> BehaviorClaimCandidateBuildSystemGroup
-  -> BehaviorClaimCandidateSystem
-  -> BehaviorClaimCandidate buffer
-  -> BehaviorClaimArbitrationSystem
--> BehaviorAcceptedClaimIntent 或 BehaviorRequestTerminal(ArbitrationFailed)
+-> BehaviorClaimCandidateSystem
+-> BehaviorClaimCandidate buffer
+-> BehaviorClaimArbitrationSystem
+-> 可选 BehaviorAcceptedClaimIntent 或 BehaviorRequestTerminal(ArbitrationFailed)
 Consequence Resolve
 -> BehaviorConsequencePlan / BehaviorGridDisplacementEffect / BehaviorPlanConflictKey
 Plan Arbitration
@@ -51,53 +51,58 @@ Resolver / Claim Candidate / Claim Arbitration / Consequence Resolve / Plan Arbi
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Runtime/Core/Components/BehaviorRuntimeComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Runtime/Control/Components/BehaviorControlComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Runtime/Program/Components/BehaviorProgramComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Runtime/Wait/Components/BehaviorWaitComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Request/Core/Components/BehaviorRequestComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Request/Result/Components/BehaviorResultComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Request/Lifecycle/Components/BehaviorRequestLifecycleComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Policy/Components/BehaviorTagPolicyComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Components/BehaviorPropagationResolverComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Components/BehaviorPropagationResolverGenericRegistrations.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Arbitration/Components/BehaviorClaimCandidateComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Consequence/Components/BehaviorConsequencePlanComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Commit/Components/BehaviorCommitComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Systems/BehaviorServiceSystemGroups.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Runtime/Control/Systems/BehaviorStartRequestSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Runtime/Control/Systems/BehaviorControlRequestSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Request/Result/Systems/BehaviorResultResolveSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Request/Lifecycle/Systems/BehaviorRequestResultLifecycleSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Request/Lifecycle/Systems/BehaviorRequestResultCleanupSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Policy/Systems/BehaviorTagPolicyCopy.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Policy/Systems/BehaviorRequestTagGateSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Policy/Systems/BehaviorRuntimeInterruptPolicySystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Groups/BehaviorResolverDeclarationValidationSystemGroup.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Groups/BehaviorResolverStrategySystemGroup.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Declaration/BehaviorResolverDeclarationCountResetSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Declaration/BehaviorPropagationResolverSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Declaration/BehaviorResolverDeclarationCounter.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Declaration/BehaviorResolveStrategyDeclarationSystems.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Declaration/BehaviorResolveScopeDeclarationSystems.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Declaration/BehaviorResolveEdgeFilterDeclarationSystems.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Output/BehaviorResolverOutput.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Lookup/BehaviorResolverBodyLookup.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Lookup/BehaviorScopedBodyLookupResult.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Lookup/BehaviorResolverEdgeFilter.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Strategy/TargetScopedBody/TargetScopedBodyResolverSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Strategy/TargetScopedBody/RigidTargetScopedBodyResolverSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Strategy/TargetScopedBody/HealthTargetScopedBodyResolverSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Strategy/IncidentEdgeScopedBody/IncidentEdgeScopedBodyResolverSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Strategy/IncidentEdgeScopedBody/RigidHardIncidentEdgeScopedBodyResolverSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Resolver/Systems/Strategy/IncidentEdgeScopedBody/HealthHealthIncidentEdgeScopedBodyResolverSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Arbitration/Systems/BehaviorClaimCandidateSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Arbitration/Systems/BehaviorClaimArbitrationSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Consequence/Systems/BehaviorRigidBodyGridDisplacementResolveSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Consequence/Systems/BehaviorPlanArbitrationSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Commit/Systems/BehaviorGridPositionCommitSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Core/Components/BehaviorRuntimeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Control/Components/BehaviorControlComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Components/BehaviorProgramComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Wait/Components/BehaviorWaitComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Components/BehaviorRequestComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Components/BehaviorResultComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Components/BehaviorRequestLifecycleComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Components/BehaviorTagPolicyComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Components/BehaviorPropagationResolverComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Components/BehaviorPropagationResolverGenericRegistrations.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Claim/Components/BehaviorClaimCandidateComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Components/BehaviorPlanComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Components/BehaviorCommitComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Control/Systems/BehaviorStartRequestSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Control/Systems/BehaviorControlRequestSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Systems/BehaviorResultResolveSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultLifecycleSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultCleanupSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Systems/BehaviorTagPolicyCopy.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Systems/BehaviorRequestTagGateSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Systems/BehaviorRuntimeInterruptPolicySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Groups/BehaviorResolverDeclarationValidationSystemGroup.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Groups/BehaviorResolverStrategySystemGroup.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverDeclarationCountResetSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorPropagationResolverSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverDeclarationCounter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolveStrategyDeclarationSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolveScopeDeclarationSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolveEdgeFilterDeclarationSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Output/BehaviorResolverOutput.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Lookup/BehaviorResolverBodyLookup.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Lookup/BehaviorScopedBodyLookupResult.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Lookup/BehaviorResolverEdgeFilter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Strategy/TargetScopedBody/TargetScopedBodyResolverSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Strategy/TargetScopedBody/RigidTargetScopedBodyResolverSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Strategy/TargetScopedBody/HealthTargetScopedBodyResolverSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Strategy/IncidentEdgeScopedBody/IncidentEdgeScopedBodyResolverSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Strategy/IncidentEdgeScopedBody/RigidHardIncidentEdgeScopedBodyResolverSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Strategy/IncidentEdgeScopedBody/HealthHealthIncidentEdgeScopedBodyResolverSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Claim/Systems/BehaviorClaimCandidateSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Claim/Systems/BehaviorClaimArbitrationSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Systems/BehaviorMovementContributionReducerSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRuntimeKernelTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorProgramRuntimeFoundationTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRequestLifecycleTests.cs
@@ -111,29 +116,29 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorServiceModularContractTes
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorTagPolicyTests.cs
 ```
 
-当前文件拆分表达物理归属和 DOTS 排序 stage，不等于新增主层。主阶段只有 Runtime / Request、Resolver、Claim Arbitration、Consequence Resolve、Plan Arbitration、Commit、Result Lifecycle。Request declaration 和 Tag policy 属于 Runtime / Request 内部 stage；Resolver declaration / count reset 属于 Resolver 内部校验；Claim mapping 属于 Claim Arbitration 内部 candidate build。拆分不改变 `BehaviorVm` tick flag 名称，也不新增并行行为入口。
+当前文件拆分表达物理归属和 DOTS 排序 stage，不等于新增主层。主阶段只有 Runtime / Request、Request Gate / Declaration、Resolver、Claim、Rule / Consequence Resolve、Plan Arbitration、Commit、Result Lifecycle。Request declaration 和 Tag policy 属于 Runtime / Request 内部 stage；Resolver declaration / count reset 属于 Resolver 内部校验；Claim mapping 属于 Claim 内部 candidate build。拆分不改变 `BehaviorVm` tick flag 名称，也不新增并行行为入口。
 
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Behavior Runtime 组件、Service 系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：行为运行时、resolver、claim candidate、claim arbitration、consequence resolve 和 plan arbitration 只在 TickPipelineEvent.Flags 包含 BehaviorVm 时处理行为链；Behavior Commit 只在 Flags 包含 Commit 时提交 accepted GridPosition plan effect。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：resolver 和 claim candidate 只通过 EntityLifecycle.CanUse 判断实体可用性，不绕过 EntityLifecycle 写销毁事实。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：BehaviorRequest / BehaviorResult 是跨 tick 状态组件，claim candidate 和 claim arbitration 不创建 transient event。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：IncidentEdgeScopedBody resolver 只读 GraphEdge / GraphIncidentEdge / edge tags；claim candidate 只把 resolved edge 映射为 TagWrite 候选。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：resolver 读取 scoped Body 视图和 BodyMemberOwner；claim candidate 把 resolved body / member 映射为资源锁候选。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：resolver、显式 claim mapper 和后果求解只通过 EntityLifecycle.CanUse 判断实体可用性，不绕过 EntityLifecycle 写销毁事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：BehaviorRequest / BehaviorResult 是跨 tick 状态组件，claim candidate、claim arbitration、consequence resolve 和 commit 不创建 transient event。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：IncidentEdgeScopedBody resolver 只读 GraphEdge / GraphIncidentEdge / edge tags；只有显式 claim mapper 才会把 resolved edge 映射为 TagWrite 候选。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：resolver 读取 scoped Body 视图和 BodyMemberOwner；claim candidate 只保留显式资源锁候选，resolver output 本身不自动变成 MotionSlot / CurrentGridCell。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：行为计划可以通过 TreeChild / root 理解结构目标和边界，但当前 claim candidate 不写 Tree。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：行为侧后续要改变 Relation 结构时必须通过 Relation Protocol。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：claim candidate 当前读取 member 的 GridPosition 生成 CurrentGridCell 资源锁候选；后续行为后果求解将读取 GridSpatialIndex 查询目标 cell 的 blocker、effect 和 terrain provider。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Move / Push consequence resolve 读取 GridPosition 与 GridSpatialIndex 查询目标 cell blocker；CurrentGridCell 只在显式 claim mapper 声明时作为当前格资源锁候选。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Behavior / Service 侧复用 Presentation 输入契约，当前通过 BehaviorPresentationNodeEmissionSystem 发出 node presentation view，Presentation 本体不读取 Behavior 内部状态。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Runtime / Request / Resolver / Claim 链路把 accepted request 交给 Consequence Plan；Plan 只写 plan / effect / terminal，不写权威事实。
-
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Runtime / Request / Resolver / optional Claim 链路把有效 request 交给 Consequence Plan；Plan 只写 plan / effect / terminal，不写权威事实。
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation 复用 BehaviorPresentation*View 和 Presentation*Cue 输入契约，并消费 BehaviorPresentationNodeEmissionSystem 发出的 node view。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Plan 依赖 BehaviorRequest、BehaviorAcceptedClaimIntent、resolver output 和 request-result lifecycle terminal 契约。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 依赖 BehaviorRequest、BehaviorAcceptedClaimIntent 和 request-result lifecycle；Commit 不直接恢复 runtime 或创建 BehaviorResult。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 复用 BehaviorRequest、request gate、declaration、resolver、claim、terminal 和 request-result lifecycle 契约。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Plan 依赖 BehaviorRequest、BehaviorResolveResult(Succeeded)、resolver output、可选 BehaviorAcceptedClaimIntent 和 request-result lifecycle terminal 契约。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 依赖 BehaviorRequest、Plan Arbitration accepted 标记和 request-result lifecycle；Commit 不需要 BehaviorAcceptedClaimIntent，不直接恢复 runtime 或创建 BehaviorResult。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Contribution Reducer 复用 BehaviorRequest、ready tick gate、declaration、resolver output、terminal 和 request-result lifecycle 契约；Claim 不是默认 movement 合成入口。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 复用 BehaviorRequest、request gate、declaration、resolver、可选显式 claim、terminal 和 request-result lifecycle 契约。
 
 ## 已实现组件
 
@@ -164,9 +169,6 @@ BehaviorResultClosed
 BehaviorRequestLifecycleConflict
 BehaviorRequestReadyTick
 BehaviorRequestWaitingForReadyTick
-BehaviorPushRequestInput
-BehaviorPushRequestDedupeKey
-BehaviorPushCausalitySample
 ```
 
 ### Policy
@@ -206,7 +208,7 @@ BehaviorResolverOutput
 ### Claim Candidate
 
 ```text
-BehaviorRuntimeRequestDeclarationSystemGroup
+BehaviorRequestDeclarationSystemGroup
 BehaviorClaimCandidateBuildSystemGroup
 BehaviorClaimResourceKind
 BehaviorClaimCandidate
@@ -217,7 +219,7 @@ BehaviorClaimCandidateSystem
 BehaviorClaimArbitrationSystem
 ```
 
-### Commit
+### Consequence / Movement / Plan / Commit
 
 ```text
 BehaviorConsequencePlan
@@ -225,11 +227,19 @@ BehaviorGridDisplacementEffect
 BehaviorPlanConflictKey
 BehaviorConsequencePlanGenerated
 BehaviorConsequencePlanArbitrated
+BehaviorMovementContribution
+BehaviorMovementReduction
+BehaviorMovementReductionSource
+BehaviorMovementSolveOutcome
 BehaviorCommitApplied
 BehaviorConsequenceResolveSystemGroup
 BehaviorPlanArbitrationSystemGroup
 BehaviorCommitSystemGroup
-BehaviorRigidBodyGridDisplacementResolveSystem
+BehaviorMovePushMovementContributionSystem
+BehaviorMovementContributionReducerSystem
+BehaviorMovementSolveSystem
+BehaviorMovementPlanBuildSystem
+BehaviorMovePushBlockedByPushableSystem
 BehaviorPlanArbitrationSystem
 BehaviorGridPositionCommitSystem
 ```
@@ -269,12 +279,11 @@ Target
 RequestTypeId
 CreatedTick
 Priority
-Payload
 ```
 
-`RequestTypeId` 后续来自配置表，是行为请求语义、目标解析策略、claim 映射、执行策略和具体规则求解的稳定 id。当前已拆出明确 `Priority` 字段，claim mapping 和 arbitration 只从 `Priority` 读取优先级。`Payload` 保留为 legacy / Param0 占位，不再承担 priority，也不再为 grid displacement 提供方向；完整 params 系统只预留，不在本次实现。
+`RequestTypeId` 后续来自配置表，是行为请求语义、目标解析策略、claim 映射、执行策略和具体规则求解的稳定 id。`Priority` 是显式优先级字段，claim mapping 和 arbitration 只从 `Priority` 读取优先级。`BehaviorRequest` 和 `BehaviorStep` 不再保留旧的无类型整数参数字段；方向、push 输入和后续行为参数必须由 typed request input 组件或未来单独批准的参数系统表达。
 
-`BehaviorRequestDeclaration` 表示 request 已经过声明阶段处理，并保留 `RequestTypeId`、声明来源和一个 Param0 占位。第一版真实配置表未接入，EditMode 通过 test-only declaration system 证明 Runtime 不需要知道 resolver / claim 具体声明。
+`BehaviorRequestDeclaration` 表示 request 已经过声明阶段处理，并只保留 `RequestTypeId` 和声明来源。第一版真实配置表未接入，EditMode 通过 test-only declaration system 证明 Runtime 不需要知道 resolver / claim 具体声明；行为参数必须由 typed request input 组件表达。
 
 ### Behavior Tag Policy
 
@@ -355,23 +364,40 @@ Claim / arbitration / 后续规则只依赖这些输出组件，不依赖具体 
 
 ### Claim Candidate / Arbitration
 
-`BehaviorClaimCandidate` 是资源锁候选，不是最终行动结果。第一版映射为：
+`BehaviorClaimCandidate` 是显式独占执行资源锁候选，不是最终行动结果，也不是 movement 合成入口。当前中心系统只接收显式 mapper / declaration 已写入的候选，不再从 resolver output 自动生成默认资源锁。v0 resource kind 仍保留为：
 
 ```text
-ResolvedBody   -> ActionSlot / MotionSlot
-ResolvedMember -> CurrentGridCell / RotationSlot
-ResolvedEdge   -> TagWrite
+ActionSlot
+MotionSlot
+CurrentGridCell
+RotationSlot
+TagWrite
 ```
 
-这些 v0 映射当前写在 `BehaviorClaimCandidateSystem` 中，并运行在 `BehaviorClaimCandidateBuildSystemGroup`。新增 claim mapper 可以在同一组内先写 `BehaviorClaimCandidate`，中心 mapper 只在最终没有任何 candidate 时写 `ClaimFailed` terminal。长期更准确的接口是：`RequestTypeId` 或配置决定本 request 要锁哪些资源；resolver output 只提供候选对象，claim mapping 不应把所有行为都写死成同一组资源锁。
+新增 claim mapper 可以在 `BehaviorClaimCandidateBuildSystemGroup` 内先写 `BehaviorClaimCandidate`。没有 `BehaviorClaimCandidate` buffer 表示 request 无需 claim，中心系统只标记 `BehaviorClaimCandidateGenerated`；存在空 candidate buffer 表示 request 声明了 claim 但 mapper 没产出候选，此时写 `ClaimFailed` terminal。长期更准确的接口仍是：`RequestTypeId` 或配置决定本 request 要锁哪些资源；resolver output 只提供候选对象，claim mapping 不应把所有行为都写死成同一组资源锁。
 
-`BehaviorClaimArbitrationSystem` 只决定同资源冲突 winner。winner 获得 `BehaviorAcceptedClaimIntent`，这只是后续规则求解输入，不是已经发生的事实；loser 进入 `BehaviorRequestTerminal(ArbitrationFailed)`，由 request-result lifecycle 回链。loser detail 当前记录非权威 resource key，方便后续 Trace / Result detail 扩展。
+`BehaviorClaimArbitrationSystem` 只决定同资源冲突 winner。winner 获得 `BehaviorAcceptedClaimIntent`，这只是显式资源锁 winner 记录，不是已经发生的事实，也不是所有后续规则的通用前置；loser 进入 `BehaviorRequestTerminal(ArbitrationFailed)`，由 request-result lifecycle 回链。loser detail 当前记录非权威 resource key，方便后续 Trace / Result detail 扩展。
+
+Claim 不负责判断 movement 是否合法，也不负责多个 movement 来源的融合、抵消或覆盖。Move / Push 默认不需要 `MotionSlot` 或 `CurrentGridCell` claim 才能进入 Consequence；目标格占用、MoveTarget、写 `GridPosition` 冲突由 `BehaviorPlanConflictKey` 进入 Plan Arbitration。后续 Move / Push / Conveyor / Wind / 已批准的 movement 参数或规则来源的同 tick 合成，应作为 Movement 业务族的 typed reducer 接入，不新增泛化 Channel，也不恢复独立 Motion 层。
 
 ### 后续规则求解 / Behavior Commit
 
-当前文档不再把后续阶段称为独立 Motion 层。后续应按 request type 拆为 Service / Behavior 内部的具体后果求解或规则系统，例如 move、push、damage、attach、interact 等。它们消费 `BehaviorAcceptedClaimIntent` 和 public facts，产出待提交计划或 terminal failure；权威事实仍只能由 Commit 或具体规则系统写入。
+当前文档不再把后续阶段称为独立 Motion 层。后续应按 request type 和业务族拆为 Service / Behavior 内部的具体后果求解或规则系统，例如 Movement(Move / Push / Conveyor / Wind)、damage、attach、interact 等。它们消费 resolver output、可选显式 claim winner 和 public facts，产出待提交计划、typed contribution 或 terminal failure；权威事实仍只能由 Commit 或具体规则系统写入。
 
-Behavior Consequence Plan v0 已单独记录在 `docs/Path/Service/Behavior/behavior-consequence-plan-path.md`。它位于 claim arbitration 和 commit 之间，只把 accepted request 求解为非权威 plan / effect / conflict key 或 terminal failure；第一版只实现 rigid body grid displacement rule，不实现 push / rebound / rope / rotate。
+推荐后续 movement 路线：
+
+```text
+Move / Push / Conveyor / Wind / 已批准的 movement 参数或规则来源
+-> Movement contribution
+-> Movement Contribution Reducer
+-> final GridDisplacement plan
+-> Plan Arbitration
+-> Commit 写 GridPosition
+```
+
+GameplayEffect 后续应接近 UE GAS：GE 产生 `GameplayEffectSpec`、modifier、tag operation 或 active effect operation；Attribute / Tag 使用对应 Aggregator 或 typed plan 聚合；Commit 才写权威 Attribute、GameplayTag 或 ActiveGameplayEffect fact。GE 可以影响 Rooted、MoveSpeed、PushPower、PushWeight 等 movement 参数，但不直接查格子、不直接求 push 链、不直接写 `GridPosition`。
+
+Behavior Consequence Plan v0 已单独记录在 `docs/Path/Service/Behavior/behavior-consequence-plan-path.md`。它位于 resolver / optional claim arbitration 和 commit 之间，只把有效 request 求解为非权威 plan / effect / conflict key 或 terminal failure；第一版只实现 rigid body grid displacement rule，不实现 rebound / rope / rotate。
 
 Behavior Commit v0 已单独记录在 `docs/Path/Service/Behavior/behavior-commit-path.md`。它只消费 accepted consequence plan / grid displacement effect，第一版只写 `GridPosition`，并通过 `BehaviorRequestTerminal` 接入 request-result lifecycle。Runtime、resolver、claim candidate、claim arbitration、consequence resolve、plan arbitration 和 GA result branch 都不能绕过该边界直接写权威事实。
 
@@ -380,26 +406,26 @@ Move / Push v1 已单独记录在 `docs/Path/Service/Behavior/move-push-business
 当前 Commit v0 的落地流程是：
 
 ```text
-BehaviorAcceptedClaimIntent
+BehaviorRequest + BehaviorResolveResult(Succeeded)
 -> Consequence Resolve 显式产出 BehaviorConsequencePlan + BehaviorGridDisplacementEffect + BehaviorPlanConflictKey
 -> Plan Arbitration 把 plan 标记为 Accepted
 -> TickPipelineEvent.Flags 包含 Commit
 -> BehaviorGridPositionCommitSystem
--> 校验 request id / PlanTick / accepted intent / target 可用性 / FromCell
+-> 校验 request id / PlanTick / PlanArbitrated / target 可用性 / FromCell
 -> 写 GridPosition
 -> 写 BehaviorCommitApplied
 -> 写 BehaviorRequestTerminal(Succeeded)
 -> BehaviorRequestResultLifecycleSystem 后续创建 BehaviorResult(Succeeded)
 ```
 
-Plan resolve 失败只写 `BehaviorRequestTerminal(Failed, ConsequenceFailed)`；外部 blocker 命中只写 `BehaviorRequestTerminal(Blocked, ConsequenceBlocked)`；plan arbitration loser 只写 `BehaviorRequestTerminal(Rejected, PlanRejected)`；Commit 失败只写 `BehaviorRequestTerminal(Failed, CommitFailed)`。最终 `BehaviorResult` 都由 request-result lifecycle 创建。Plan Arbitration 只看 conflict key、priority、stable sort、request id 和 plan id，不看行为类型；同 request 多 accepted plan、缺少 accepted intent、target PendingDestroy、缺少 `GridPosition`、`FromCell` 不匹配都会 deterministic failure，不按 ECS query 顺序选择 winner。
+Plan resolve 失败只写 `BehaviorRequestTerminal(Failed, ConsequenceFailed)`；外部 blocker 命中只写 `BehaviorRequestTerminal(Blocked, ConsequenceBlocked)`；plan arbitration loser 只写 `BehaviorRequestTerminal(Rejected, PlanRejected)`；Commit 失败只写 `BehaviorRequestTerminal(Failed, CommitFailed)`。最终 `BehaviorResult` 都由 request-result lifecycle 创建。Plan Arbitration 只看 conflict key、priority、stable sort、request id 和 plan id，不看行为类型；同 request 多 accepted plan、缺少 Plan Arbitration accepted 标记、target PendingDestroy、缺少 `GridPosition`、`FromCell` 不匹配都会 deterministic failure，不按 ECS query 顺序选择 winner。
 
 ## 语义待校准
 
 以下概念已经能支撑当前测试，但命名或边界还不够准，后续 OpenSpec 应优先校准：
 
 ```text
-Payload：当前是 legacy / Param0 占位，不再作为 priority，也不再作为 grid displacement 方向输入；完整 params 留到配置表接入。
+Behavior request params：`BehaviorRequest` / `BehaviorStep` 已移除旧的无类型整数参数字段。当前方向、push 输入和 request 业务参数必须走 typed input components；完整 params 留到配置表接入，不能复用无类型整数旁路。
 ResultContinuationDelayTicks：当前已从 step op 中拆出。`BehaviorStep` 在 WaitRequest step 上配置该值，`BehaviorWaitRequest` 保存 result 消费后的 runtime 恢复延迟；0 表示同 tick 恢复，N 表示 currentTick + N 再恢复。它不是 action cost，不是 BehaviorResult.ReadyTick，也不影响 Commit 写事实时间。
 BehaviorResultTransition：当前使用显式 ReasonMatchMode = Exact / Any；Any reason 不再由 ReasonId=0 隐式表达。
 BehaviorDefinition validator：当前提供静态配置检查入口，报告 Jump / Branch target 越界、transition from / next 越界、重复 exact transition、重复 any transition、非法 result continuation 和非法 branch fallback 等配置错误；runtime 仍保留安全失败路径。
@@ -409,10 +435,10 @@ BehaviorClaimResourceKind：当前仍是 v0 enum；本次只抽 claim mapping，
 BehaviorPropagationResolver：当前不是通用传播遍历，只做声明校验和具体 target resolver；本次不做 rename，只拆 declaration validation 与 resolver strategy 扩展接口。
 BehaviorResolveScope<TScope>：当前实现是 Body scope marker；长期应明确为可选择预定义 group / cache 或自定义解析策略的声明，不应只绑定 Body。
 CurrentGridCell claim：当前锁的是 member 当前 GridPosition，不代表目标格；后续应通过配置区分 CurrentGridCell / TargetGridCell / AffectedGridCell 等语义。
-MotionSlot / Motion Resolve：如果不保留独立 Motion 层，应把后续命名迁移到 Consequence / Rule Resolve 或具体 Move / Push rule。
+MotionSlot / Motion Resolve：Motion 不作为独立主层存在。后续命名应迁移到 Movement 业务族、Consequence / Rule Resolve 或具体 Move / Push / Conveyor / Wind rule；同 tick 多来源 movement 融合用 typed Movement Contribution Reducer，不用泛化 Channel，也不用默认 MotionSlot claim 提前剔除。
 BehaviorTagPolicy：当前只覆盖 granted / blocked-by / interrupt-by / removed tag 语义，不是完整 BehaviorExecutionPolicy；后续仍应扩展能否启动、能否继续、能否发 request、打断优先级、打断窗口和旧 request 取消策略。
 BehaviorResult：只应表示 request 最终回链结果；中间层不能把 resolver 成功或 claim 成功当成最终成功 result。它也不承载 GA 下一步逻辑，下一步应由 Program Runtime 的 transition 配置决定。
-BehaviorAcceptedClaimIntent：只是“通过资源锁，可以进入后续规则求解”的输入，不是权威事实也不是最终成功。
+BehaviorAcceptedClaimIntent：只是显式资源锁 winner 记录，不是所有 consequence / commit 的通用前置条件，不是权威事实也不是最终成功。
 ```
 
 ## 当前流程
@@ -431,7 +457,7 @@ BehaviorRuntime Running
 -> BehaviorProgramRuntimeAdvanceSystem
 -> 按 BehaviorStep 推进
 -> WaitRequest step 创建 BehaviorRequest
--> BehaviorRequest 携带 RequestTypeId / Priority / Payload(legacy Param0)
+-> BehaviorRequest 携带 RequestTypeId / Priority 和 typed request input 所需的声明上下文
 -> runtime 进入 WaitingForRequest
 ```
 
@@ -454,7 +480,7 @@ Request declaration 属于 Runtime / Request 主阶段内部的 request build / 
 
 ```text
 BehaviorRequest
--> BehaviorRuntimeRequestDeclarationSystemGroup
+-> BehaviorRequestDeclarationSystemGroup
 -> test-only 或后续配置表声明系统按 RequestTypeId 补齐 target / resolver marker / scope / claim mapper
 -> 写 BehaviorRequestDeclaration
 ```
@@ -515,27 +541,28 @@ Strategy/IncidentEdgeScopedBody：incident edge scoped body 抽象策略与 Rigi
 
 ### Claim Candidate
 
-Claim mapping 属于 Claim Arbitration 主阶段内部的 candidate build stage，不是独立主层。
+Claim mapping 属于 Claim 主阶段内部的 candidate build stage，不是独立主层。
 
 ```text
 BehaviorResolveResult(Succeeded)
 -> BehaviorClaimCandidateBuildSystemGroup
 -> test-only 或后续配置 mapper 可以先写 BehaviorClaimCandidate
 -> BehaviorClaimCandidateSystem
--> 读取 BehaviorResolvedBody / BehaviorResolvedMember / BehaviorResolvedEdge
--> 在同一个 request entity 上写 BehaviorClaimCandidate buffer
+-> 不从 BehaviorResolvedBody / BehaviorResolvedMember / BehaviorResolvedEdge 自动生成默认 candidate
 -> 添加 BehaviorClaimCandidateGenerated
 ```
 
-映射规则：
+显式 mapper 可继续使用 v0 resource kind：
 
 ```text
-ResolvedBody   -> ActionSlot(body), MotionSlot(body)
-ResolvedMember -> CurrentGridCell(member 当前 GridPosition.Value，对应 ResourceCell，ResourceEntity = Entity.Null), RotationSlot(member)
-ResolvedEdge   -> TagWrite(edge)
+ActionSlot(body)
+MotionSlot(body) // 仅显式独占运动模式保留，Move / Push 默认不使用
+CurrentGridCell(member 当前 GridPosition.Value，对应 ResourceCell，ResourceEntity = Entity.Null)
+RotationSlot(member)
+TagWrite(edge)
 ```
 
-如果 resolved request 无法映射出任何 candidate：
+如果 request 声明了 claim 但 mapper 没产出任何 candidate：
 
 ```text
 BehaviorClaimCandidateSystem
@@ -560,9 +587,10 @@ BehaviorClaimCandidateGenerated(Tick = current tick)
 
 仲裁只处理同 tick 已生成 candidate、未 terminal、未 arbitrated 的 request。不同资源 key 不互斥，可以并行通过。一个 request 如果任意资源 claim 输掉，会整体 rejected；当前不做部分通过、merge、queue、additive 或 motion plan 回溯。排序不依赖 ECS query 顺序或 `Entity.Index / Version` 作为最终 tie-break。
 
-`BehaviorAcceptedClaimIntent` 仍是后续行为后果求解 / Commit 的输入意图，不是权威事实。`ArbitrationFailed` 只标记 request terminal，最终 `BehaviorResult` 由 request-result lifecycle 创建。
+`BehaviorAcceptedClaimIntent` 仍是显式资源锁 winner 记录，不是后续行为后果求解 / Commit 的通用硬前置，不是权威事实。`ArbitrationFailed` 只标记 request terminal，最终 `BehaviorResult` 由 request-result lifecycle 创建。
 
 Claim Arbitration 不读取 plan conflict key。目标格、写 `GridPosition`、MoveTarget 和已求解 effect 冲突由 Consequence Resolve 写 `BehaviorPlanConflictKey`，再由 Plan Arbitration 处理。
+同 tick 多来源 movement 的合成不属于 Claim Arbitration。后续应通过 Movement Contribution Reducer 先合成 final GridDisplacement plan，再交给 Plan Arbitration 处理最终写事实冲突。
 
 ### Request / Result Lifecycle
 
@@ -624,7 +652,9 @@ GameplayTag authoritative facts
 Commit 是当前行为链路中唯一已落地的 `GridPosition` 事实写入口。Runtime、request ready tick gate、declaration、resolver、claim candidate、claim arbitration、consequence resolve、plan arbitration、policy 和 request-result lifecycle 仍不得写 `GridPosition`。
 Consequence Resolve 和 Plan Arbitration 只能写 plan / effect / conflict key / terminal 状态，把可提交事实留给 Commit。
 
-`CurrentGridCell` candidate 当前读取 member 的现有 `GridPosition.Value` 表达当前 cell 坐标资源锁候选；cell 默认不是 entity，因此 `CurrentGridCell` 使用 `ResourceCell`，`ResourceEntity` 为 `Entity.Null`。它不代表目标格求解；真正目标格、push、rebound、多格移动和 blocker 检查属于后续行为后果求解。该阶段仍属于 Service / Behavior 内部规则求解，不是独立 Motion 层。
+GE / Effect 当前只是未来模块 seam，不属于 GA Runtime、Resolver、Claim 或 Plan Arbitration 的现有事实路径。本路径没有 `GameplayEffect` runtime fact、modifier、duration、attribute 写入，也没有空 Effect 目录；后续 GE 必须通过单独 OpenSpec 接入 GameplayEffectSpec / Execution / Aggregator / Plan / Commit 或权威 tag / attribute fact。
+
+`CurrentGridCell` candidate 只在显式 mapper 声明时读取 member 的现有 `GridPosition.Value` 表达当前 cell 坐标资源锁候选；cell 默认不是 entity，因此 `CurrentGridCell` 使用 `ResourceCell`，`ResourceEntity` 为 `Entity.Null`。它不代表目标格求解；真正目标格、push、rebound、多格移动和 blocker 检查属于后续行为后果求解。该阶段仍属于 Service / Behavior 内部规则求解，不是独立 Motion 层。
 
 ## 下一步
 
@@ -668,6 +698,7 @@ BehaviorServiceModularContract_RuntimeRequestReachesDeclarationResolverClaimAndA
 BehaviorServiceModularContract_RequestDeclarationAddsResolverAndClaimDeclarations
 BehaviorServiceModularContract_TestOnlyResolverAndMapperFlowThroughExistingArbitration
 BehaviorServiceModularContract_TestOnlyClaimMapperLoserUsesLifecycle
+BehaviorServiceModularContract_PrimaryStageOrderIsPreserved
 BehaviorProgramRuntime_InterruptSetsInterrupted
 BehaviorRequestLifecycle_TerminalFailureEmitsFinalResult
 BehaviorRequestLifecycle_ClaimFailedEmitsFinalResult
@@ -677,12 +708,13 @@ BehaviorPropagationResolver_TargetScopedBody_ResolvesRigidBody
 BehaviorPropagationResolver_IncidentEdgeScopedBody_UsesSelectedHardEdgeFilter
 BehaviorPropagationResolver_MissingStrategyFailsDeterministically
 BehaviorPropagationResolver_DoesNotWriteWorldFactsDirectly
-BehaviorClaimCandidate_ResolvedBodyCreatesActionAndMotionSlots
-BehaviorClaimCandidate_ResolvedMemberCreatesCurrentGridCellAndRotationSlots
+BehaviorClaimCandidate_ResolvedBodyDoesNotCreateDefaultActionOrMotionSlots
+BehaviorClaimCandidate_ResolvedMemberDoesNotCreateDefaultCurrentGridCellOrRotationSlots
 BehaviorClaimCandidate_CurrentGridCellCandidateUsesCurrentCellOnlyNotPlanConflict
-BehaviorClaimCandidate_ResolvedEdgeCreatesTagWrite
-BehaviorClaimCandidate_CandidatesCarryStableSortFields
-BehaviorClaimCandidate_UnmappableResolveMarksClaimFailed
+BehaviorClaimCandidate_ResolvedEdgeDoesNotCreateDefaultTagWrite
+BehaviorClaimCandidate_PreservesExplicitCandidates
+BehaviorClaimCandidate_NoExplicitClaimDoesNotMarkClaimFailed
+BehaviorClaimCandidate_EmptyExplicitClaimBufferMarksClaimFailed
 BehaviorClaimCandidate_DoesNotChooseArbitrationWinner
 BehaviorClaimCandidate_DoesNotWriteWorldFactsDirectly
 BehaviorClaimCandidate_WaitsWithoutBehaviorVmFlag
@@ -696,7 +728,7 @@ BehaviorClaimArbitration_RequestIdTieBreakPrefersLowerValue
 BehaviorClaimArbitration_LoserEntersRequestResultLifecycle
 BehaviorClaimArbitration_DoesNotWriteWorldFactsDirectly
 BehaviorConsequencePlan_DataExpressesMultiEffectRequestPlan
-BehaviorConsequencePlan_UnacceptedRequestDoesNotGeneratePlan
+BehaviorConsequencePlan_RequestWithoutAcceptedIntentCanGeneratePlan
 BehaviorConsequencePlan_RigidBodyDisplacementCreatesEffectPerMember
 BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement
 BehaviorConsequencePlan_ExternalBlockerMarksBlockedTerminal
@@ -717,7 +749,9 @@ BehaviorCommit_MissingCommitFlagKeepsPlanAndFactsUnchanged
 BehaviorCommit_DoesNotRequireBehaviorVmFlag
 BehaviorCommit_AcceptedIntentWithoutPlanDoesNotInferFacts
 BehaviorCommit_ProposedPlanDoesNotCommit
-BehaviorCommit_MissingAcceptedIntentFailsThroughLifecycle
+BehaviorCommit_RejectedPlanDoesNotCommit
+BehaviorCommit_AcceptedPlanWithoutPlanArbitrationDoesNotCommit
+BehaviorCommit_AcceptedPlanDoesNotRequireAcceptedIntent
 BehaviorCommit_TargetPendingDestroyFailsWithoutWritingFacts
 BehaviorCommit_MissingGridPositionFailsWithoutWritingFacts
 BehaviorCommit_SourceCellMismatchFailsWithoutWritingFacts
@@ -761,9 +795,9 @@ PresentationMaterialization_ConsumesEmittedNodeView
 11. 投递不同 RequestId 的旧 result，确认不会覆盖新 request wait 的 `BehaviorLastResult`。
 12. 确认 resolver、claim candidate、claim arbitration、consequence resolve、commit 和 Presentation 都不需要知道 GA 下一步 step。
 13. 运行 Unity EditMode 测试 `BehaviorConsequencePlanTests` 和 `BehaviorCommitTests`。
-14. 创建已带 `BehaviorAcceptedClaimIntent`、`BehaviorConsequencePlan(Status=Accepted)` 与 `BehaviorGridDisplacementEffect` 的 request，推进 Commit tick，确认 target `GridPosition` 改变，request 进入 `BehaviorRequestTerminal(Succeeded)`。
+14. 创建已带 `BehaviorConsequencePlan(Status=Accepted)`、`BehaviorConsequencePlanArbitrated` 与 `BehaviorGridDisplacementEffect` 的 request，推进 Commit tick，确认 target `GridPosition` 改变，request 进入 `BehaviorRequestTerminal(Succeeded)`。
 15. 推进 BehaviorVm 授权的 request-result lifecycle，确认生成 `BehaviorResult(Succeeded)`，Commit 没有直接恢复 runtime。
-16. 创建缺少 accepted intent 的 request + plan，推进 Commit tick，确认 target `GridPosition` 不变，request 进入 `BehaviorRequestTerminal(Failed, CommitFailed)`。
+16. 创建缺少 `BehaviorConsequencePlanArbitrated` 的 request + accepted plan，推进 Commit tick，确认 target `GridPosition` 不变，request 不被提交。
 17. 确认除 Commit v0 的显式计划外，Runtime、resolver、claim candidate、claim arbitration、policy、request-result lifecycle 和 Presentation 都不写 `GridPosition`。
 18. 确认 Commit 不写 TreeChild / GraphEdge / BodyMember / PendingDestroy / DestroyRequest / GameplayTag，也不创建 transient event 或 Presentation cue。
 19. 创建带 GridPosition + GridPresenceTag + StableEntityId 的 source entity，推进 ActiveGameplay / Commit / Cleanup 授权 tick，确认 BehaviorPresentationNodeEmissionSystem 在 source entity 上写 BehaviorPresentationNodeView。
@@ -771,3 +805,4 @@ PresentationMaterialization_ConsumesEmittedNodeView
 21. 修改 GridPosition 后再次推进授权 tick，确认 view 和 presentation transform 更新。
 22. 移除 GridPresenceTag 或让 source PendingDestroy，确认 view 被移除且没有写 GridPosition / TreeChild / GraphEdge / BodyMember / DestroyRequest / BehaviorResult。
 ```
+

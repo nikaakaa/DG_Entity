@@ -1,100 +1,74 @@
-# Move / Push 业务目标
+﻿# Move / Push 涓氬姟鐩爣
 
-## 目标
+## 鐩爣
 
-建立第一条可手动端到端验证的行为业务链路：
-
+寤虹珛绗竴鏉″彲鎵嬪姩绔埌绔獙璇佺殑琛屼负涓氬姟閾捐矾锛?
 ```text
-玩家或测试输入发起 move
--> move 命中可推动 blocker
--> 当前 request 结束为 push-created success / blocked / succeeded
--> 当前 tick 创建带 ReadyTick 的标准 push request
--> push request 重新经过 Resolver / Claim / Consequence Plan / Commit
--> 世界按当前权威事实逐步推进
+鐜╁鎴栨祴璇曡緭鍏ュ彂璧?move
+-> move 鍛戒腑鍙帹鍔?blocker
+-> 褰撳墠 request 缁撴潫涓?push-created success / blocked / succeeded
+-> 褰撳墠 tick 鍒涘缓甯?ReadyTick 鐨勬爣鍑?push request
+-> push request 閲嶆柊缁忚繃 Resolver / Claim / Consequence Plan / Commit
+-> 涓栫晫鎸夊綋鍓嶆潈濞佷簨瀹為€愭鎺ㄨ繘
 ```
 
-第一版选择 **分 tick request 连锁**，不选择同 tick 原子推整条链。
-
-当前实现路径记录在 `docs/Path/Service/Behavior/move-push-business-path.md`。v1 已落地为标准 `BehaviorRequest(Move/Push)`、`BehaviorRequestReadyTick` gate、显式方向输入、source / causality / dedupe 数据、Consequence Resolve 创建当前 plan 或后续 PushRequest，以及 Commit 写 `GridPosition`。仍未落地 `AtomicPushChain`、`PushBackfill`、MovementPermission 和结构化 Trace。
-
-这个目标不是为了最快把箱子从 A 推到 B，而是为了验证：
-
+绗竴鐗堥€夋嫨 **鍒?tick request 杩為攣**锛屼笉閫夋嫨鍚?tick 鍘熷瓙鎺ㄦ暣鏉￠摼銆?
+褰撳墠瀹炵幇璺緞璁板綍鍦?`docs/Path/Service/Behavior/move-push-business-path.md`銆倂1 宸茶惤鍦颁负鏍囧噯 `BehaviorRequest(Move/Push)`銆乣BehaviorRequestReadyTick` gate銆佹樉寮忔柟鍚戣緭鍏ャ€乻ource / causality / dedupe 鏁版嵁銆丮ovement Reducer v0銆丆anMove plan build銆丅lockedByPushable handler 鍒涘缓鍚庣画 PushRequest锛屼互鍙?Commit 鍐?`GridPosition`銆備唬鐮佺洰褰曚笂锛孧ovePush 灞炰簬 `Service/Behavior/Modules/Movement/MovePush`锛岄€氳繃鍏变韩 Pipeline 濂戠害鎺ュ叆琛屼负涓婚摼璺紝涓嶆嫢鏈夌鏈?request / commit / result 璺緞銆備粛鏈惤鍦?`AtomicPushChain`銆乣PushBackfill`銆丮ovementPermission銆丆onveyor / Wind / GE 派生 movement 参数 鍜岀粨鏋勫寲 Trace銆?
+杩欎釜鐩爣涓嶆槸涓轰簡鏈€蹇妸绠卞瓙浠?A 鎺ㄥ埌 B锛岃€屾槸涓轰簡楠岃瘉锛?
 ```text
-行为 request 可以产生后续 request
-后续 request 必须重新走完整行为主链路
-每一步都读取当前已提交事实
-source request 不直接递归提交下游结果
-Plan 仍是单次 request 的后果聚合点
-Commit 仍是 GridPosition 的唯一权威写入口
-跨 tick 行为由 ECS 数据组件表达，不由对象调用链表达
+琛屼负 request 鍙互浜х敓鍚庣画 request
+鍚庣画 request 蹇呴』閲嶆柊璧板畬鏁磋涓轰富閾捐矾
+姣忎竴姝ラ兘璇诲彇褰撳墠宸叉彁浜や簨瀹?source request 涓嶇洿鎺ラ€掑綊鎻愪氦涓嬫父缁撴灉
+Consequence 鍙眰瑙ｅ綋鍓?request 鐨勫綋鍓嶄竴姝ュ悗鏋?Plan 鍙繚瀛樺綋鍓?request 宸叉眰瑙ｇ殑寰呮彁浜よ鍒掑拰 conflict key
+Commit 浠嶆槸 GridPosition 鐨勫敮涓€鏉冨▉鍐欏叆鍙?璺?tick 琛屼负鐢?ECS 鏁版嵁缁勪欢琛ㄨ揪锛屼笉鐢卞璞¤皟鐢ㄩ摼琛ㄨ揪
 ```
 
-## 术语
+## 鏈
 
 ```text
-MoveRequest：请求某个 actor / body 沿方向移动一步。
-PushRequest：请求某个 push entry / body 沿方向被推动一步。
-ReadyTickRequestChain：move 或 push 命中可推动 blocker 后，创建后续 ready tick 的 push request。
-PushEntry：被接触且允许作为 push 入口的 entity 或 body member。
-PushSubject：真正被推动的作用单位。单体或 resolved Body。
-PushSource：产生这次 push 的上游 request、机关或 runtime。
-ReadyTick：后续 request 最早可以被行为链路处理的 tick。
-Causality：后续 request 和上游 request / source 的非权威因果关联，用于调试、去重和表现。
-```
+MoveRequest锛氳姹傛煇涓?actor / body 娌挎柟鍚戠Щ鍔ㄤ竴姝ャ€?PushRequest锛氳姹傛煇涓?push entry / body 娌挎柟鍚戣鎺ㄥ姩涓€姝ャ€?ReadyTickRequestChain锛歮ove 鎴?push 鍛戒腑鍙帹鍔?blocker 鍚庯紝鍒涘缓鍚庣画 ready tick 鐨?push request銆?PushEntry锛氳鎺ヨЕ涓斿厑璁镐綔涓?push 鍏ュ彛鐨?entity 鎴?body member銆?PushSubject锛氱湡姝ｈ鎺ㄥ姩鐨勪綔鐢ㄥ崟浣嶃€傚崟浣撴垨 resolved Body銆?PushSource锛氫骇鐢熻繖娆?push 鐨勪笂娓?request銆佹満鍏虫垨 runtime銆?ReadyTick锛氬悗缁?request 鏈€鏃╁彲浠ヨ琛屼负閾捐矾澶勭悊鐨?tick銆?Causality锛氬悗缁?request 鍜屼笂娓?request / source 鐨勯潪鏉冨▉鍥犳灉鍏宠仈锛岀敤浜庤皟璇曘€佸幓閲嶅拰琛ㄧ幇銆?```
 
-## 核心决策
+## 鏍稿績鍐崇瓥
 
 ```text
-Move / Push v1 使用 ReadyTickRequestChain。
-同 tick AtomicPushChain 不进入第一版。
-一个 request 要么产生自己的 plan，要么产生后续 request / terminal，不在同一个 request 内同时递归展开整条 push 链。
-后续 push request 不能绕过 Runtime / Request、Resolver、Claim Arbitration、Consequence Resolve、Plan Arbitration、Commit、Result Lifecycle。
-后续 push request 从创建时就是标准 BehaviorRequest，ReadyTick gate 只控制它何时进入后续 stage。
-Move / Push v1 按数据驱动 ECS 写法实现：组件保存输入、ready tick、source、causality、dedupe key；system 按阶段批量处理 request。
-```
+Move / Push v1 浣跨敤 ReadyTickRequestChain銆?鍚?tick AtomicPushChain 涓嶈繘鍏ョ涓€鐗堛€?涓€涓?request 瑕佷箞浜х敓鑷繁鐨?plan锛岃涔堜骇鐢熷悗缁?request / terminal锛屼笉鍦ㄥ悓涓€涓?request 鍐呭悓鏃堕€掑綊灞曞紑鏁存潯 push 閾俱€?鍚庣画 push request 涓嶈兘缁曡繃 Runtime / Request銆丷esolver銆丆laim Arbitration銆丆onsequence Resolve銆丳lan Arbitration銆丆ommit銆丷esult Lifecycle銆?鍚庣画 push request 浠庡垱寤烘椂灏辨槸鏍囧噯 BehaviorRequest锛孯eadyTick gate 鍙帶鍒跺畠浣曟椂杩涘叆鍚庣画 stage銆?Move / Push v1 鎸夋暟鎹┍鍔?ECS 鍐欐硶瀹炵幇锛氱粍浠朵繚瀛樿緭鍏ャ€乺eady tick銆乻ource銆乧ausality銆乨edupe key锛泂ystem 鎸夐樁娈垫壒閲忓鐞?request銆?```
 
-这意味着：
-
+杩欐剰鍛崇潃锛?
 ```text
-第 N tick:
+绗?N tick:
   A move right
-  A 前方是可推动 B
-  A 不在当前 request 内直接推完整条链
-  系统创建 B 的标准 push request，ReadyTick = N + cost
+  A 鍓嶆柟鏄彲鎺ㄥ姩 B
+  A 涓嶅湪褰撳墠 request 鍐呯洿鎺ユ帹瀹屾暣鏉￠摼
+  绯荤粺鍒涘缓 B 鐨勬爣鍑?push request锛孯eadyTick = N + cost
 
-第 N + cost tick:
+绗?N + cost tick:
   B push right
-  B 的 push request 通过 ready tick gate
-  B 按当前世界事实重新解析、仲裁、求解和提交
+  B 鐨?push request 閫氳繃 ready tick gate
+  B 鎸夊綋鍓嶄笘鐣屼簨瀹為噸鏂拌В鏋愩€佷徊瑁併€佹眰瑙ｅ拰鎻愪氦
 ```
 
-如果在 N 到 N + cost 之间，B 或 B 前方格子被其他行为改变，后续 push 必须按新事实重新判定。
+濡傛灉鍦?N 鍒?N + cost 涔嬮棿锛孊 鎴?B 鍓嶆柟鏍煎瓙琚叾浠栬涓烘敼鍙橈紝鍚庣画 push 蹇呴』鎸夋柊浜嬪疄閲嶆柊鍒ゅ畾銆?
+## 涓轰粈涔堝厛鍋氬垎 tick
 
-## 为什么先做分 tick
-
-分 tick push 更接近 DG 的核心体验：
+鍒?tick push 鏇存帴杩?DG 鐨勬牳蹇冧綋楠岋細
 
 ```text
-世界通过固定逻辑 tick 逐步推进
-推力传播可以被其他玩家或机关介入
-长链不会在一个 request 里一次性冻结世界并算完
-传送带、风场、自动球可以复用同一种后续 request 语义
-表现层可以看见传播过程
-```
+涓栫晫閫氳繃鍥哄畾閫昏緫 tick 閫愭鎺ㄨ繘
+鎺ㄥ姏浼犳挱鍙互琚叾浠栫帺瀹舵垨鏈哄叧浠嬪叆
+闀块摼涓嶄細鍦ㄤ竴涓?request 閲屼竴娆℃€у喕缁撲笘鐣屽苟绠楀畬
+浼犻€佸甫銆侀鍦恒€佽嚜鍔ㄧ悆鍙互澶嶇敤鍚屼竴绉嶅悗缁?request 璇箟
+琛ㄧ幇灞傚彲浠ョ湅瑙佷紶鎾繃绋?```
 
-同 tick 原子链仍然是合法能力，但它属于另一个模式：
+鍚?tick 鍘熷瓙閾句粛鐒舵槸鍚堟硶鑳藉姏锛屼絾瀹冨睘浜庡彟涓€涓ā寮忥細
 
 ```text
 AtomicPushChain
--> 一个 request 生成整条链的多个 GridDisplacement plan item
--> 同一个 plan 原子成功或失败
-```
+-> 涓€涓?request 鐢熸垚鏁存潯閾剧殑澶氫釜 GridDisplacement plan item
+-> 鍚屼竴涓?plan 鍘熷瓙鎴愬姛鎴栧け璐?```
 
-第一版不实现它，避免同时引入两套 push 语义。
-
-## 主链路
-
-分 tick Move / Push 仍使用当前七个 Behavior Service 主阶段：
+绗竴鐗堜笉瀹炵幇瀹冿紝閬垮厤鍚屾椂寮曞叆涓ゅ push 璇箟銆?
+## 涓婚摼璺?
+鍒?tick Move / Push 浠嶄娇鐢ㄥ綋鍓嶄竷涓?Behavior Service 涓婚樁娈碉細
 
 ```text
 Runtime / Request
@@ -106,88 +80,70 @@ Commit
 Result Lifecycle
 ```
 
-`ReadyTickRequestChain` 表现为多个标准 `BehaviorRequest`。ready tick gate 位于 Runtime / Request 内部 stage，只决定 request 是否可进入 declaration / resolver / claim / consequence / plan / commit。它不是新主层，不是 EventBus，不是独立 Motion 队列，也不是独立请求载体。
+`ReadyTickRequestChain` 琛ㄧ幇涓哄涓爣鍑?`BehaviorRequest`銆俽eady tick gate 浣嶄簬 Runtime / Request 鍐呴儴 stage锛屽彧鍐冲畾 request 鏄惁鍙繘鍏?declaration / resolver / claim / consequence / plan / commit銆傚畠涓嶆槸鏂颁富灞傦紝涓嶆槸 EventBus锛屼笉鏄嫭绔?Motion 闃熷垪锛屼篃涓嶆槸鐙珛璇锋眰杞戒綋銆?
+## 鏁版嵁椹卞姩瀹炵幇鍘熷垯
 
-## 数据驱动实现原则
-
-Move / Push 不写对象式控制器调用链：
-
-```text
-不写 MoveController.Push()
-不让 move consequence 直接递归调用 push resolve
-不保存隐藏 pending queue
-不把传播链藏在对象本地状态
-```
-
-第一版只接受数据驱动路径：
+Move / Push 涓嶅啓瀵硅薄寮忔帶鍒跺櫒璋冪敤閾撅細
 
 ```text
-BehaviorRequest 表达一次行为请求
-BehaviorRequestReadyTick 或等价组件表达何时可处理
-BehaviorPushRequestInput 表达方向和 push 输入
-source / causality 组件表达非权威来源关系
-dedupe key 表达等价去重
-system group 按阶段扫描显式组件
-```
+涓嶅啓 MoveController.Push()
+涓嶈 move consequence 鐩存帴閫掑綊璋冪敤 push resolve
+涓嶄繚瀛橀殣钘?pending queue
+涓嶆妸浼犳挱閾捐棌鍦ㄥ璞℃湰鍦扮姸鎬?```
 
-这样后续移动、旋转、连接、反弹等业务可以继续复用同一条 request / resolver / claim / plan / commit 主链路，而不是各自长出一套调用入口。
+绗竴鐗堝彧鎺ュ彈鏁版嵁椹卞姩璺緞锛?
+```text
+BehaviorRequest 琛ㄨ揪涓€娆¤涓鸿姹?BehaviorRequestReadyTick 鎴栫瓑浠风粍浠惰〃杈句綍鏃跺彲澶勭悊
+BehaviorPushRequestInput 琛ㄨ揪鏂瑰悜鍜?push 杈撳叆
+source / causality 缁勪欢琛ㄨ揪闈炴潈濞佹潵婧愬叧绯?dedupe key 琛ㄨ揪绛変环鍘婚噸
+system group 鎸夐樁娈垫壂鎻忔樉寮忕粍浠?```
 
-## Move v1 语义
+杩欐牱鍚庣画绉诲姩銆佹棆杞€佽繛鎺ャ€佸弽寮圭瓑涓氬姟鍙互缁х画澶嶇敤鍚屼竴鏉?request / resolver / claim / plan / commit 涓婚摼璺紝鑰屼笉鏄悇鑷暱鍑轰竴濂楄皟鐢ㄥ叆鍙ｃ€?
+## Move v1 璇箟
 
-MoveRequest 的目标语义：
+MoveRequest 鐨勭洰鏍囪涔夛細
 
 ```text
-actor / resolved body 尝试沿方向移动一步
-```
+actor / resolved body 灏濊瘯娌挎柟鍚戠Щ鍔ㄤ竴姝?```
 
-Move Consequence Resolve 读取：
-
+Move / Push 閫氳繃 declaration銆乺esolver銆丮ovement contribution producer銆丮ovement Reducer 鍜?Movement Solve 璇诲彇锛?
 ```text
 BehaviorRequest
-BehaviorAcceptedClaimIntent
+鍙€夋樉寮?BehaviorAcceptedClaimIntent
 BehaviorResolvedBody / BehaviorResolvedMember
 GridPosition
-GridSpatialIndex blocker 快照
-PushEntry / Pushable / MovementPermission 类 public facts 或后续等价组件
+GridSpatialIndex blocker 蹇収
+PushEntry / Pushable / MovementPermission 绫?public facts 鎴栧悗缁瓑浠风粍浠?```
+
+Movement Solve / handler 缁撴灉鍒嗘敮锛?
+```text
+鐩爣鏍间负绌猴細
+  鐢熸垚褰撳墠 request 鐨?BehaviorConsequencePlan
+  plan 鍐呭寘鍚?actor / body 鐨?GridDisplacement plan item
+  Commit 鎴愬姛鍚?request Succeeded
+
+鐩爣鏍兼湁涓嶅彲鎺ㄥ姩 blocker锛?  褰撳墠 request Blocked
+  涓嶅垱寤哄悗缁?push request
+
+鐩爣鏍兼湁鍙帹鍔?PushEntry锛?  褰撳墠 request 涓嶉€掑綊鎺ㄥ畬鏁存潯閾?  Core 鍙骇鍑?BlockedByPushable outcome
+  MovePush 鍏蜂綋 handler 鍒涘缓甯?ready tick 鐨勬爣鍑?PushRequest
+  褰撳墠 request 杩涘叆 PushRequestCreated 鎴栫瓑浠?succeeded reason
 ```
 
-结果分支：
+绗竴鐗堟帹鑽愶細
 
 ```text
-目标格为空：
-  生成当前 request 的 BehaviorConsequencePlan
-  plan 内包含 actor / body 的 GridDisplacement plan item
-  Commit 成功后 request Succeeded
+Move 鍛戒腑鍙帹鍔?blocker 鏃讹紝褰撳墠 MoveRequest 杩涘叆 PushRequestCreated 鎴栫瓑浠?succeeded reason銆?瀹冭〃绀衡€滄湰娆?move 鎴愬姛浜х敓浜嗗悗缁?push鈥濓紝涓嶈〃绀?blocker 宸茬粡绉诲姩銆?source runtime 涓嶇瓑寰呬笅娓?push 鎴愯触銆?```
 
-目标格有不可推动 blocker：
-  当前 request Blocked
-  不创建后续 push request
+濡傛灉涓氬姟甯屾湜鈥滅帺瀹惰绛夌瀛愮湡鐨勬帹鍔ㄦ垚鍔熸墠绠?move 鎴愬姛鈥濓紝閭ｄ笉鏄湰鐩爣鐨勯粯璁よ涔夛紝闇€瑕佸崟鐙紑鍚?wait-child-result 妯″紡銆?
+## Push v1 璇箟
 
-目标格有可推动 PushEntry：
-  当前 request 不递归推完整条链
-  创建带 ready tick 的标准 PushRequest
-  当前 request 进入 PushRequestCreated 或等价 succeeded reason
-```
-
-第一版推荐：
+PushRequest 鐨勭洰鏍囪涔夛細
 
 ```text
-Move 命中可推动 blocker 时，当前 MoveRequest 进入 PushRequestCreated 或等价 succeeded reason。
-它表示“本次 move 成功产生了后续 push”，不表示 blocker 已经移动。
-source runtime 不等待下游 push 成败。
-```
+push subject 娌挎柟鍚戣鎺ㄥ姩涓€姝?```
 
-如果业务希望“玩家要等箱子真的推动成功才算 move 成功”，那不是本目标的默认语义，需要单独开启 wait-child-result 模式。
-
-## Push v1 语义
-
-PushRequest 的目标语义：
-
-```text
-push subject 沿方向被推动一步
-```
-
-PushRequest 和 MoveRequest 一样必须重新经过：
+PushRequest 鍜?MoveRequest 涓€鏍峰繀椤婚噸鏂扮粡杩囷細
 
 ```text
 Resolver
@@ -198,148 +154,115 @@ Commit
 Result Lifecycle
 ```
 
-Push Consequence Resolve 结果分支：
-
+Push Consequence Resolve 缁撴灉鍒嗘敮锛?
 ```text
-目标格为空：
-  生成当前 PushRequest 的 GridDisplacement plan item
-  Commit 成功后 PushRequest Succeeded
+鐩爣鏍间负绌猴細
+  鐢熸垚褰撳墠 PushRequest 鐨?GridDisplacement plan item
+  Commit 鎴愬姛鍚?PushRequest Succeeded
 
-目标格有不可推动 blocker：
-  PushRequest Blocked
-  subject 不动
+鐩爣鏍兼湁涓嶅彲鎺ㄥ姩 blocker锛?  PushRequest Blocked
+  subject 涓嶅姩
 
-目标格有可推动 PushEntry：
-  当前 PushRequest 创建带 ready tick 的下一跳 PushRequest
-  当前 PushRequest 不等待下一跳结果
-```
+鐩爣鏍兼湁鍙帹鍔?PushEntry锛?  褰撳墠 PushRequest 鍒涘缓甯?ready tick 鐨勪笅涓€璺?PushRequest
+  褰撳墠 PushRequest 涓嶇瓑寰呬笅涓€璺崇粨鏋?```
 
-这会形成分 tick 链：
+杩欎細褰㈡垚鍒?tick 閾撅細
 
 ```text
 A move -> B push request
 B push -> C push request
-C push -> 成功移动或 blocked
+C push -> 鎴愬姛绉诲姩鎴?blocked
 ```
 
-是否要在 push 成功后回传并移动上游 subject，不在第一版默认范围内。第一版只保证“每一步是独立 request，并按当前事实判定”。如果需要经典推箱子里尾端先动、再逐步回传让前面实体移动，需要单独定义 `PushPropagationState` 或 `PushBackfillRequest`。
-
-## 第一版范围
-
-第一版应该只包含：
-
+鏄惁瑕佸湪 push 鎴愬姛鍚庡洖浼犲苟绉诲姩涓婃父 subject锛屼笉鍦ㄧ涓€鐗堥粯璁よ寖鍥村唴銆傜涓€鐗堝彧淇濊瘉鈥滄瘡涓€姝ユ槸鐙珛 request锛屽苟鎸夊綋鍓嶄簨瀹炲垽瀹氣€濄€傚鏋滈渶瑕佺粡鍏告帹绠卞瓙閲屽熬绔厛鍔ㄣ€佸啀閫愭鍥炰紶璁╁墠闈㈠疄浣撶Щ鍔紝闇€瑕佸崟鐙畾涔?`PushPropagationState` 鎴?`PushBackfillRequest`銆?
+## 绗竴鐗堣寖鍥?
+绗竴鐗堝簲璇ュ彧鍖呭惈锛?
 ```text
-Move 命中空格并移动
-Move 命中不可推动 blocker 并 blocked
-Move 命中可推动 PushEntry 后创建后续 PushRequest
-PushRequest 到 ready tick 后重新进入行为主链
-Push 命中空格并移动
-Push 命中不可推动 blocker 并 blocked
-Push 命中可推动 PushEntry 后创建下一跳 PushRequest
-source request 不等待 downstream request 成败
-后续 request 有 ready tick、direction、source / causality、target / entry
-同 tick 同 target / direction 的后续 push request 做等价去重，不做向量合成
+Move 鍛戒腑绌烘牸骞剁Щ鍔?Move 鍛戒腑涓嶅彲鎺ㄥ姩 blocker 骞?blocked
+Move 鍛戒腑鍙帹鍔?PushEntry 鍚庡垱寤哄悗缁?PushRequest
+PushRequest 鍒?ready tick 鍚庨噸鏂拌繘鍏ヨ涓轰富閾?Push 鍛戒腑绌烘牸骞剁Щ鍔?Push 鍛戒腑涓嶅彲鎺ㄥ姩 blocker 骞?blocked
+Push 鍛戒腑鍙帹鍔?PushEntry 鍚庡垱寤轰笅涓€璺?PushRequest
+source request 涓嶇瓑寰?downstream request 鎴愯触
+鍚庣画 request 鏈?ready tick銆乨irection銆乻ource / causality銆乼arget / entry
+鍚?tick 鍚?target / direction 鐨勫悗缁?push request 鍋氱瓑浠峰幓閲嶏紝涓嶅仛鍚戦噺鍚堟垚
 ```
 
-第一版不包含：
-
+绗竴鐗堜笉鍖呭惈锛?
 ```text
-同 tick AtomicPushChain
-尾端成功后的回传提交
-父 request pending 等待 child result
-传送带 / 风场 / 自动球
-PushVector 合成 / 抵消
-多接触 push
-旋转枢轴 push 响应
-push 免疫 tag / effect
-完整 MovementPermission / GameplayEffect / Attribute 系统
-网络预测 / rollback
-结构化 Trace
+鍚?tick AtomicPushChain
+灏剧鎴愬姛鍚庣殑鍥炰紶鎻愪氦
+鐖?request pending 绛夊緟 child result
+浼犻€佸甫 / 椋庡満 / 鑷姩鐞?PushVector 鍚堟垚 / 鎶垫秷
+澶氭帴瑙?push
+鏃嬭浆鏋㈣酱 push 鍝嶅簲
+push 鍏嶇柅 tag / effect
+瀹屾暣 MovementPermission / GameplayEffect / Attribute 绯荤粺
+缃戠粶棰勬祴 / rollback
+缁撴瀯鍖?Trace
 ```
 
-## 去重与合并
-
-第一版必须避免同一个 source 在同 tick 对同一个 target 重复生成多个等价 PushRequest。v1 只做等价去重，不做 push vector 合成、抵消或增益。
-
-推荐最小 key：
-
+## 鍘婚噸涓庡悎骞?
+绗竴鐗堝繀椤婚伩鍏嶅悓涓€涓?source 鍦ㄥ悓 tick 瀵瑰悓涓€涓?target 閲嶅鐢熸垚澶氫釜绛変环 PushRequest銆倂1 鍙仛绛変环鍘婚噸锛屼笉鍋?push vector 鍚堟垚銆佹姷娑堟垨澧炵泭銆?
+鎺ㄨ崘鏈€灏?key锛?
 ```text
 ReadyTick
 RequestTypeId
-PushSubject 或 PushEntry
+PushSubject 鎴?PushEntry
 Direction
 SourceKind
 ```
 
-等价请求只保留一个代表 request。代表选择使用 deterministic 顺序：created tick、source request id、source stable id、local sequence。被去重的来源只记录为非权威 causality 样本。去重不能增加移动距离，不能改变 direction，不能绕过 Claim / Plan Arbitration。
-
-如果同 tick 相反方向 push 命中同一个 subject，第一版可以先不实现合成，交给独立 request 的 Claim / Plan Arbitration 决定 winner / loser；后续再单独设计 `PushVectorComposition`。
-
-## 与 Plan 聚合点的关系
-
-Plan 是 **单个 request 在当前 tick 的后果聚合点**。
-
-分 tick push 不把整条传播链塞进一个 plan。它只在当前 request 内表达当前这一步的后果：
-
+绛変环璇锋眰鍙繚鐣欎竴涓唬琛?request銆備唬琛ㄩ€夋嫨浣跨敤 deterministic 椤哄簭锛歝reated tick銆乻ource request id銆乻ource stable id銆乴ocal sequence銆傝鍘婚噸鐨勬潵婧愬彧璁板綍涓洪潪鏉冨▉ causality 鏍锋湰銆傚幓閲嶄笉鑳藉鍔犵Щ鍔ㄨ窛绂伙紝涓嶈兘鏀瑰彉 direction锛屼笉鑳界粫杩?Claim / Plan Arbitration銆?
+濡傛灉鍚?tick 澶氫釜 movement source 浣滅敤鍒板悓涓€涓?subject锛屽綋鍓嶅厛杩涘叆 Movement Contribution Reducer v0 鍋氬悓鍚戝悎鎴愩€佸弽鍚戞姷娑堟垨鍨傜洿杞?unresolved銆備笉瑕佺敤榛樿 `MotionSlot` claim 鎶婂鏉ユ簮杩愬姩鎻愬墠鍓旈櫎銆?
+## 涓?Plan / Movement Contribution Reducer 鐨勫叧绯?
+Plan 鏄綋鍓?request 宸叉眰瑙ｅ悗鏋滅殑闈炴潈濞佽鍒掕浇浣擄紝涓嶆槸涓囪兘 channel銆?
+鍒?tick push 涓嶆妸鏁存潯浼犳挱閾惧杩涗竴涓?plan銆傚畠鍙湪褰撳墠 request 鍐呰〃杈惧綋鍓嶈繖涓€姝ョ殑鍚庢灉锛?
 ```text
-当前 request 能移动：
-  生成 GridDisplacement plan item + conflict key
+褰撳墠 request 鑳界Щ鍔細
+  鐢熸垚 GridDisplacement plan item + conflict key
 
-当前 request 需要派生后续 push：
-  生成带 ready tick 的标准 BehaviorRequest
-  当前 request 不递归写下游 GridDisplacement plan item
+褰撳墠 request 闇€瑕佹淳鐢熷悗缁?push锛?  鐢熸垚甯?ready tick 鐨勬爣鍑?BehaviorRequest
+  褰撳墠 request 涓嶉€掑綊鍐欎笅娓?GridDisplacement plan item
 ```
 
-这保证：
+杩欎繚璇侊細
 
 ```text
-Plan Arbitration 只仲裁当前 tick 已求解的 plan
-Commit 只提交当前 tick accepted plan
-后续 push 重新读取后续 tick 的权威事实
+Plan Arbitration 鍙徊瑁佸綋鍓?tick 宸叉眰瑙ｇ殑 plan
+Commit 鍙彁浜ゅ綋鍓?tick accepted plan
+鍚庣画 push 閲嶆柊璇诲彇鍚庣画 tick 鐨勬潈濞佷簨瀹?```
+
+Move銆丳ush銆佸悗缁?Conveyor銆乄ind 鎴?已批准的 movement 参数来源 鐨勫悓 tick 铻嶅悎鐢?Consequence / Plan 涔嬮棿鐨?Movement Contribution Reducer 鎵挎媴锛?
+```text
+Move / Push / Conveyor / Wind
+-> Movement contribution
+-> Movement Contribution Reducer
+-> final GridDisplacement plan
+-> Plan Arbitration
+-> Commit
 ```
 
-## 与 Claim 的关系
+Movement Contribution Reducer 鍙鐞?movement 涓氬姟鏃忕殑鍚岀被杈撳叆铻嶅悎锛涘畠涓嶆槸鐙珛 Motion 灞傦紝涔熶笉鏄墍鏈?GA / GE 鐨勬硾鍖?Channel銆?
+## 涓?Claim 鐨勫叧绯?
+Claim 浠嶅彧澶勭悊鈥滆兘鍚﹀崰鐢ㄦ樉寮忕嫭鍗犳墽琛岃祫婧愨€濈殑璧勬簮閿併€?
+Move / Push v1 榛樿涓嶅啀闇€瑕?`MotionSlot` 鎴?`CurrentGridCell` claim 鎵嶈兘杩涘叆瑙勫垯姹傝В銆傚彧鏈夊綋鏌愪釜 request 绫诲瀷鏄庣‘闇€瑕佺嫭鍗?ActionSlot銆丆astSlot銆乄eaponSlot銆両nteractionSlot 鎴栧叾浠栨墽琛岃祫婧愭椂锛屾墠鐢遍厤缃?/ mapper 鏄惧紡鐢熸垚 claim candidate銆?
+鐩爣鏍兼渶缁堝崰鐢ㄣ€佸啓 `GridPosition`銆丮oveTarget 鍐茬獊浠嶇敱 Consequence Plan 鐨?conflict key 琛ㄨ揪锛屼笉鎻愬墠濉炶繘 Claim candidate銆?
+## 涓?Result 鐨勫叧绯?
+姣忎釜 request 鍙骇鐢熻嚜宸辩殑鏈€缁?`BehaviorResult`銆?
+```text
+MoveRequest 浜х敓 PushRequest
+MoveRequest 鐨?Result 涓嶇瓑浜?PushRequest 鐨?Result
+PushRequest 鍚庣画澶辫触锛屼笉鑷姩鍥炴粴 MoveRequest
+```
 
-Claim 仍只处理“能否尝试”的资源锁。
-
-Move / Push request 至少需要声明：
+濡傛灉鏌愪釜琛屼负绋嬪簭鎯崇瓑寰呬笅娓?push 缁撴灉锛岄渶瑕佹樉寮忕殑 wait-child-request / causality join 璇箟锛涜繖涓嶆槸绗竴鐗堥粯璁ゃ€?
+## 鎵嬪姩绔埌绔獙璇佺洰鏍?
+绗竴鐗堝畬鎴愬悗锛岀敤鎴峰簲璇ヨ兘鍦?Unity 涓墜鍔ㄩ獙璇侊細
 
 ```text
-ActionSlot 或 MotionSlot
-当前 PushSubject / Body 的执行资源
-```
+1. 鐜╁鎴栨祴璇?actor 闈㈠墠涓虹┖锛岃緭鍏?move锛宎ctor 鍦?Commit tick 鍚庣Щ鍔ㄤ竴鏍笺€?2. actor 闈㈠墠鏄笉鍙帹鍔?blocker锛岃緭鍏?move锛宎ctor 涓嶅姩锛宺equest 杩斿洖 blocked銆?3. actor 闈㈠墠鏄?pushable box锛岃緭鍏?move锛屾湰 tick 鍒涘缓鍚庣画 push request锛宎ctor 涓嶇洿鎺ラ€掑綊鎺ㄥ姩鏁存潯閾俱€?4. 鍒?ready tick 鍚庯紝box 鐨?push request 閲嶆柊杩涘叆琛屼负閾撅紝box 鍓嶆柟涓虹┖鍒?box 绉诲姩銆?5. 鍒?ready tick 鍓嶏紝鎵嬪姩鎴栧彟涓€涓涓虹Щ鍔?box / blocker锛屽悗缁?push 鎸夋柊浜嬪疄閲嶆柊鍒ゅ畾銆?6. 涓や釜杩炵画 box 鐨勫満鏅腑锛宲ush 姣?tick 鍙帹杩涗竴璺虫垨涓€涓槑纭楠わ紝涓嶅湪涓€涓?request 涓竴娆℃€ф彁浜ゆ暣鏉￠摼銆?7. 浠讳綍涓€姝?blocked 鏃讹紝鍙奖鍝嶅綋鍓?request锛涘凡瀹屾垚鐨勪笂娓?request 涓嶅洖婊氥€?8. 鏁翠釜杩囩▼涓病鏈夌粫杩?TickPipeline銆丳lan Arbitration銆丆ommit 鎴?EntityLifecycle銆?```
 
-目标格最终占用、写 `GridPosition`、MoveTarget 冲突仍由 Consequence Plan 的 conflict key 表达，不提前塞进 Claim candidate。
-
-## 与 Result 的关系
-
-每个 request 只产生自己的最终 `BehaviorResult`。
-
-```text
-MoveRequest 产生 PushRequest
-MoveRequest 的 Result 不等于 PushRequest 的 Result
-PushRequest 后续失败，不自动回滚 MoveRequest
-```
-
-如果某个行为程序想等待下游 push 结果，需要显式的 wait-child-request / causality join 语义；这不是第一版默认。
-
-## 手动端到端验证目标
-
-第一版完成后，用户应该能在 Unity 中手动验证：
-
-```text
-1. 玩家或测试 actor 面前为空，输入 move，actor 在 Commit tick 后移动一格。
-2. actor 面前是不可推动 blocker，输入 move，actor 不动，request 返回 blocked。
-3. actor 面前是 pushable box，输入 move，本 tick 创建后续 push request，actor 不直接递归推动整条链。
-4. 到 ready tick 后，box 的 push request 重新进入行为链，box 前方为空则 box 移动。
-5. 到 ready tick 前，手动或另一个行为移动 box / blocker，后续 push 按新事实重新判定。
-6. 两个连续 box 的场景中，push 每 tick 只推进一跳或一个明确步骤，不在一个 request 中一次性提交整条链。
-7. 任何一步 blocked 时，只影响当前 request；已完成的上游 request 不回滚。
-8. 整个过程中没有绕过 TickPipeline、Plan Arbitration、Commit 或 EntityLifecycle。
-```
-
-自动验证至少运行 Unity EditMode 测试：
-
+鑷姩楠岃瘉鑷冲皯杩愯 Unity EditMode 娴嬭瘯锛?
 ```text
 BehaviorMovePushTests
 BehaviorConsequencePlanTests
@@ -351,15 +274,7 @@ BehaviorClaimArbitrationTests
 BehaviorPropagationResolverTests
 ```
 
-## 后续能力
+## 鍚庣画鑳藉姏
 
 ```text
-AtomicPushChain：一个 request 内原子求解整条链。
-PushBackfill：尾端成功后按传播状态回传移动上游 subject。
-PushVectorComposition：同 tick 多来源 push 合成、抵消、路径拆分。
-PushOnEnter：传送带 / 风场 / 地格进入或停留输出 push request。
-MovementPermission：CanMove / CanBePushed / CanBeMechanismPushed 等能力事实。
-PushImmunity：机关 push 免疫、tag / effect / attribute gate。
-RotatePivotPush：旋转枢轴与 push 接触响应。
-StructuredTrace：展示 request 派生、阻挡、合并、winner / loser 和 commit 原因。
-```
+AtomicPushChain锛氫竴涓?request 鍐呭師瀛愭眰瑙ｆ暣鏉￠摼銆?PushBackfill锛氬熬绔垚鍔熷悗鎸変紶鎾姸鎬佸洖浼犵Щ鍔ㄤ笂娓?subject銆?MovementContributionReducer 鎵╁睍锛氬綋鍓?v0 宸叉敮鎸?Move / Push 鍚?Body 鍚?tick 鍚堟垚銆佹姷娑堝拰 unresolved锛涘悗缁墿灞?Conveyor / Wind銆佽鐩栥€乧lamp 鎴栬矾寰勬媶鍒嗐€?PushOnEnter锛氫紶閫佸甫 / 椋庡満 / 鍦版牸杩涘叆鎴栧仠鐣欒緭鍑?push request銆?MovementPermission锛欳anMove / CanBePushed / CanBeMechanismPushed 绛夎兘鍔涗簨瀹炪€?PushImmunity锛氭満鍏?push 鍏嶇柅銆乼ag / effect / attribute gate銆?RotatePivotPush锛氭棆杞灑杞翠笌 push 鎺ヨЕ鍝嶅簲銆?StructuredTrace锛氬睍绀?request 娲剧敓銆侀樆鎸°€佸悎骞躲€亀inner / loser 鍜?commit 鍘熷洜銆?```

@@ -177,6 +177,28 @@ public sealed class BehaviorPresentationEmissionTests
         Assert.That(entityManager.GetComponentData<LocalTransform>(presentation).Position, Is.EqualTo(new float3(5f, 0f, 6f)));
     }
 
+    [Test]
+    public void PresentationMaterialization_RemovesPresentationWhenSourceViewIsRemovedByCleanup()
+    {
+        var prefab = CreatePresentationPrefab();
+        CreateCatalog(prefab, Entity.Null);
+        var source = CreateGridEntity(new int2(1, 2), 12);
+        SetTick(1, TickPipelineFlags.ActiveGameplay);
+        emissionSystem.Update();
+        materializationSystem.Update();
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(1));
+
+        entityManager.AddComponentData(source, new PendingDestroy { RequestedTick = 1 });
+        SetTick(1, TickPipelineFlags.Cleanup);
+        emissionSystem.Update();
+        materializationSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorPresentationNodeView>(source), Is.False);
+        Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
+        Assert.That(Count<PresentationSource>(), Is.EqualTo(0));
+        Assert.That(GetSingle<SimulationTick>().Value, Is.EqualTo(1));
+    }
+
     private Entity CreateGridEntity(
         int2 cell,
         ulong stableId,
@@ -246,6 +268,12 @@ public sealed class BehaviorPresentationEmissionTests
         using var entities = query.ToEntityArray(Allocator.Temp);
         Assert.That(entities.Length, Is.EqualTo(1));
         return entities[0];
+    }
+
+    private T GetSingle<T>()
+        where T : unmanaged, IComponentData
+    {
+        return entityManager.GetComponentData<T>(GetSingleEntity<T>());
     }
 
     private int Count<T>()

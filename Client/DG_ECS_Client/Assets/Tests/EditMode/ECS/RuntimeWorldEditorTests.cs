@@ -26,13 +26,13 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void State_SelectSlotMatchesLegacyPaletteModes()
+    public void State_SelectSlotMatchesMovePushPaletteModes()
     {
         var state = new RuntimeWorldEditorState();
 
-        state.SelectSlot(RuntimeWorldEditorSlot.Blocker);
+        state.SelectSlot(RuntimeWorldEditorSlot.Actor);
 
-        Assert.That(state.CurrentSlot, Is.EqualTo(RuntimeWorldEditorSlot.Blocker));
+        Assert.That(state.CurrentSlot, Is.EqualTo(RuntimeWorldEditorSlot.Actor));
         Assert.That(state.PaletteKind, Is.EqualTo(RuntimeWorldEditorPaletteKind.BaseEntity));
         Assert.That(state.ToolState, Is.EqualTo(RuntimeWorldEditorToolState.SingleCellTool));
 
@@ -59,12 +59,16 @@ public sealed class RuntimeWorldEditorTests
 
         try
         {
-            var cell = RuntimeWorldEditorUtility.WorldToGridCell(new Vector3(3.9f, 0f, 5.1f), editor.GridPlane, 2f);
+            var nearCenter = RuntimeWorldEditorUtility.WorldToGridCell(new Vector3(2.9f, 0f, 4.9f), editor.GridPlane, 2f);
+            var nearPreviousEdge = RuntimeWorldEditorUtility.WorldToGridCell(new Vector3(0.99f, 0f, 2.99f), editor.GridPlane, 2f);
             var corner = RuntimeWorldEditorUtility.GridCellToWorldCorner(new int2(1, 2), editor.GridPlane, 2f);
+            var center = RuntimeWorldEditorUtility.GridCellToWorldCenter(new int2(1, 2), editor.GridPlane, 2f);
 
             Assert.That(editor.GridPlane, Is.EqualTo(RuntimeWorldEditorGridPlane.XZ));
-            Assert.That(cell, Is.EqualTo(new int2(1, 2)));
-            Assert.That(corner, Is.EqualTo(new Vector3(2f, 0f, 4f)));
+            Assert.That(nearCenter, Is.EqualTo(new int2(1, 2)));
+            Assert.That(nearPreviousEdge, Is.EqualTo(new int2(0, 1)));
+            Assert.That(corner, Is.EqualTo(new Vector3(1f, 0f, 3f)));
+            Assert.That(center, Is.EqualTo(new Vector3(2f, 0f, 4f)));
         }
         finally
         {
@@ -92,38 +96,215 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void CreateEntity_BlockerCreatesVisibleDebugBlocker()
+    public void CreateEntity_ActorCreatesVisibleDebugBodyBlocker()
     {
-        var entity = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Blocker, new int2(2, 3), RuntimeWorldEditorDirection.Right);
+        var entity = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(2, 3), RuntimeWorldEditorDirection.Right);
 
         Assert.That(entityManager.GetComponentData<GridPosition>(entity).Value, Is.EqualTo(new int2(2, 3)));
         Assert.That(entityManager.HasComponent<GridPresenceTag>(entity), Is.True);
         Assert.That(entityManager.HasComponent<GridBlockerTag>(entity), Is.True);
+        Assert.That(entityManager.HasComponent<PushableTag>(entity), Is.False);
         Assert.That(entityManager.HasComponent<RuntimeDebugFixtureTag>(entity), Is.True);
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(entity), Is.True);
         Assert.That(entityManager.HasComponent<BehaviorPresentationNodeView>(entity), Is.True);
-        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(entity).Kind, Is.EqualTo(RuntimeWorldEditorEntityKind.Blocker));
+        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(entity).Kind, Is.EqualTo(RuntimeWorldEditorEntityKind.Actor));
     }
 
     [Test]
-    public void CreateEntity_PaletteKindsMapToMetadataAndTags()
+    public void CreateEntity_ActorCreatesPlayerControllerBodySourceAndQueuesRigidBodySourceDeclaration()
     {
-        var ball = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Ball, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var conveyor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Conveyor, new int2(1, 0), RuntimeWorldEditorDirection.Down);
-        var port = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PortConnector, new int2(2, 0), RuntimeWorldEditorDirection.Left);
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(2, 3), RuntimeWorldEditorDirection.Right);
 
-        Assert.That(entityManager.HasComponent<PushableTag>(ball), Is.True);
-        Assert.That(entityManager.HasComponent<GridBlockerTag>(ball), Is.False);
-        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(conveyor).RuntimeEffectKind, Is.EqualTo(RuntimeWorldEditorRuntimeEffectKind.TemporaryAutoMove));
-        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(port).RuntimeEffectKind, Is.EqualTo(RuntimeWorldEditorRuntimeEffectKind.TemporaryPort));
-        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(port).PortDirection, Is.EqualTo(RuntimeWorldEditorDirection.Left));
+        var control = GetSingletonEntity<PlayerControllerBodySource>();
+        var source = entityManager.GetComponentData<PlayerControllerBodySource>(control);
+
+        Assert.That(source.SourceEntity, Is.EqualTo(actor));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(control), Is.False);
+        Assert.That(entityManager.HasBuffer<BodyMember>(control), Is.False);
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(actor), Is.True);
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(actor), Is.False);
+        Assert.That(HasRigidBodySourceDeclareRequest(actor), Is.True);
+        Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void EnsurePlayerControllerBodySource_AddsSourceWithoutReplacingExistingActors()
+    {
+        var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+
+        var firstControl = RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, first);
+        var secondControl = RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, second);
+
+        Assert.That(firstControl, Is.Not.EqualTo(Entity.Null));
+        Assert.That(secondControl, Is.Not.EqualTo(Entity.Null));
+        Assert.That(firstControl, Is.Not.EqualTo(secondControl));
+        Assert.That(Count<PlayerControllerBodySource>(), Is.EqualTo(2));
+        Assert.That(HasPlayerControllerBodySource(first), Is.True);
+        Assert.That(HasPlayerControllerBodySource(second), Is.True);
+    }
+
+    [Test]
+    public void EnsurePlayerControllerBodySource_DoesNotDuplicateSameActorSource()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+
+        var firstControl = RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, actor);
+        var secondControl = RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, actor);
+
+        Assert.That(secondControl, Is.EqualTo(firstControl));
+        Assert.That(Count<PlayerControllerBodySource>(), Is.EqualTo(1));
+        Assert.That(entityManager.GetComponentData<PlayerControllerBodySource>(firstControl).SourceEntity, Is.EqualTo(actor));
+    }
+
+    [Test]
+    public void EnsurePlayerControllerBodySource_RepairsSelectedDebugActorMissingBodyOwner()
+    {
+        var actor = entityManager.CreateEntity();
+        entityManager.AddComponentData(actor, new GridPosition { Value = new int2(-3, 3) });
+        entityManager.AddComponentData(actor, new GridPresenceTag());
+        entityManager.AddComponentData(actor, new GridBlockerTag());
+        entityManager.AddComponentData(actor, new StableEntityId { Value = 117 });
+        entityManager.AddComponentData(actor, new RuntimeDebugFixtureTag { SourceId = RuntimeWorldEditorUtility.DebugSourceId });
+        entityManager.AddComponentData(actor, new RuntimeWorldEditorEntityMetadata
+        {
+            Kind = RuntimeWorldEditorEntityKind.Actor,
+            Direction = RuntimeWorldEditorDirection.Right,
+            RuntimeEffectKind = RuntimeWorldEditorRuntimeEffectKind.None,
+            PortDirection = RuntimeWorldEditorDirection.None
+        });
+
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, actor), Is.False);
+        Assert.That(RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, actor), Is.True);
+
+        var control = RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, actor);
+
+        Assert.That(control, Is.Not.EqualTo(Entity.Null));
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, actor), Is.True);
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(actor), Is.True);
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(control), Is.False);
+        Assert.That(entityManager.GetComponentData<PlayerControllerBodySource>(control).SourceEntity, Is.EqualTo(actor));
+    }
+
+    [Test]
+    public void CreateEntity_PushBoxAndWallMapToMovePushFacts()
+    {
+        var pushBox = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var wall = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(1, 0), RuntimeWorldEditorDirection.Down);
+
+        Assert.That(entityManager.HasComponent<GridBlockerTag>(pushBox), Is.True);
+        Assert.That(entityManager.HasComponent<PushableTag>(pushBox), Is.True);
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(pushBox), Is.True);
+        Assert.That(entityManager.HasComponent<GridBlockerTag>(wall), Is.True);
+        Assert.That(entityManager.HasComponent<PushableTag>(wall), Is.False);
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(wall), Is.True);
+    }
+
+    [Test]
+    public void MoveSelected_CreatesStandardMoveRequestWithoutMovingActor()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+
+        var request = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.HasComponent<MoveDirection>(request), Is.True);
+        Assert.That(entityManager.GetComponentData<MoveDirection>(request).Value, Is.EqualTo(GridDirection.Right));
+        var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(request);
+        Assert.That(behaviorRequest.Actor, Is.EqualTo(actor));
+        Assert.That(behaviorRequest.Target, Is.EqualTo(actor));
+        Assert.That(behaviorRequest.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        Assert.That(behaviorRequest.RequestId.RuntimeId.Value, Is.EqualTo(RuntimeWorldEditorUtility.BehaviorRuntimeId));
+    }
+
+    [Test]
+    public void MoveSelected_RequiresActorFixture()
+    {
+        var pushBox = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+
+        var request = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, pushBox, RuntimeWorldEditorDirection.Right);
+
+        Assert.That(request, Is.EqualTo(Entity.Null));
+        Assert.That(RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, pushBox), Is.False);
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void FullTick_CreatesTickDriverRequestOnly()
+    {
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+
+        Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var request = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That(request.Flags, Is.EqualTo(TickPipelineFlags.ActiveGameplay | TickPipelineFlags.BehaviorVm | TickPipelineFlags.Commit | TickPipelineFlags.AdvanceSimulation));
+        Assert.That(request.SourceId, Is.EqualTo(RuntimeWorldEditorUtility.DebugSourceId));
+        Assert.That(Count<TickPipelineEvent>(), Is.EqualTo(0));
+        Assert.That(Count<SimulationTick>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void PlaceLayout_LoadsLegacyBallAsPushBox()
+    {
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "legacy",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry { Kind = "Ball", OffsetX = 0, OffsetY = 0 }
+            }
+        };
+
+        var placed = RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, int2.zero);
+        var entity = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, int2.zero);
+
+        Assert.That(placed, Is.EqualTo(1));
+        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(entity).Kind, Is.EqualTo(RuntimeWorldEditorEntityKind.PushBox));
+        Assert.That(entityManager.HasComponent<GridBlockerTag>(entity), Is.True);
+        Assert.That(entityManager.HasComponent<PushableTag>(entity), Is.True);
+    }
+
+    [Test]
+    public void MovePushInspection_ReadsSelectedFactsAndRequestsWithoutWritingFacts()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var pushBox = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        entityManager.AddComponentData(move, new BehaviorRequestTerminal
+        {
+            ResultKind = BehaviorResultKind.Succeeded,
+            Reason = BehaviorRequestTerminalReason.PushRequestCreated,
+            TerminalTick = 1
+        });
+        var push = CreatePushRequest(pushBox, move);
+        var beforeGridPosition = Count<GridPosition>();
+        var beforeBodyOwner = Count<BodyMemberOwner<RigidBodyScopeTag>>();
+        var beforeBehaviorRequest = Count<BehaviorRequest>();
+
+        var inspection = RuntimeWorldEditorUtility.InspectMovePush(entityManager, actor);
+
+        Assert.That(inspection.Selected.Exists, Is.True);
+        Assert.That(inspection.Selected.HasGridPosition, Is.True);
+        Assert.That(inspection.Selected.HasGridBlocker, Is.True);
+        Assert.That(inspection.Selected.HasRigidBodyMemberOwner, Is.True);
+        Assert.That(inspection.LatestMove.Entity, Is.EqualTo(move));
+        Assert.That(inspection.LatestMove.HasTerminal, Is.True);
+        Assert.That(inspection.LatestMove.TerminalReason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(inspection.LatestPush.Entity, Is.EqualTo(push));
+        Assert.That(inspection.LatestPush.HasReadyTick, Is.True);
+        Assert.That(inspection.LatestPush.Direction, Is.EqualTo(new int2(1, 0)));
+        Assert.That(Count<GridPosition>(), Is.EqualTo(beforeGridPosition));
+        Assert.That(Count<BodyMemberOwner<RigidBodyScopeTag>>(), Is.EqualTo(beforeBodyOwner));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(beforeBehaviorRequest));
     }
 
     [Test]
     public void SelectRectangle_SelectsInclusiveGridRange()
     {
-        var a = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Blocker, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var b = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Ball, new int2(1, 1), RuntimeWorldEditorDirection.Right);
-        RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Conveyor, new int2(3, 0), RuntimeWorldEditorDirection.Right);
+        var a = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var b = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 1), RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(3, 0), RuntimeWorldEditorDirection.Right);
         var selection = new RuntimeWorldEditorSelectionSet();
 
         var count = RuntimeWorldEditorUtility.SelectRectangle(entityManager, selection, new int2(1, 1), new int2(0, 0), false);
@@ -136,8 +317,8 @@ public sealed class RuntimeWorldEditorTests
     [Test]
     public void CopySelectionTo_RecreatesKindsAtTargetAnchor()
     {
-        var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Blocker, new int2(4, 5), RuntimeWorldEditorDirection.Right);
-        var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PortConnector, new int2(5, 5), RuntimeWorldEditorDirection.Up);
+        var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(4, 5), RuntimeWorldEditorDirection.Right);
+        var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(5, 5), RuntimeWorldEditorDirection.Up);
         var selection = new RuntimeWorldEditorSelectionSet();
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, first, out var firstSnapshot);
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, second, out var secondSnapshot);
@@ -150,14 +331,14 @@ public sealed class RuntimeWorldEditorTests
         Assert.That(RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(10, 10)), Is.Not.EqualTo(Entity.Null));
         var copiedSecond = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(11, 10));
         Assert.That(copiedSecond, Is.Not.EqualTo(Entity.Null));
-        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(copiedSecond).Kind, Is.EqualTo(RuntimeWorldEditorEntityKind.PortConnector));
+        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(copiedSecond).Kind, Is.EqualTo(RuntimeWorldEditorEntityKind.PushBox));
     }
 
     [Test]
     public void MoveSelectionTo_MovesDebugFixturesAndUpdatesSelectionSnapshots()
     {
-        var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Blocker, new int2(4, 5), RuntimeWorldEditorDirection.Right);
-        var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Ball, new int2(5, 5), RuntimeWorldEditorDirection.Right);
+        var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(4, 5), RuntimeWorldEditorDirection.Right);
+        var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(5, 5), RuntimeWorldEditorDirection.Right);
         var selection = new RuntimeWorldEditorSelectionSet();
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, first, out var firstSnapshot);
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, second, out var secondSnapshot);
@@ -175,8 +356,8 @@ public sealed class RuntimeWorldEditorTests
     [Test]
     public void LayoutDocument_SavesLoadsAndPlacesStructure()
     {
-        var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Blocker, new int2(2, 2), RuntimeWorldEditorDirection.Right);
-        var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Conveyor, new int2(3, 2), RuntimeWorldEditorDirection.Down);
+        var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(2, 2), RuntimeWorldEditorDirection.Right);
+        var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(3, 2), RuntimeWorldEditorDirection.Down);
         var selection = new RuntimeWorldEditorSelectionSet();
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, first, out var firstSnapshot);
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, second, out var secondSnapshot);
@@ -204,7 +385,7 @@ public sealed class RuntimeWorldEditorTests
     {
         var state = new RuntimeWorldEditorState();
         state.SetHoverCell(new int2(4, 2));
-        state.SelectSlot(RuntimeWorldEditorSlot.Conveyor);
+        state.SelectSlot(RuntimeWorldEditorSlot.PushBox);
 
         var buildGhosts = RuntimeWorldEditorUtility.BuildGhostCells(state);
 
@@ -213,7 +394,7 @@ public sealed class RuntimeWorldEditorTests
             Name = "sample",
             Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
             {
-                new RuntimeWorldEditorLayoutEntry { Kind = "Blocker", OffsetX = 0, OffsetY = 0 },
+                new RuntimeWorldEditorLayoutEntry { Kind = "Actor", OffsetX = 0, OffsetY = 0 },
                 new RuntimeWorldEditorLayoutEntry { Kind = "Ball", OffsetX = 1, OffsetY = 0 }
             }
         }, "sample");
@@ -228,24 +409,151 @@ public sealed class RuntimeWorldEditorTests
     [Test]
     public void DeleteSelection_CreatesLifecycleRequestsWithoutDestroyingDirectly()
     {
-        var entity = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Blocker, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var entity = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var selection = new RuntimeWorldEditorSelectionSet();
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, entity, out var snapshot);
         selection.Add(snapshot);
 
         var count = RuntimeWorldEditorUtility.DeleteSelectionOrEntity(entityManager, selection, Entity.Null);
-        destroySystem.Update();
 
         Assert.That(count, Is.EqualTo(1));
         Assert.That(entityManager.Exists(entity), Is.True);
+        Assert.That(Count<RuntimeDebugDestroyEntityRequest>(), Is.EqualTo(1));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+
+        destroySystem.Update();
+
+        Assert.That(entityManager.Exists(entity), Is.True);
         Assert.That(Count<DestroyRequest>(), Is.EqualTo(1));
         Assert.That(selection.Count, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void DeleteSelection_CanQueueCleanupRequestForKeyboardCrud()
+    {
+        var entity = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var selection = new RuntimeWorldEditorSelectionSet();
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, entity, out var snapshot);
+        selection.Add(snapshot);
+
+        var count = RuntimeWorldEditorUtility.DeleteSelectionOrEntityAndRequestCleanup(entityManager, selection, Entity.Null);
+
+        Assert.That(count, Is.EqualTo(1));
+        Assert.That(Count<RuntimeDebugDestroyEntityRequest>(), Is.EqualTo(1));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+        Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var request = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((request.Flags & TickPipelineFlags.Cleanup) != 0, Is.True);
+        Assert.That((request.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+        Assert.That(request.SourceId, Is.EqualTo(RuntimeWorldEditorUtility.DebugSourceId));
+    }
+
+    [Test]
+    public void DeleteSelection_DoesNotQueueCleanupWhenNothingIsSelectedOrHovered()
+    {
+        var selection = new RuntimeWorldEditorSelectionSet();
+
+        var count = RuntimeWorldEditorUtility.DeleteSelectionOrEntityAndRequestCleanup(entityManager, selection, Entity.Null);
+
+        Assert.That(count, Is.EqualTo(0));
+        Assert.That(Count<RuntimeDebugDestroyEntityRequest>(), Is.EqualTo(0));
+        Assert.That(Count<TickDriverRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void DeleteSelection_CleanupRequestMarksPendingWithoutAdvancingTick()
+    {
+        var driverSystem = world.CreateSystemManaged<SimulationTickDriverSystem>();
+        var tickSystem = world.CreateSystemManaged<SimulationTickSystem>();
+        var commitGroup = world.GetOrCreateSystemManaged<TickCommitSystemGroup>();
+        commitGroup.AddSystemToUpdateList(destroySystem);
+        commitGroup.AddSystemToUpdateList(world.CreateSystemManaged<DeferredDestroySystem>());
+        commitGroup.SortSystems();
+        var entity = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var selection = new RuntimeWorldEditorSelectionSet();
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, entity, out var snapshot);
+        selection.Add(snapshot);
+
+        RuntimeWorldEditorUtility.DeleteSelectionOrEntityAndRequestCleanup(entityManager, selection, Entity.Null);
+        driverSystem.Update();
+        tickSystem.Update();
+        commitGroup.Update();
+
+        Assert.That(entityManager.Exists(entity), Is.True);
+        Assert.That(entityManager.HasComponent<PendingDestroy>(entity), Is.True);
+        Assert.That(entityManager.GetComponentData<PendingDestroy>(entity).RequestedTick, Is.EqualTo(0));
+        Assert.That(entityManager.GetComponentData<DestroyOnTick>(entity).Value, Is.EqualTo(1));
+        Assert.That(entityManager.GetComponentData<SimulationTick>(GetSingletonEntity<SimulationTick>()).Value, Is.EqualTo(0));
     }
 
     private int Count<T>() where T : unmanaged
     {
         using var query = entityManager.CreateEntityQuery(typeof(T));
         return query.CalculateEntityCount();
+    }
+
+    private Entity GetSingletonEntity<T>() where T : unmanaged
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        return query.GetSingletonEntity();
+    }
+
+    private bool HasPlayerControllerBodySource(Entity source)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(PlayerControllerBodySource));
+        using var controls = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < controls.Length; i++)
+        {
+            if (entityManager.GetComponentData<PlayerControllerBodySource>(controls[i]).SourceEntity == source)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasRigidBodySourceDeclareRequest(Entity source)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodySourceDeclareRequest<RigidBodyScopeTag>));
+        using var requests = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < requests.Length; i++)
+        {
+            if (entityManager.GetComponentData<BodySourceDeclareRequest<RigidBodyScopeTag>>(requests[i]).Source == source)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private Entity CreatePushRequest(Entity target, Entity source)
+    {
+        var sourceRequest = entityManager.GetComponentData<BehaviorRequest>(source);
+        var push = entityManager.CreateEntity();
+        entityManager.AddComponentData(push, new BehaviorRequest
+        {
+            RequestId = new BehaviorRequestId
+            {
+                RuntimeId = new BehaviorRuntimeId { Value = RuntimeWorldEditorUtility.BehaviorRuntimeId },
+                LocalSequence = sourceRequest.RequestId.LocalSequence + 1
+            },
+            Target = target,
+            RequestTypeId = BehaviorMovePushRequestTypes.PushRequest,
+            CreatedTick = 1
+        });
+        entityManager.AddComponentData(push, new BehaviorRequestReadyTick { ReadyTick = 2 });
+        entityManager.AddComponentData(push, new BehaviorPushRequestInput
+        {
+            Direction = new int2(1, 0),
+            SourceEntity = source,
+            SourceRequestId = sourceRequest.RequestId
+        });
+        return push;
     }
 }
 #endif

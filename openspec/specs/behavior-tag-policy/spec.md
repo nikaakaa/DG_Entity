@@ -1,4 +1,4 @@
-# behavior-tag-policy Specification
+﻿# behavior-tag-policy Specification
 
 ## Purpose
 TBD - created by archiving change add-behavior-tag-gate-interrupt-policy. Update Purpose after archive.

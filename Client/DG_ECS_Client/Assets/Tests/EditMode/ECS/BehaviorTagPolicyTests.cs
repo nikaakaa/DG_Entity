@@ -230,7 +230,7 @@ public sealed class BehaviorTagPolicyTests
             serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorProgramRuntimeAdvanceSystem>());
         }
 
-        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRuntimeRequestDeclarationSystemGroup>());
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestDeclarationSystemGroup>());
         serviceGroup.AddSystemToUpdateList(policyGroup);
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorResolverDeclarationCountResetSystem>());
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorResolverDeclarationValidationSystemGroup>());
@@ -307,8 +307,7 @@ public sealed class BehaviorTagPolicyTests
             Target = target,
             RequestTypeId = TestRequestType,
             CreatedTick = 1,
-            Priority = 0,
-            Payload = 0
+            Priority = 0
         });
         return request;
     }

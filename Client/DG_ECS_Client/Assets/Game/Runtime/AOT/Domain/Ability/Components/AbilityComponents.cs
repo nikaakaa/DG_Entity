@@ -47,3 +47,8 @@ public struct MoveDirection : IComponentData
 {
     public GridDirection Value;
 }
+
+public struct PlayerControllerBodySource : IComponentData
+{
+    public Entity SourceEntity;
+}

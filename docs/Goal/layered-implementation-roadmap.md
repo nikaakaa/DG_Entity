@@ -388,7 +388,7 @@ Request_IsConsumedOnce
 
 ### 目标
 
-先解决“谁可以尝试行动”。
+先解决“谁可以占用显式独占执行资源”。
 
 ### 数据
 
@@ -404,6 +404,7 @@ RejectedRequest
 ```text
 父子关系本身不互斥
 claim 冲突才互斥
+claim 不做运动合法性、movement 合成、目标格冲突或 attribute modifier 聚合
 priority 高者优先
 priority 相同用 StableEntityId
 ```
@@ -421,7 +422,7 @@ RejectedRequest 有原因
 ```text
 Arbitration_AllowsNonConflictingClaims
 Arbitration_RejectsConflictingActionSlot
-Arbitration_RejectsConflictingMotionSlot
+Arbitration_RejectsConflictingWeaponSlot
 Arbitration_UsesStableTieBreak
 ```
 
@@ -438,6 +439,7 @@ Arbitration_UsesStableTieBreak
 ```text
 Move
 Push
+Movement 业务族内的 typed reducer
 Multi-cell movement
 Hard group movement
 Rebound
@@ -448,8 +450,9 @@ Blocker check
 ### 规则
 
 ```text
-行为仲裁只决定尝试权
+Claim 只决定显式独占执行资源
 行为后果求解决定移动、push、反弹、绳子和 Body 相关后果
+同 tick 多来源运动融合由 Movement Contribution Reducer 处理，不新增泛化 Channel
 行为后果求解只产出待提交计划，不写权威事实
 自身旧格不算 blocker
 外部 GridBlocker 才阻挡
@@ -485,16 +488,16 @@ Consequence_Rebound_BlocksWhenReverseCellBlocked
 
 ### 目标
 
-多个已求解计划之间再做冲突处理。
+多个已求解并聚合后的最终计划之间再做冲突处理。
 
 ### 规则
 
 ```text
-同一 node 同 tick 不能有两个最终位移计划
-同一 blocking cell 不能被两个外部 blocker 占用
+同一 target 同 tick 不能有两个互斥最终写入计划
+同一 blocking cell 不能被两个外部 blocker 同时占用
 Priority 高者优先
-Priority 相同看 Force
-Force 相同看 StableEntityId
+Priority 相同看 StableSortKey
+StableSortKey 相同看 RequestId
 ```
 
 ### DoD
@@ -529,7 +532,7 @@ Commit 不执行后果求解、不做 Plan Arbitration、不直接恢复 runtime
 ResultEvent / Trace / tick delta 留给后续切片，不混入 v0
 ```
 
-当前实现的 Commit v0 使用 `BehaviorGridPositionCommitPlan`、`BehaviorCommitApplied` 和 `BehaviorGridPositionCommitSystem`。系统显式拒绝同 request 多 plan、同 target 同 tick 多 plan、PlanTick 不匹配、target PendingDestroy、缺少 accepted intent、缺少 GridPosition 或 FromCell 不匹配的计划，不按 ECS query 顺序选择 winner。
+当前实现已迁移到 `BehaviorConsequencePlan` / `BehaviorGridDisplacementEffect` / `BehaviorCommitApplied` / `BehaviorGridPositionCommitSystem`。Commit 不再要求 `BehaviorAcceptedClaimIntent`，只要求 plan 已由 Plan Arbitration accepted，并在写入前重新校验 target 可用性和 FromCell。
 
 ### DoD
 
@@ -788,11 +791,11 @@ GA Result Branch / Program Control Flow
 剩余行为层切片按下面顺序推进：
 
 ```text
-1. Rigid Move Consequence Resolve v0
-   只消费 accepted intent 和 Body 视图，求解 RigidBodyScopeTag 的离散格移动后果；不写事实，不新增独立 Motion 层。
+1. Movement Contribution Reducer / MovePush v0
+   已落地为 BehaviorRequest、resolver 输出、显式方向输入和 Body 视图 -> Movement contribution -> Reducer / Solve -> final GridDisplacement plan 或 ready tick PushRequest；不要求默认 MotionSlot，不写事实，不新增独立 Motion 层。
 
 2. Commit v0
-   已落地为显式 BehaviorGridPositionCommitPlan -> GridPosition 写入 -> request-result lifecycle 回链；Trace / tick delta 后续单独切片。
+   已落地为 accepted BehaviorConsequencePlan + BehaviorGridDisplacementEffect -> GridPosition 写入 -> request-result lifecycle 回链；Trace / tick delta 后续单独切片。
 ```
 
 更早的关系底座已经不再作为“下一刀”重复规划；它们作为 Domain / Relation 与 Behavior Resolver 的前置事实继续被读取。

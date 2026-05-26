@@ -55,10 +55,10 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 
 ## 被谁依赖
 
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 TargetScopedBody / IncidentEdgeScopedBody concrete strategy systems 只读 `BodyMemberOwner<TScope>`、`BodyTag<TScope>` 和 `BodyMember`，把 Actor / Target / candidate member 解析到候选 Body 与成员；后续 push / force / move intent 仍应通过 candidate 进入 claim / motion，而不是直接依赖 Subject。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Rigid body grid displacement rule 只读取 resolver 输出的 Body<RigidBodyScopeTag> 和 BehaviorResolvedMember 作为多 member displacement effect 来源，不写 Body 权威事实或 dirty tag。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 claim、consequence 和 commit。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：MovePushDebug playtest 只创建最小 RigidBody 测试事实，供 Move / Push 调试入口验证现有 Body resolver 链路。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 TargetScopedBody / IncidentEdgeScopedBody concrete strategy systems 只读 `BodyMemberOwner<TScope>`、`BodyTag<TScope>` 和 `BodyMember`，把 Actor / Target / candidate member 解析到候选 Body 与成员；后续 push / force / move 后果通过 resolver output 进入 consequence / plan / commit，只有显式声明的资源锁才进入 claim。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Contribution Reducer 按 resolver 输出的 Body<RigidBodyScopeTag> 聚合同 tick contribution，并读取 BodyMember 生成 grid displacement effect。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 consequence / plan / commit；默认移动冲突不再通过 claim 抢占 Body。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Actor / PushBox / Wall` debug fixture 通过 Relation Protocol 声明 `RigidBodyScopeTag` source，并在需要时创建最小 RigidBody membership，供 Move / Push 调试入口验证现有 Body resolver 链路。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 复用 Body scope、source tag、dirty tag 和 scoped lifecycle 作为底层落地事实。
 
 ## 当前组件
@@ -150,6 +150,8 @@ RelationCrud.RevokeBodySource<TScope>(source)
 
 外部 Behavior / Resolver 不应直接添加或移除 `BodySourceTag<TScope>`，也不应直接写 `BodyDirtyTag<TScope>`。
 
+`PlayerControllerBodySource` 属于 Domain/Ability 的调试输入 source 数据，只说明玩家输入当前指向哪个 Actor / body member。它不是 `BodySourceTag<TScope>`，不会让实体成为 Body source，也不触发 BodyDirty / Body lifecycle。Runtime World Editor 创建或更新该组件时，也不能借它绕过 Relation Protocol 写正式 Body membership；它只允许在自己管理的 `Actor / PushBox / Wall` debug fixture 上通过 `RelationCrud.DeclareBodySource<RigidBodyScopeTag>` 提交 Body source 声明，并在需要时创建或修复最小 `BodyTag<RigidBodyScopeTag> + BodyMember + BodyMemberOwner<RigidBodyScopeTag>`，供 Move / Push 调试链路读取。
+
 Behavior Propagation Resolver 当前只读 Body public facts，具体求解已拆到 concrete strategy systems：
 
 ```text
@@ -225,7 +227,7 @@ scope lifecycle 复用现有 transient event 系统，不新增事件分发路�
 
 ```text
 BodyMember 位移 request / solver / commit
-BehaviorRequest 的 request type / payload 到 resolver marker 的配置生成 / payload 解释
+BehaviorRequest 的 request type / typed declaration 到 resolver marker 的配置生成 / 参数解释
 真实 Health commit、伤害结算或生命值共享事实写入
 Presentation cue 迁移到 Body result
 复杂 Body 合并 / 拆分状态迁移
@@ -235,7 +237,7 @@ Body Result / Event 与 BehaviorRuntime 的 RequestId 回链
 ## 下一步
 
 ```text
-1. 通过独立 OpenSpec 设计 BehaviorRequest 的 request type / payload 到 resolver marker 的配置生成，让行为请求显式声明 strategy marker、`BehaviorResolveScope<TScope>` 和 EdgeFilter marker。
+1. 通过独立 OpenSpec 设计 BehaviorRequest 的 request type / typed declaration 到 resolver marker 的配置生成，让行为请求显式声明 strategy marker、`BehaviorResolveScope<TScope>` 和 EdgeFilter marker。
 2. 新增显式 scope 的 BodyMember 位移 request / result。
 3. 在 Claim / 行为后果求解中消费 resolver candidate。
 4. 将 Presentation cue 接到 Body displacement result。
