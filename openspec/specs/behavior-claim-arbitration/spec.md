@@ -4,7 +4,7 @@
 TBD - created by archiving change add-behavior-claim-arbitration-v0. Update Purpose after archive.
 ## Requirements
 ### Requirement: Claim Arbitration V0
-Behavior claim arbitration SHALL deterministically select winners for conflicting explicit claim candidates and SHALL reject losers. Requests without claim candidates SHALL NOT be rejected by claim arbitration solely because they have no claim work.
+Behavior claim arbitration SHALL deterministically select a winner for conflicting explicit claim candidates and SHALL reject the losers. It SHALL arbitrate attempt / execution resources, not resolved target-cell, write-fact, MoveTarget, or GE effect conflicts that are only known after rule resolve.
 
 #### Scenario: Non-conflicting claims are allowed
 - **GIVEN** two behavior requests produce claims for different resources
@@ -18,11 +18,11 @@ Behavior claim arbitration SHALL deterministically select winners for conflictin
 - **THEN** exactly one request is selected as the winner
 - **AND** the other request is rejected
 
-#### Scenario: Request without claim candidates is skipped
-- **GIVEN** a behavior request has no `BehaviorClaimCandidate`
-- **WHEN** claim arbitration runs
-- **THEN** it does not add `BehaviorAcceptedClaimIntent`
-- **AND** it does not mark the request rejected or failed solely because no claim candidate exists
+#### Scenario: Target cell conflict is not claimed early
+- **GIVEN** two movement requests have no explicit motion claim but later resolve to the same target cell
+- **WHEN** Claim Arbitration runs
+- **THEN** neither request is rejected solely for that future target cell conflict
+- **AND** the conflict is left for Plan Arbitration after rule resolve emits conflict keys
 
 ### Requirement: Claim Arbitration Uses Deterministic Tie Breaks
 Behavior claim arbitration SHALL use deterministic ordering for ties.
@@ -51,7 +51,7 @@ Behavior claim arbitration SHALL use deterministic ordering for ties.
 Behavior claim arbitration SHALL produce rejected request outcomes for losing explicit claims and SHALL forward them to the request-result lifecycle.
 
 #### Scenario: Rejected claim is forwarded
-- **GIVEN** a request loses arbitration for an explicit claim resource
+- **GIVEN** a request loses arbitration
 - **WHEN** arbitration runs
 - **THEN** the request is marked as rejected for later result emission
 - **AND** it is not treated as a successful gameplay request
@@ -61,9 +61,9 @@ Behavior claim arbitration SHALL produce rejected request outcomes for losing ex
 - **WHEN** arbitration runs
 - **THEN** it does not write GridPosition, TreeChild, GraphEdge, BodyMember, or other authority facts
 
-#### Scenario: Missing claim is not a rejected claim
-- **GIVEN** a request has no claim candidate because it declared no claim requirement
-- **WHEN** arbitration runs
-- **THEN** it is not marked with `ArbitrationFailed`
-- **AND** later stages may process it if their own inputs are valid
+#### Scenario: Claim does not create final result directly
+- **GIVEN** a request loses or wins Claim Arbitration
+- **WHEN** Claim Arbitration finishes
+- **THEN** it does not create `BehaviorResult`
+- **AND** final result emission remains owned by request-result lifecycle
 

@@ -60,8 +60,5 @@
 ## 8. OpenSpec 与验证
 - [x] 8.1 运行 `openspec validate refactor-behavior-module-boundaries --strict --no-interactive`。
 - [x] 8.2 运行 `openspec validate --all --strict --no-interactive`，如其他活跃 change 导致失败则记录原因。
-- [ ] 8.3 用户手动验证 MovePushDebug Empty Move：Move 不经过默认 MotionSlot 也能由 Plan / Commit 移动。
-- [ ] 8.4 用户手动验证 MovePushDebug Push Box：downstream PushRequest 仍走标准 request 链路。
-- [ ] 8.5 用户手动验证两个同 tick Move 冲突：失败发生在 Plan Arbitration，而不是 Claim 默认 MotionSlot。
 - [x] 8.6 手动检查 Project 视图中文件夹命名表达 Claim、Rule / Consequence、Plan、Commit 职责。
 

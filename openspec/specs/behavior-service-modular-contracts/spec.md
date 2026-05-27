@@ -27,14 +27,15 @@ Behavior Service SHALL express modular interfaces through ECS component contract
 - **AND** Aggregator naming is not used to imply a generic GE / Attribute / Tag aggregation framework
 
 ### Requirement: Behavior Service Stage Contract
-Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, Resolver, Claim Arbitration, Consequence Resolve, Plan Arbitration, Commit, and Result Lifecycle. DOTS system groups may further split these stages into internal ordering stages, but those internal stages SHALL NOT become separate authority paths or separate behavior entry points. Movement Contribution Reducer is an internal typed reducer inside Consequence Resolve, not a new primary stage and not a GE Aggregator.
+Behavior Service SHALL expose primary behavior stages as Runtime / Request, Request Gate / Declaration, Resolver, Claim, Rule / Consequence Resolve, Plan Arbitration, Commit, and Result Lifecycle. DOTS system groups may further split these stages into internal ordering stages, but those internal stages SHALL NOT become separate authority paths or separate behavior entry points.
 
 #### Scenario: Primary stage order remains explicit
 - **WHEN** Behavior Service systems are inspected
-- **THEN** Runtime / Request runs before Resolver
-- **AND** Resolver runs before Claim Arbitration
-- **AND** Claim Arbitration runs before Consequence Resolve
-- **AND** Consequence Resolve runs before Plan Arbitration
+- **THEN** Runtime / Request runs before Request Gate / Declaration
+- **AND** Request Gate / Declaration runs before Resolver
+- **AND** Resolver runs before Claim
+- **AND** Claim runs before Rule / Consequence Resolve
+- **AND** Rule / Consequence Resolve runs before Plan Arbitration
 - **AND** Plan Arbitration runs before Commit
 - **AND** Commit runs before Result Lifecycle
 
@@ -44,23 +45,27 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **AND** they may add resolver declarations, request parameters, policy data, or claim mapping declarations
 - **AND** they do not resolve targets, create claim candidates, choose claim winners, produce plans, write authoritative facts, or create `BehaviorResult`
 
+#### Scenario: Request gate rejects only approved eligibility failures
+- **WHEN** request gate systems process behavior work
+- **THEN** they may mark requests terminal for approved eligibility failures such as ready tick, tag policy, cooldown, cost, or interrupt policy
+- **AND** they do not infer target cell conflicts, plan conflicts, effect outcomes, or commit success
+
 #### Scenario: Resolver declaration is internal to Resolver
 - **WHEN** resolver declaration, declaration count, or count reset systems run
 - **THEN** they are treated as Resolver internal validation
 - **AND** they do not become a separate behavior layer
 - **AND** they do not write authoritative facts or create `BehaviorResult`
 
-#### Scenario: Claim mapping is internal to Claim Arbitration
+#### Scenario: Claim mapping is internal to Claim
 - **WHEN** claim mapping systems translate resolver output into `BehaviorClaimCandidate`
-- **THEN** they are treated as the candidate build stage inside Claim Arbitration
+- **THEN** they are treated as the candidate build stage inside Claim
 - **AND** they do not add `BehaviorAcceptedClaimIntent`
 - **AND** they do not reject losers, produce consequence plans, write authoritative facts, or create `BehaviorResult`
 
-#### Scenario: Movement reducer is internal to Consequence Resolve
-- **WHEN** Movement Contribution Reducer reduces current tick movement contributions
-- **THEN** it is treated as an internal typed reducer inside Consequence Resolve
-- **AND** it does not become a new primary behavior stage
-- **AND** it does not create an independent behavior entry point, authority write path, or commit path
+#### Scenario: Plan arbitration is separate from Rule resolve
+- **WHEN** a rule resolves a request into proposed plan data
+- **THEN** plan conflict selection is handled by Plan Arbitration
+- **AND** the rule does not choose plan winners by ECS query order
 
 #### Scenario: Behavior authorization is required
 - **WHEN** a Behavior Service stage processes behavior work
@@ -68,7 +73,7 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **AND** it does not process gameplay requests outside the approved tick pipeline
 
 #### Scenario: Current tick flag remains BehaviorVm
-- **WHEN** this stage boundary refactor is implemented
+- **WHEN** this module boundary refactor is implemented
 - **THEN** `TickPipelineFlags.BehaviorVm` remains the authorization flag for the whole Behavior Service stage
 - **AND** the change does not rename the flag to `BehaviorService`
 - **AND** documentation and tests describe the current broader stage meaning
@@ -290,4 +295,66 @@ Behavior Service SHALL use `Pipeline` folders for stable stage contracts and `Mo
 - **WHEN** a module produces an accepted plan or terminal request
 - **THEN** shared Commit and request-result lifecycle systems process the final authority write and result emission
 - **AND** the module does not create `BehaviorResult` directly
+
+### Requirement: Consequence Modules Use ECS Data Contracts
+Concrete Behavior modules SHALL attach to Consequence Resolve through ECS component and buffer contracts, concrete systems, closed generic systems, approved system groups, and optional compile-time generated static catalogs rather than through runtime mutable handler registries, runtime reflection scans, hidden queues, or object references.
+
+#### Scenario: Module extension uses concrete ECS system
+- **WHEN** a new concrete behavior-family module is added to Consequence Resolve
+- **THEN** it is implemented as a concrete ECS system or closed generic ECS system in the approved stage
+- **AND** shared Runtime, Resolver, Claim, Plan Arbitration, Commit, and Result Lifecycle systems do not need runtime knowledge of that module type
+
+#### Scenario: No runtime mutable handler registry is introduced
+- **WHEN** Consequence module contracts are implemented
+- **THEN** there is no runtime mutable `IConsequenceHandler<T>` registry
+- **AND** there is no runtime reflection-based module discovery
+- **AND** there is no hidden singleton queue that bypasses `BehaviorRequest`
+
+#### Scenario: Compile-time generated catalog stays metadata-only
+- **GIVEN** editor or build-time reflection generates a static Consequence module catalog
+- **WHEN** runtime systems consume that catalog
+- **THEN** the catalog is used only for stable ids, request type metadata, effect kind metadata, or configuration lookup
+- **AND** module execution still occurs through approved ECS systems and system groups
+- **AND** the catalog does not execute private commit, result, or authority write paths
+
+#### Scenario: Module folders remain adapters
+- **WHEN** a concrete module contains folders such as `Request`, `Consequence`, or `Presentation`
+- **THEN** those folders describe adapters into shared pipeline stages
+- **AND** they do not define a private behavior pipeline or private commit path
+
+### Requirement: Consequence Module Contract Regression Tests
+Behavior Service modularization SHALL include EditMode regression tests that prove Consequence modules can extend behavior through approved inputs and outputs without bypassing shared authority boundaries.
+
+#### Scenario: Test module emits approved plan
+- **WHEN** a test or concrete module emits a consequence plan from a valid request
+- **THEN** the test verifies the plan reaches Plan Arbitration through `BehaviorConsequencePlan` and conflict keys
+- **AND** the module does not write authority facts directly
+
+#### Scenario: Test module terminal uses lifecycle path
+- **WHEN** a test or concrete module fails a request during Consequence Resolve
+- **THEN** the test verifies it writes `BehaviorRequestTerminal`
+- **AND** final `BehaviorResult` is produced only by request-result lifecycle
+
+#### Scenario: GE is not required for contract tests
+- **WHEN** Consequence module contract tests run
+- **THEN** they do not require `ActiveGameplayEffect`, `OwnedGameplayTag`, `GameplayModifierAggregate`, or GE lifecycle systems
+- **AND** future GE consumption remains a separate approved change
+
+### Requirement: Behavior Module Naming Contract
+Behavior Service folders and Path documents SHALL name modules by their approved stage responsibility rather than by broad or overloaded terms that hide multiple stages.
+
+#### Scenario: Claim folder owns claim concepts
+- **WHEN** behavior claim candidate or claim arbitration code is inspected
+- **THEN** it is located under a Claim module or documented as pending migration to Claim
+- **AND** it is not described as the generic home for all arbitration
+
+#### Scenario: Plan folder owns plan arbitration concepts
+- **WHEN** behavior consequence plan, plan conflict key, or plan arbitration code is inspected
+- **THEN** it is located under a Plan module or documented as pending migration to Plan
+- **AND** Rule / Consequence modules do not own plan winner selection
+
+#### Scenario: GE reservation is non-authoritative
+- **WHEN** future GE / Effect support is reserved in documentation
+- **THEN** the reservation does not create runtime effect facts, modifier application, duration ticking, empty Effect module folders, or authoritative tag / attribute writes
+- **AND** implementation of GE behavior requires a separate approved OpenSpec change
 

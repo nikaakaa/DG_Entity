@@ -2,7 +2,6 @@
 
 ## Purpose
 瀹氫箟 ECS 琛ㄧ幇灞傜殑杈撳叆濂戠害銆乸refab catalog 鍜?materialization 杈圭晫锛屼繚璇佽〃鐜板眰鍙秷璐?presentation view / cue 涓庣儤鐒?prefab锛屼笉鍙嶅悜瑙ｉ噴鎴栧啓鍏?Domain 鏉冨▉浜嬪疄銆?
-
 ## Requirements
 ### Requirement: Presentation Input Contract
 琛ㄧ幇杈撳叆 SHALL 閫氳繃 presentation view / cue 缁勪欢琛ㄨ揪锛涚涓€鐗堝厑璁?EditMode 娴嬭瘯鎴栬皟璇?bootstrap 鎵嬪姩鍒涘缓杩欎簺杈撳叆锛屽悗缁?Service / Behavior SHALL 澶嶇敤鍚屼竴缁勮緭鍏ョ粍浠躲€?
@@ -18,6 +17,7 @@
 - **WHEN** Presentation materialization 绯荤粺鏇存柊
 - **THEN** Presentation 鍙鍙?presentation view / cue 鍜?prefab catalog
 - **AND** Presentation 涓嶇洿鎺ラ亶鍘?Tree銆丷elation Graph 鎴?Body 鏉ョ敓鎴愯〃鐜拌涔?
+
 ### Requirement: ECS Presentation Materialization
 Presentation 灞?SHALL 閫氳繃 ECS-to-ECS materialization 缁存姢琛ㄧ幇瀹炰綋锛屽苟 SHALL NOT 浣跨敤 GameObject proxy 琛ㄧず娓告垙瀹炰綋銆?
 #### Scenario: Node presentation is materialized from view
@@ -39,6 +39,7 @@ Presentation 灞?SHALL 閫氳繃 ECS-to-ECS materialization 缁存姢琛ㄧ幇�
 - **GIVEN** Presentation materialization 绯荤粺鏇存柊 node銆乺elation 鎴?scoped body debug presentation entity
 - **WHEN** 鏇存柊瀹屾垚
 - **THEN** `GridPosition`銆乀ree銆乣GraphEdge`銆乣BodyMember`銆丅ody 鍜?destroy request 绛?domain facts 涓嶄細琚?Presentation 灞傚啓鍏?
+
 ### Requirement: Presentation Prefab Catalog
 琛ㄧ幇灞?SHALL 閫氳繃 Baker 鐑樼剻琛ㄧ幇 prefab catalog锛岃繍琛屾椂 SHALL 鍙疄渚嬪寲 ECS presentation prefab銆?
 #### Scenario: Catalog provides node and relation prefabs
@@ -160,4 +161,35 @@ Behavior node presentation emission SHALL 鍙啓 presentation input state锛�
 - **WHEN** Presentation materialization 鏇存柊
 - **THEN** Presentation 浠嶇劧鍙鍙?presentation view / cue 鍜?prefab catalog
 - **AND** Presentation 涓嶉渶瑕佺煡閬?view 鏉ヨ嚜娴嬭瘯銆乨ebug bootstrap 杩樻槸鐪熷疄 Behavior node presentation emission
+
+### Requirement: Runtime DOTS Easing Consumption
+Presentation SHALL consume the shared runtime DOTS easing function library for presentation-only animation sampling without depending on DOTween, GameObject animation components, managed curve assets, or runtime ECS world access.
+
+#### Scenario: Easing evaluates as a pure numeric function
+- **GIVEN** Presentation or a presentation test provides an easing kind, easing mode, and normalized progress value
+- **WHEN** the easing library evaluates the value
+- **THEN** it returns a deterministic `float`
+- **AND** it does not create, read, or modify ECS entities, components, buffers, `GridPosition`, `LocalTransform`, `SimulationTick`, or `TickPipelineEvent`
+
+#### Scenario: Easing is DOTS friendly
+- **WHEN** developers inspect Presentation animation sampling code
+- **THEN** the API uses unmanaged enum selectors and static numeric functions
+- **AND** it does not require DOTween, `AnimationCurve`, delegates, lambdas, `MonoBehaviour`, or GameObject proxy state
+
+#### Scenario: Progress is clamped for stable sampling
+- **GIVEN** progress is less than 0 or greater than 1
+- **WHEN** the easing library evaluates the value
+- **THEN** progress is clamped to the `[0, 1]` interval before sampling
+- **AND** endpoint results remain stable
+
+#### Scenario: Common easing families are available
+- **WHEN** presentation animation code requests a supported easing kind and mode
+- **THEN** Linear, Quad, Cubic, Quart, Quint, Sine, Expo, Circ, and Back curves can be evaluated
+- **AND** In, Out, and InOut modes are available where the curve kind supports them
+
+#### Scenario: Easing does not become authority
+- **GIVEN** a future presentation interpolation system uses the easing library
+- **WHEN** the visual pose is sampled between two presentation states
+- **THEN** easing output affects only presentation-side visual sampling
+- **AND** Domain facts and Service decisions remain owned by their approved systems
 

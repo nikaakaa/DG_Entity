@@ -17,6 +17,7 @@ TBD - created by archiving change refactor-runtime-folder-by-layer. Update Purpo
 
 - **GIVEN** 涓€涓?AOT 杩愯鏃舵ā鍧楅渶瑕佸悓鏃跺寘鍚?ECS component 鍜?ECS system
 - **WHEN** 璇ユā鍧楀湪鐩綍涓〃杈句唬鐮佺粨鏋?- **THEN** `Components` 鍜?`Systems` 鐩綍浣嶄簬璇ラ鍩熸ā鍧楀唴閮?- **AND** `Component`銆乣System`銆乣Authoring`銆乣Baker` 涓嶄綔涓?AOT 杩愯鏃朵唬鐮佺殑绗竴灞備笟鍔″垎绫?
+
 ### Requirement: AOT Folder Refactor Preserves Runtime Semantics
 
 AOT 鐩綍閲嶆瀯 SHALL preserve existing runtime behavior, assembly identity, ECS system ordering, and authority boundaries.
@@ -90,4 +91,41 @@ Behavior Service runtime code SHALL distinguish stable pipeline code from concre
 - **THEN** it may place adapter systems under its module folder
 - **AND** those systems still run in the shared Behavior Pipeline system groups
 - **AND** the module does not create private Commit, private ResultLifecycle, or private TickPipeline groups
+
+### Requirement: Infrastructure Runtime Math Utilities
+Shared runtime math utilities SHALL live under the Infrastructure layer when they are pure deterministic helpers, do not own gameplay facts, and can be reused by multiple higher layers.
+
+#### Scenario: Easing library is placed in Infrastructure Math
+- **WHEN** the DOTS easing library is implemented
+- **THEN** its runtime code lives under `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Infrastructure/Math`
+- **AND** higher layers may call it as a pure helper
+- **AND** the helper does not create a new Domain, Service, Presentation, TickPipeline, or GameObject proxy path
+
+#### Scenario: Math utility remains non-authoritative
+- **GIVEN** a higher layer calls an Infrastructure math utility
+- **WHEN** the helper returns a sampled numeric value
+- **THEN** the helper does not read or write ECS world state
+- **AND** Commit or concrete rule systems remain the only writers of authority facts
+
+### Requirement: Behavior Module Folder Layout
+Behavior Service runtime folders SHALL express approved module responsibilities for GA runtime, request processing, resolver, claim, consequence resolve, plan, commit, and result lifecycle without changing authority paths. Future GE / Effect support SHALL be documented as a reserved seam only and SHALL NOT create an empty runtime module in this change.
+
+#### Scenario: Behavior folders reflect stage responsibilities
+- **GIVEN** a developer inspects `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior`
+- **WHEN** behavior modules have been migrated
+- **THEN** claim candidate and claim arbitration code is found under a Claim module
+- **AND** plan data and plan arbitration code is found under a Plan module
+- **AND** rule / consequence resolve code is not the owner of plan winner selection
+
+#### Scenario: Folder refactor preserves behavior
+- **GIVEN** Behavior Service files are moved between module folders
+- **WHEN** Unity compiles and EditMode tests run
+- **THEN** ECS component shapes, system ordering, request lifecycle, resolver behavior, claim arbitration, plan arbitration, commit behavior, and result lifecycle remain behaviorally equivalent
+- **AND** no new authority path is created
+
+#### Scenario: Effect reservation does not implement GE
+- **GIVEN** GE / Effect support is mentioned by this module boundary refactor
+- **WHEN** the module boundary refactor is inspected
+- **THEN** it contains no runtime facts, modifier application systems, duration ticking systems, empty Effect module folder, or authoritative tag / attribute writes
+- **AND** GE implementation remains blocked on a separate OpenSpec change
 

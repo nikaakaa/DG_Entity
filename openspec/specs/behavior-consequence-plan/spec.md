@@ -4,22 +4,16 @@
 TBD - created by archiving change add-behavior-consequence-plan-v0. Update Purpose after archive.
 ## Requirements
 ### Requirement: Behavior Consequence Plan Boundary
-Behavior Consequence Plan SHALL be a Service / Behavior stage before commit that turns valid current-tick behavior requests into non-authoritative consequence plans. A concrete consequence rule MAY require explicit claim success when that behavior declares claim resources, but accepted claim intent SHALL NOT be the universal precondition for every consequence plan. Movement-capable behavior MAY first pass through a Movement Contribution Reducer inside Consequence Resolve before final grid displacement plans are generated.
+Behavior Rule / Consequence Resolve SHALL be a Service / Behavior stage between resolver / optional claim and plan arbitration that turns valid behavior requests into non-authoritative consequence plans, downstream approved requests, or terminal outcomes.
 
-#### Scenario: Valid request can enter consequence planning without claim work
-- **GIVEN** a `BehaviorRequest` has passed request gate
-- **AND** resolver output required by the concrete consequence rule is available
-- **AND** the request has no explicit claim requirement
-- **WHEN** consequence resolve systems update
-- **THEN** the concrete rule may create a consequence plan for that request
-
-#### Scenario: Rejected claim does not enter consequence planning
-- **GIVEN** a `BehaviorRequest` has been marked terminal by claim arbitration
-- **WHEN** consequence resolve systems update
-- **THEN** no consequence plan is created for that request
+#### Scenario: Valid resolved request may enter consequence planning
+- **GIVEN** a `BehaviorRequest` is ready, not terminal, and has `BehaviorResolveResult(Succeeded)`
+- **WHEN** a rule supports that request type
+- **THEN** the rule may create a consequence plan even when no explicit claim was required
+- **AND** requests that explicitly required claim resources may still require `BehaviorAcceptedClaimIntent`
 
 #### Scenario: Consequence planning does not write authority facts
-- **GIVEN** a valid current-tick request is processed by consequence resolve
+- **GIVEN** a valid request enters consequence resolve
 - **WHEN** consequence resolve systems produce a plan
 - **THEN** the systems do not write `GridPosition`
 - **AND** the systems do not write `TreeChild`
@@ -28,16 +22,16 @@ Behavior Consequence Plan SHALL be a Service / Behavior stage before commit that
 - **AND** the systems do not write `PendingDestroy`
 
 #### Scenario: Consequence planning may mark terminal failure
-- **GIVEN** a request cannot be resolved into a valid plan
+- **GIVEN** a valid request cannot be resolved into a valid plan
 - **WHEN** consequence resolve systems update
 - **THEN** the original request may receive `BehaviorRequestTerminal`
 - **AND** final `BehaviorResult` creation remains the responsibility of request-result lifecycle
 
-#### Scenario: Movement reducer runs before final movement plan
-- **GIVEN** multiple movement contributions affect the same resolved body in the current tick
-- **WHEN** Consequence Resolve processes movement-capable behavior
-- **THEN** Movement Contribution Reducer may reduce those inputs before any final grid displacement plan is submitted
-- **AND** reducer output does not itself write authoritative facts
+#### Scenario: Consequence planning does not choose plan winners
+- **GIVEN** a rule creates a proposed consequence plan
+- **WHEN** other plans conflict with it
+- **THEN** winner selection is deferred to Plan Arbitration
+- **AND** the rule does not accept or reject plans by comparing unrelated requests
 
 ### Requirement: Behavior Consequence Plan Data
 Behavior Consequence Plan SHALL express request-owned plan identity, plan status, priority, tick, one or more non-authoritative effects, and optional source request associations for plans produced by reduction inputs.
@@ -207,13 +201,17 @@ Behavior Consequence Plan v0 SHALL include a narrow rigid body grid displacement
 - **AND** it does not implement GameplayEffect, Attribute, Tag, or ActiveEffect systems
 
 ### Requirement: Future Complex Rules Use Plan Context
-Future push, rebound, rope, rotate, damage, tag, attribute, and relation rules SHALL extend the unified final plan context or an approved typed reducer before commit rather than creating separate submission or commit paths. Ready-tick cross-tick propagation SHALL create standard downstream behavior requests instead of storing future-tick authority inside the current plan. Future GE, Attribute, Tag, or ActiveEffect aggregation SHALL require separate approval and SHALL NOT be implied by the current Movement Contribution Reducer.
+Future push, rebound, rope, rotate, damage, tag, attribute, GE, and relation rules SHALL extend the unified plan context or approved downstream request flow rather than creating separate submission or commit paths. Ready-tick cross-tick propagation SHALL create standard downstream behavior requests instead of storing future-tick authority inside the current plan.
 
-#### Scenario: Future movement interactions use movement reducer or final plan context
-- **WHEN** future push, rebound, rope, rotate, conveyor, wind, or rooted rules produce movement consequences for the current tick
-- **THEN** they produce movement contributions for Movement Contribution Reducer or use another explicitly approved movement input
-- **AND** final accepted movement still reaches Commit through standard consequence plans and conflict keys
+#### Scenario: Future movement interactions aggregate through plan context
+- **WHEN** future push, rebound, rope, or rotate rules produce consequences for the current request
+- **THEN** they append effects, conflict keys, constraint results, or diagnostics to the unified plan context
 - **AND** they do not directly submit independent plans to commit
+
+#### Scenario: Future GE interactions require approved effect boundary
+- **WHEN** future GE or effect rules need to grant tags, modify attributes, or apply duration effects
+- **THEN** they use an approved Effect / GE boundary introduced by a separate OpenSpec change
+- **AND** they do not write authoritative tag, attribute, or effect facts from the current module-boundary refactor
 
 #### Scenario: Future rule recursion is bounded
 - **WHEN** future rules need same-request recursive interactions such as atomic push chains or rope pulls
@@ -232,11 +230,6 @@ Future push, rebound, rope, rotate, damage, tag, attribute, and relation rules S
 - **THEN** it commits only accepted effects that belong to the current request and tick
 - **AND** it does not commit future downstream request effects from the same plan
 
-#### Scenario: GE aggregation is not implied by movement reducer
-- **WHEN** future GE, Attribute, Tag, or ActiveEffect rules need modifier aggregation or authority writes
-- **THEN** they must be introduced through a separate approved capability
-- **AND** they do not reuse Movement Contribution Reducer as a generic GE Aggregator
-
 ### Requirement: Typed Reducers Before Final Plan Arbitration
 Behavior Consequence Plan SHALL allow typed reducers, such as Movement Contribution Reducer, to merge same-type inputs before final consequence plans are submitted to Plan Arbitration.
 
@@ -250,4 +243,91 @@ Behavior Consequence Plan SHALL allow typed reducers, such as Movement Contribut
 - **WHEN** Attribute, Tag, ActiveGameplayEffect, Damage, Relation, or Destroy aggregation is needed
 - **THEN** it SHALL be introduced by a separate approved OpenSpec change
 - **AND** the Movement Contribution Reducer change does not create a generic reducer framework for those domains
+
+### Requirement: Consequence Module Input Contract
+Behavior Consequence modules SHALL read only approved current-tick inputs when producing non-authoritative consequences.
+
+Approved inputs SHALL include `BehaviorRequest`, request stage filters, `BehaviorResolveResult(Succeeded)`, approved resolver output components, optional `BehaviorAcceptedClaimIntent` for request types that declared explicit claim resources, current `SimulationTick`, approved Domain facts, and approved derived read views. Concrete modules SHALL NOT depend on upstream concrete system instances or hidden queues.
+
+#### Scenario: Module reads standard request and resolver output
+- **GIVEN** a behavior request is ready for Consequence Resolve
+- **AND** resolver output required by a concrete module is available
+- **WHEN** the module runs
+- **THEN** it reads the request and resolver output through ECS components or buffers
+- **AND** it does not call the concrete resolver system that produced them
+
+#### Scenario: Module may require explicit claim only when declared
+- **GIVEN** a request type declares explicit claim resources
+- **WHEN** its Consequence module processes the request
+- **THEN** it may require `BehaviorAcceptedClaimIntent`
+- **AND** request types without explicit claim resources are not rejected solely for missing accepted claim intent
+
+#### Scenario: Future derived views are read-only inputs
+- **GIVEN** a future module reads approved derived views such as GE tag or modifier views
+- **WHEN** it produces a consequence
+- **THEN** those views are treated as read-only inputs
+- **AND** the module does not mutate the source authority behind those views
+
+### Requirement: Consequence Module Output Contract
+Behavior Consequence modules SHALL emit only approved non-authoritative outputs and terminal outcomes.
+
+Approved outputs SHALL include typed reducer inputs, typed reducer outcomes, `BehaviorConsequencePlan`, typed plan effects, `BehaviorPlanConflictKey`, `BehaviorConsequencePlanSource`, approved downstream `BehaviorRequest`, `BehaviorRequestTerminal`, and request-owned diagnostic Trace. Final `BehaviorResult` creation SHALL remain owned by request-result lifecycle.
+
+#### Scenario: Module emits plan through shared plan contract
+- **GIVEN** a concrete module resolves a valid request into a current-tick consequence
+- **WHEN** the consequence can become a proposed plan
+- **THEN** the module writes `BehaviorConsequencePlan`
+- **AND** it writes typed plan effects and conflict keys required by Plan Arbitration
+- **AND** it does not submit a private plan directly to Commit
+
+#### Scenario: Module emits terminal through lifecycle path
+- **GIVEN** a concrete module cannot produce a valid consequence
+- **WHEN** it rejects, blocks, or fails the request
+- **THEN** it writes `BehaviorRequestTerminal`
+- **AND** it does not create `BehaviorResult`
+- **AND** request-result lifecycle remains responsible for final result emission
+
+#### Scenario: Module may emit downstream request
+- **GIVEN** a concrete module needs cross-tick propagation
+- **WHEN** it schedules downstream work
+- **THEN** it creates an approved downstream `BehaviorRequest`
+- **AND** the downstream request must pass through the standard request, resolver, consequence, plan, commit, and result lifecycle stages
+- **AND** the current plan does not store downstream authoritative effects
+
+### Requirement: Consequence Module Authority Boundary
+Behavior Consequence modules SHALL NOT write authoritative world facts or bypass shared behavior stages.
+
+They SHALL NOT write `GridPosition`, `TreeChild`, `GraphEdge`, `BodyMember`, `BodySourceTag<TScope>`, `BodyDirtyTag<TScope>`, `PendingDestroy`, `DestroyRequest`, `BehaviorResult`, `BehaviorRuntime` state, transient event entities, Presentation views or cues, `ActiveGameplayEffect`, `OwnedGameplayTag`, or `GameplayModifierAggregate` unless a separate approved capability explicitly assigns that authority.
+
+#### Scenario: Module does not write authority facts
+- **GIVEN** a concrete Consequence module processes a ready request
+- **WHEN** it emits a consequence, downstream request, or terminal
+- **THEN** it does not write Grid, Tree, Graph, Body, Destroy, BehaviorRuntime, BehaviorResult, GE, transient event, or Presentation authority facts
+
+#### Scenario: Commit remains the authority writer for grid displacement
+- **GIVEN** a Consequence module emits a grid displacement plan
+- **WHEN** the plan later succeeds
+- **THEN** `GridPosition` is written only by Commit
+- **AND** the module itself does not mutate `GridPosition`
+
+#### Scenario: GE authority remains outside Consequence
+- **GIVEN** a future Consequence module needs to apply a Gameplay Effect
+- **WHEN** it produces intent for that work
+- **THEN** it uses an approved GE boundary introduced by a separate OpenSpec change
+- **AND** it does not create or mutate `ActiveGameplayEffect` directly
+
+### Requirement: Consequence Typed Reducer Boundary
+Typed reducers inside Consequence Resolve SHALL be domain-specific input reducers, not a generic aggregation framework.
+
+Movement Contribution Reducer SHALL remain a Movement business-family reducer. Attribute, Tag, Damage, Relation, Destroy, or GE aggregation SHALL require separate approved typed reducers or authority boundaries.
+
+#### Scenario: Movement reducer handles movement inputs only
+- **WHEN** Movement Contribution Reducer processes current-tick inputs
+- **THEN** it reads movement contributions and writes movement reductions or outcomes
+- **AND** it does not aggregate GE modifiers, gameplay tags, damage, relation intents, or destroy requests
+
+#### Scenario: New aggregation domain requires explicit approval
+- **WHEN** a future module needs Attribute, Tag, Damage, Relation, Destroy, or GE aggregation
+- **THEN** it introduces an explicit typed reducer, typed effect, or authority boundary through a separate approved change
+- **AND** it does not reuse Movement Contribution Reducer as a generic aggregator
 
