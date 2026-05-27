@@ -62,7 +62,7 @@ Presentation animation system 只读 `PresentationBodyMotionCue` 和 presentatio
 durationSeconds = max(1, EndTick - StartTick) * SecondsPerTick
 ```
 
-成功平移优先使用 cue 的 tick window。受阻回弹没有真实位移终点时，使用配置中的 `ReboundDurationTicks` 作为视觉反馈窗口，再乘以 `SecondsPerTick`。回弹距离使用配置中的 `ReboundDistanceCells`，默认值只能在配置或 authoring / 测试 fixture 中提供，不能写进 sampler 常量。
+成功平移优先使用 cue 的 tick window；当 plan / request 没有更明确窗口时，bridge 使用配置中的 `TranslateDurationTicks` 写入 cue tick window。受阻回弹没有真实位移终点时，使用配置中的 `ReboundDurationTicks` 作为视觉反馈窗口，再乘以 `SecondsPerTick`。回弹距离使用配置中的 `ReboundDistanceCells`，默认值只能在配置或 authoring / 测试 fixture 中提供，不能写进 sampler 常量。
 
 后续如果不同动作需要不同节奏，应通过 bridge 写入 cue tick window 或通过配置表映射 motion style，不改动画核心。
 
@@ -83,7 +83,7 @@ durationSeconds = max(1, EndTick - StartTick) * SecondsPerTick
 
 ### Decision: 第一版配置来源使用 ECS singleton / authoring
 
-第一版不接新的配置表。`SecondsPerTick`、`ReboundDurationTicks`、`ReboundDistanceCells` 由 `PresentationBodyAnimationTimingConfig` singleton / authoring 提供，测试 fixture 可以使用推荐默认值。
+第一版不接新的配置表。`SecondsPerTick`、`TranslateDurationTicks`、`ReboundDurationTicks`、`ReboundDistanceCells` 由 `PresentationBodyAnimationTimingConfig` singleton / authoring 提供，测试 fixture 可以使用推荐默认值。
 
 推荐默认值只作为配置输入：
 

@@ -12,6 +12,7 @@ Presentation Layer 是 ECS 实体表现 materialization 层。它只消费 prese
 通过烘焙 prefab catalog 统一选择 node / relation 表现 prefab
 让 Runtime World Editor 的 debug node view 走同一套 materialization 链路
 为后续 presentation-only 插值复用通用 RuntimeEasing 数学采样
+为 Body translate / rebound 提供 presentation-only 组合体动画 root
 ```
 
 它不解决：
@@ -25,6 +26,7 @@ Presentation Layer 是 ECS 实体表现 materialization 层。它只消费 prese
 不创建 GameObject proxy
 不保留 MovePushDebugPlaytestConsole 作为表现旁路
 不让 RuntimeEasing 改变当前 materialization 跳格行为
+不让 Body 动画写 GridPosition / BodyMember / BehaviorResult 等权威事实
 ```
 
 ## 当前代码路径
@@ -32,13 +34,20 @@ Presentation Layer 是 ECS 实体表现 materialization 层。它只消费 prese
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Materialization/Components/PresentationComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Materialization/Components/BehaviorPresentationComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Components/PresentationBodyAnimationComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Authoring/PresentationBodyAnimationTimingAuthoring.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/PresentationBodyMotionSampler.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/PresentationBodyAnimationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Authoring/PresentationPrefabCatalogAuthoring.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Bakers/PresentationPrefabCatalogBaker.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Materialization/Systems/PresentationMaterializationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
 Client/DG_ECS_Client/Assets/Game/Editor/MovePushDebugPlaytestSetup.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorPresentationEmissionTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationBodyAnimationTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationSystemTests.cs
 ```
 
@@ -54,6 +63,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationSystemTests.cs
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior / Service 侧复用 Presentation 输入契约，并通过 node emission 发出 `BehaviorPresentationNodeView`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 的表现反馈依赖 Presentation Body motion cue、bridge 和 animation root。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility inspection 只读 `BehaviorPresentationNodeView`、`PresentationSource` 和 `PresentationNodeState`，不创建 presentation view 或 presentation entity。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 palette fixture 可写同 source entity 上的 debug node view 以便现有表现链路读取，但不创建 presentation entity 或 GameObject proxy。
 
@@ -69,7 +79,34 @@ GridPosition + GridPresenceTag + StableEntityId
 
 `PresentationMaterializationSystem` materialize node view 后会检查已有 `PresentationSource + PresentationNodeState`。如果 source 不存在、进入 PendingDestroy、不可用，或已经没有任何可用 `BehaviorPresentationNodeView` 指向该 source，它会销毁对应 node presentation，避免 Cleanup-only 删除后留下可见但不可选的 stale presentation。
 
-`RuntimeEasing` 当前只是可复用数学函数库。Presentation 还没有插值 state 或插值 system，所以 `PresentationMaterializationSystem` 仍然直接把 `GridPosition(x, y)` 映射到 `LocalTransform(x, 0, y)`。
+## 当前 Body 动画流程
+
+```text
+BehaviorCommitApplied + BehaviorGridDisplacementEffect
+-> BehaviorPresentationBodyMotionBridgeSystem
+-> PresentationBodyMotionCue(Translate) + PresentationBodyMotionMember buffer
+-> PresentationMaterializationSystem 先同步最新 node presentation
+-> PresentationBodyAnimationSystem 创建 presentation-only root
+-> member presentation entity 挂到 root 下并保持 local offset
+-> root 按 cue tick window / PresentationBodyAnimationTimingConfig.SecondsPerTick 播放
+-> 完成后释放 ownership，并把 member presentation 对齐最终 presentation pose
+```
+
+```text
+BehaviorMovementSolveOutcome(BlockedByObstacle / BlockedByPushable)
+-> BehaviorPresentationBodyMotionBridgeSystem
+-> PresentationBodyMotionCue(Rebound) + PresentationBodyMotionMember buffer
+-> PresentationBodyAnimationSystem 创建 presentation-only root
+-> root 沿 blocked direction 前探 ReboundDistanceCells 后回到原点
+-> 完成后 member presentation 回到原 presentation pose
+```
+
+`PresentationBodyAnimationTimingConfig` 第一版由 ECS singleton / authoring 写入，包含 `SecondsPerTick`、`TranslateDurationTicks`、`ReboundDurationTicks`、`ReboundDistanceCells`。推荐 `0.12s / 0.10s / 0.25 cell` 只作为配置输入和测试 fixture，不写入 sampler 常量。
+
+`PresentationMaterializationSystem` 在 presentation entity 带 `PresentationBodyAnimationOwnership` 时不覆盖当前播放 transform；ownership 释放后，下一次 materialization 会按 `BehaviorPresentationNodeView` 重新对齐。
+
+`RuntimeEasing` 当前是可复用数学函数库。Body 动画 sampler 复用它计算 eased progress；普通 node materialization 没有 ownership 时仍直接把 `GridPosition(x, y)` 映射到 `LocalTransform(x, 0, y)`。
+
 
 ## 测试清单
 
@@ -77,6 +114,7 @@ GridPosition + GridPresenceTag + StableEntityId
 RuntimeEasingTests
 PresentationSystemTests
 BehaviorPresentationEmissionTests
+PresentationBodyAnimationTests
 RuntimeWorldEditorTests
 MovePushDebugPlaytestTests
 ```

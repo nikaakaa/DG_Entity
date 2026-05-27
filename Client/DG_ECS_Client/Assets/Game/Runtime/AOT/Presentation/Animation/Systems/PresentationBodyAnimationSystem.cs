@@ -1,0 +1,333 @@
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Mathematics;
+using Unity.Transforms;
+
+[UpdateInGroup(typeof(TickEndSystemGroup))]
+[UpdateAfter(typeof(PresentationMaterializationSystem))]
+public partial class PresentationBodyAnimationSystem : SystemBase
+{
+    protected override void OnCreate()
+    {
+        RequireForUpdate<TickPipelineEvent>();
+    }
+
+    protected override void OnUpdate()
+    {
+        if (!SystemAPI.TryGetSingleton<PresentationBodyAnimationTimingConfig>(out var config))
+        {
+            return;
+        }
+
+        var tick = ReadSimulationTick();
+        ConsumePendingCues(config, tick);
+        SampleActiveAnimations(tick);
+        CleanupCompletedAnimations();
+    }
+
+    private void ConsumePendingCues(PresentationBodyAnimationTimingConfig config, uint tick)
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(PresentationBodyMotionCue), typeof(PresentationBodyMotionMember));
+        using var cueEntities = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < cueEntities.Length; i++)
+        {
+            var cueEntity = cueEntities[i];
+
+            if (EntityManager.HasComponent<PresentationBodyMotionCueConsumed>(cueEntity))
+            {
+                continue;
+            }
+
+            var members = EntityManager.GetBuffer<PresentationBodyMotionMember>(cueEntity);
+
+            if (members.Length == 0 || !TryCreateAnimationRoot(cueEntity, members, config, tick, out var root))
+            {
+                EntityManager.AddComponentData(cueEntity, new PresentationBodyMotionCueConsumed
+                {
+                    AnimationRoot = Entity.Null,
+                    Tick = tick
+                });
+                continue;
+            }
+
+            EntityManager.AddComponentData(cueEntity, new PresentationBodyMotionCueConsumed
+            {
+                AnimationRoot = root,
+                Tick = tick
+            });
+        }
+    }
+
+    private bool TryCreateAnimationRoot(
+        Entity cueEntity,
+        DynamicBuffer<PresentationBodyMotionMember> cueMembers,
+        PresentationBodyAnimationTimingConfig config,
+        uint tick,
+        out Entity root)
+    {
+        root = Entity.Null;
+        var cue = EntityManager.GetComponentData<PresentationBodyMotionCue>(cueEntity);
+
+        if (!TryResolveMembers(cue, cueMembers, out var resolvedMembers, out var fromOrigin, out var toOrigin))
+        {
+            return false;
+        }
+
+        root = EntityManager.CreateEntity();
+        EntityManager.AddComponentData(root, new PresentationBodyAnimationRoot
+        {
+            Cue = cueEntity,
+            SourceBody = cue.SourceBody,
+            SourceRequest = cue.SourceRequest,
+            SourceRequestId = cue.SourceRequestId,
+            PlanId = cue.PlanId,
+            MotionKind = cue.MotionKind,
+            Direction = cue.Direction,
+            FromOrigin = fromOrigin,
+            ToOrigin = cue.MotionKind == PresentationBodyMotionKind.Rebound ? fromOrigin : toOrigin,
+            DurationSeconds = cue.MotionKind == PresentationBodyMotionKind.Rebound
+                ? PresentationBodyMotionSampler.CalculateReboundDurationSeconds(config)
+                : PresentationBodyMotionSampler.CalculateDurationSeconds(cue.StartTick, cue.EndTick, config.SecondsPerTick),
+            ElapsedSeconds = 0f,
+            StartTick = cue.StartTick,
+            EndTick = cue.EndTick,
+            EasingKind = RuntimeEasingKind.Sine,
+            EasingMode = RuntimeEasingMode.InOut
+        });
+        EntityManager.AddComponentData(root, LocalTransform.FromPosition(fromOrigin));
+        var rootMembers = EntityManager.AddBuffer<PresentationBodyAnimationMember>(root);
+
+        for (var i = 0; i < resolvedMembers.Length; i++)
+        {
+            rootMembers.Add(resolvedMembers[i]);
+        }
+
+        for (var i = 0; i < resolvedMembers.Length; i++)
+        {
+            SetOwnership(root, resolvedMembers[i]);
+        }
+
+        resolvedMembers.Dispose();
+        return true;
+    }
+
+    private bool TryResolveMembers(
+        PresentationBodyMotionCue cue,
+        DynamicBuffer<PresentationBodyMotionMember> cueMembers,
+        out NativeList<PresentationBodyAnimationMember> resolvedMembers,
+        out float3 fromOrigin,
+        out float3 toOrigin)
+    {
+        resolvedMembers = new NativeList<PresentationBodyAnimationMember>(Allocator.Temp);
+        fromOrigin = GridToWorld(cue.FromOrigin);
+        toOrigin = GridToWorld(cue.ToOrigin);
+
+        for (var i = 0; i < cueMembers.Length; i++)
+        {
+            var cueMember = cueMembers[i];
+            var presentation = cueMember.PresentationEntity;
+
+            if (presentation == Entity.Null)
+            {
+                presentation = FindPresentation(cueMember.SourceEntity);
+            }
+
+            if (!EntityLifecycle.CanUse(EntityManager, cueMember.SourceEntity)
+                || !EntityLifecycle.CanUse(EntityManager, presentation)
+                || !EntityManager.HasComponent<LocalTransform>(presentation)
+                || EntityManager.HasComponent<PresentationBodyAnimationOwnership>(presentation))
+            {
+                resolvedMembers.Dispose();
+                resolvedMembers = default;
+                return false;
+            }
+
+            var originalPosition = EntityManager.GetComponentData<LocalTransform>(presentation).Position;
+            var finalPosition = cue.MotionKind == PresentationBodyMotionKind.Rebound
+                ? originalPosition
+                : GridToWorld(cueMember.ToCell);
+
+            resolvedMembers.Add(new PresentationBodyAnimationMember
+            {
+                SourceEntity = cueMember.SourceEntity,
+                PresentationEntity = presentation,
+                FromCell = cueMember.FromCell,
+                ToCell = cueMember.ToCell,
+                LocalOffset = GridToWorld(cueMember.FromCell) - fromOrigin,
+                OriginalPosition = originalPosition,
+                FinalPosition = finalPosition
+            });
+        }
+
+        return resolvedMembers.Length > 0;
+    }
+
+    private void SampleActiveAnimations(uint tick)
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(PresentationBodyAnimationRoot), typeof(PresentationBodyAnimationMember));
+        using var rootEntities = query.ToEntityArray(Allocator.Temp);
+        var deltaTime = math.max(0f, SystemAPI.Time.DeltaTime);
+
+        for (var i = 0; i < rootEntities.Length; i++)
+        {
+            var rootEntity = rootEntities[i];
+
+            if (EntityManager.HasComponent<PresentationBodyAnimationCompleted>(rootEntity))
+            {
+                continue;
+            }
+
+            var root = EntityManager.GetComponentData<PresentationBodyAnimationRoot>(rootEntity);
+            root.ElapsedSeconds = math.min(root.DurationSeconds, root.ElapsedSeconds + deltaTime);
+            EntityManager.SetComponentData(rootEntity, root);
+
+            var progress = root.DurationSeconds <= 0f ? 1f : root.ElapsedSeconds / root.DurationSeconds;
+            var pose = PresentationBodyMotionSampler.Sample(
+                root.MotionKind,
+                root.FromOrigin,
+                root.ToOrigin,
+                new float2(root.Direction.x, root.Direction.y),
+                progress,
+                root.EasingKind,
+                root.EasingMode,
+                ReadReboundDistance());
+
+            EntityManager.SetComponentData(rootEntity, LocalTransform.FromPosition(pose.Position));
+
+            if (progress >= 1f)
+            {
+                CompleteAnimation(rootEntity, tick);
+            }
+        }
+    }
+
+    private void CompleteAnimation(Entity rootEntity, uint tick)
+    {
+        var root = EntityManager.GetComponentData<PresentationBodyAnimationRoot>(rootEntity);
+        var memberBuffer = EntityManager.GetBuffer<PresentationBodyAnimationMember>(rootEntity);
+        var members = new NativeList<PresentationBodyAnimationMember>(Allocator.Temp);
+
+        for (var i = 0; i < memberBuffer.Length; i++)
+        {
+            members.Add(memberBuffer[i]);
+        }
+
+        for (var i = 0; i < members.Length; i++)
+        {
+            var member = members[i];
+
+            if (!EntityLifecycle.CanUse(EntityManager, member.PresentationEntity))
+            {
+                continue;
+            }
+
+            if (EntityManager.HasComponent<LocalTransform>(member.PresentationEntity))
+            {
+                EntityManager.SetComponentData(member.PresentationEntity, LocalTransform.FromPosition(member.FinalPosition));
+            }
+
+            if (EntityManager.HasComponent<PresentationBodyAnimationOwnership>(member.PresentationEntity))
+            {
+                var ownership = EntityManager.GetComponentData<PresentationBodyAnimationOwnership>(member.PresentationEntity);
+                EntityManager.RemoveComponent<PresentationBodyAnimationOwnership>(member.PresentationEntity);
+
+                if (ownership.HadParent != 0)
+                {
+                    EntityManager.SetComponentData(member.PresentationEntity, new Parent { Value = ownership.PreviousParent });
+                }
+                else if (EntityManager.HasComponent<Parent>(member.PresentationEntity))
+                {
+                    EntityManager.RemoveComponent<Parent>(member.PresentationEntity);
+                }
+            }
+        }
+
+        EntityManager.AddComponentData(rootEntity, new PresentationBodyAnimationCompleted { Tick = tick });
+        EntityManager.SetComponentData(rootEntity, LocalTransform.FromPosition(root.MotionKind == PresentationBodyMotionKind.Rebound ? root.FromOrigin : root.ToOrigin));
+        members.Dispose();
+    }
+
+    private void CleanupCompletedAnimations()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(PresentationBodyAnimationCompleted));
+        using var roots = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < roots.Length; i++)
+        {
+            EntityManager.DestroyEntity(roots[i]);
+        }
+    }
+
+    private void SetOwnership(Entity root, PresentationBodyAnimationMember member)
+    {
+        var hadParent = EntityManager.HasComponent<Parent>(member.PresentationEntity);
+        var previousParent = hadParent
+            ? EntityManager.GetComponentData<Parent>(member.PresentationEntity).Value
+            : Entity.Null;
+
+        EntityManager.AddComponentData(member.PresentationEntity, new PresentationBodyAnimationOwnership
+        {
+            Root = root,
+            LocalOffset = member.LocalOffset,
+            OriginalPosition = member.OriginalPosition,
+            FinalPosition = member.FinalPosition,
+            PreviousParent = previousParent,
+            HadParent = hadParent ? (byte)1 : (byte)0
+        });
+        EntityManager.SetComponentData(member.PresentationEntity, LocalTransform.FromPosition(member.LocalOffset));
+
+        if (hadParent)
+        {
+            EntityManager.SetComponentData(member.PresentationEntity, new Parent { Value = root });
+        }
+        else
+        {
+            EntityManager.AddComponentData(member.PresentationEntity, new Parent { Value = root });
+        }
+    }
+
+    private Entity FindPresentation(Entity source)
+    {
+        using var query = EntityManager.CreateEntityQuery(
+            ComponentType.ReadOnly<PresentationSource>(),
+            ComponentType.ReadOnly<PresentationNodeState>());
+        using var presentations = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < presentations.Length; i++)
+        {
+            var presentation = presentations[i];
+
+            if (EntityManager.GetComponentData<PresentationSource>(presentation).Source == source)
+            {
+                return presentation;
+            }
+        }
+
+        return Entity.Null;
+    }
+
+    private float ReadReboundDistance()
+    {
+        return SystemAPI.TryGetSingleton<PresentationBodyAnimationTimingConfig>(out var config)
+            ? config.ReboundDistanceCells
+            : 0f;
+    }
+
+    private uint ReadSimulationTick()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            return 0;
+        }
+
+        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+    }
+
+    private static float3 GridToWorld(int2 cell)
+    {
+        return new float3(cell.x, 0f, cell.y);
+    }
+}

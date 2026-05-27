@@ -54,7 +54,11 @@ public partial class PresentationMaterializationSystem : SystemBase
             }
 
             SetNodeState(presentation, view);
-            SetTransform(presentation, view.GridPosition);
+
+            if (!EntityManager.HasComponent<PresentationBodyAnimationOwnership>(presentation))
+            {
+                SetTransform(presentation, view.GridPosition);
+            }
         }
     }
 

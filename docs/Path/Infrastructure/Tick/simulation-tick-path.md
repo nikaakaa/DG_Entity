@@ -44,7 +44,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push ready tick gate、declaration、consequence resolve 和 plan arbitration 读取 BehaviorVm 授权；Commit 仍通过 Commit flag 写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在授权 TickPipelineEvent 阶段工作，且 Body lifecycle 需要对应 `BodyDirtyTag<TScope>` 驱动，避免无授权帧或无输入变化时改变 Body。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：BehaviorPresentationNodeEmissionSystem 和 PresentationMaterializationSystem 需要在明确 tick / presentation 更新位置运行；后续 BehaviorPresentationCueBridgeSystem 需要在 TickEnd / EventCleanup 前后的明确顺序运行。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：BehaviorPresentationNodeEmissionSystem、PresentationMaterializationSystem、BehaviorPresentationBodyMotionBridgeSystem 和 PresentationBodyAnimationSystem 需要在明确 tick / presentation 更新位置运行；body animation cue 必须在 EventCleanup 前被消费。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 Plan Arbitration 之后、request-result lifecycle 之前。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect Apply / Expire / Remove / View rebuild 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权运行，duration 使用 SimulationTick。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 只通过 TickDriverRequest 请求 TickPipeline，不直接写 SimulationTick 或 TickPipelineEvent。
@@ -211,6 +211,22 @@ PresentationMaterializationSystem
 -> 晚于 BehaviorPresentationNodeEmissionSystem
 -> 只消费 presentation view / cue 和 prefab catalog；第一版允许测试手动创建 view / cue
 
+BehaviorPresentationBodyMotionBridgeSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 晚于 PresentationMaterializationSystem，早于 PresentationBodyAnimationSystem
+-> Commit flag 下把 BehaviorCommitApplied + BehaviorGridDisplacementEffect 投影为 PresentationBodyMotionCue(Translate)
+-> BehaviorVm flag 下把 BlockedByObstacle / BlockedByPushable outcome 投影为 PresentationBodyMotionCue(Rebound)
+-> 只写 presentation cue / bridge 去重标记，不写 GridPosition / plan status / BehaviorResult
+
+PresentationBodyAnimationSystem
+-> TickEndSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> 晚于 BehaviorPresentationBodyMotionBridgeSystem
+-> 消费 PresentationBodyMotionCue，创建 presentation-only animation root
+-> 播放期间只写 presentation entity transform / ownership，完成后释放 ownership
+
+
 BehaviorResultResolveSystem
 -> TickServiceSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
@@ -281,7 +297,7 @@ BehaviorPresentationRelationView / BehaviorPresentationBodyView<TScope> emission
 -> RequireForUpdate<TickPipelineEvent>
 -> 后续单独从 Relation / Body public facts 发出 relation / body debug presentation view
 
-BehaviorPresentationCueBridgeSystem
+BehaviorPresentationCueBridgeSystem / BehaviorPresentationBodyMotionBridgeSystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 在 EventCleanupSystem 前桥接 transient events 或 behavior result 为 presentation cue
@@ -367,6 +383,7 @@ BehaviorRequestLifecycle_WaitsWithoutBehaviorVmFlag
 BehaviorPropagationResolver_WaitsWithoutBehaviorVmFlag
 GridSpatialIndex_WaitsWithoutAuthorizedTickPipelineEvent
 BehaviorPresentationNodeEmission_WaitsWithoutAuthorizedTickFlag
+PresentationBodyAnimationTests
 BehaviorCommit_WaitsWithoutCommitFlag
 RuntimeDebugTickButton_CreatesTickDriverRequest
 ```

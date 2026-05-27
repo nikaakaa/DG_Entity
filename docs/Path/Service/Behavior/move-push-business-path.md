@@ -17,6 +17,7 @@ Movement Core 聚合并求解 movement outcome
 CanMove outcome 生成当前 request 的 GridDisplacement plan 和 source association
 BlockedByPushable outcome 由 MovePush handler 创建后续 ready tick PushRequest
 Commit 仍是 GridPosition 的唯一权威写入口
+Presentation bridge 只把 commit 成功和 blocked outcome 投影为 Body translate / rebound cue
 ```
 
 该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，当前不消费 GE、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。
@@ -39,9 +40,14 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/M
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Components/BehaviorPlanComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Components/PresentationBodyAnimationComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/PresentationBodyAnimationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/MovePushDebugPlayerControl.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorMovePushTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationBodyAnimationTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.cs
 ```
@@ -59,6 +65,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Move / Push 通过 Movement Contribution Reducer 完成同 tick movement contribution 聚合、blocker solve、CanMove plan build 和 BlockedByPushable outcome handling。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Move / Push 的 CanMove outcome 复用当前 final plan / effect / conflict key 契约；downstream push 位移不写入当前 request plan。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Move / Push 的真实 GridPosition 写入只通过 accepted GridDisplacement plan 进入 Behavior Commit。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Move / Push 的表现反馈只通过 BehaviorPresentationBodyMotionBridgeSystem 投影 PresentationBodyMotionCue，不让 Presentation 直接读取 movement reducer / solve / plan / commit 内部状态。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
 
 ## 被谁依赖
@@ -79,6 +86,8 @@ Move 到空格
 -> Movement Plan Build 生成当前 request 的 BehaviorConsequencePlan + BehaviorGridDisplacementEffect + BehaviorPlanConflictKey
 -> plan arbitration accepted
 -> Commit 写 actor / body member 的 GridPosition
+-> Presentation bridge 从 applied GridDisplacement effect 投影 Translate cue
+-> Presentation Body animation root 播放组合体平移
 ```
 
 ```text
@@ -90,6 +99,16 @@ Move 命中 PushBox
 -> 添加 BehaviorPushRequestInput / BehaviorPushRequestDedupeKey / BehaviorPushCausalitySample
 -> 当前 MoveRequest 终止为 Succeeded / PushRequestCreated
 -> 当前 MoveRequest 不写 downstream displacement plan
+-> Presentation bridge 从 BlockedByPushable outcome 投影 source Body Rebound cue
+-> Rebound 只前探回原点，不改变 source GridPosition
+```
+
+```text
+Move 命中 Wall / 非 Pushable blocker
+-> Movement Solve 写 BlockedByObstacle outcome
+-> source request blocked terminal
+-> Presentation bridge 投影 source Body Rebound cue
+-> Rebound 只写 presentation transform / ownership，不写 GridPosition
 ```
 
 ```text
@@ -179,6 +198,7 @@ SameBodySameTickSameDirectionContributionsCreateOnePlanAndCommitCompletesSources
 SameBodyOpposingContributionsNeutralizeWithoutPlan
 SameBodyPerpendicularContributionsAreUnresolvedWithoutDiagonalWinner
 MovementCorePushableOutcomeDoesNotCreatePushRequestUntilMovePushHandlerRuns
+PresentationBodyAnimationTests
 RequestCoreFolderDoesNotContainMovePushSpecificImplementation
 MovementCoreFolderDoesNotContainMovePushSpecificImplementation
 ConsequenceResolveGroupOrdersMovementProducerReducerSolveAndHandlers

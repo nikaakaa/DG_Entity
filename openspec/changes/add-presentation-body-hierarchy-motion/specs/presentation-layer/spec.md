@@ -89,6 +89,13 @@ Presentation body animation SHALL derive playback seconds from configurable tick
 - **THEN** duration seconds equals at least one tick window multiplied by `SecondsPerTick`
 - **AND** no hard-coded translate duration seconds are used by the sampler
 
+#### Scenario: Translate fallback tick window is configurable
+- **GIVEN** a committed movement plan has no more specific presentation tick window
+- **AND** `PresentationBodyAnimationTimingConfig.TranslateDurationTicks` is configured
+- **WHEN** the presentation bridge creates a `Translate` cue
+- **THEN** the cue end tick is derived from the configured translate duration ticks
+- **AND** the sampler still derives seconds from cue ticks and `SecondsPerTick`
+
 #### Scenario: Rebound duration is configurable by ticks
 - **GIVEN** a `Rebound` body motion cue is created for blocked movement
 - **AND** `PresentationBodyAnimationTimingConfig.ReboundDurationTicks` and `SecondsPerTick` are configured

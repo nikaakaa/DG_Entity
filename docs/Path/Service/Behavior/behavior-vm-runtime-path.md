@@ -106,6 +106,8 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/M
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRuntimeKernelTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorResultRuntimePolicyTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorProgramRuntimeFoundationTests.cs
@@ -258,6 +260,8 @@ BehaviorGridPositionCommitSystem
 ```text
 BehaviorPresentationNodeEmissionSystem
 BehaviorPresentationNodeView
+BehaviorPresentationBodyMotionBridgeSystem
+BehaviorPresentationBodyMotionBridgeEmitted
 ```
 
 `BehaviorClaimResourceKind` 第一版只包含：
@@ -655,12 +659,14 @@ BodySourceTag<TScope>
 BodyDirtyTag<TScope>
 PendingDestroy
 DestroyRequest
-TransientEventWriter
+TransientEventWriter（除已批准的 Presentation bridge 只创建 presentation cue 外）
 BehaviorResult
 GameplayTag authoritative facts
 ```
 
 `BehaviorPresentationNodeEmissionSystem` 是 Behavior / Service 到 Presentation 输入契约的发射系统。它只从 `GridPosition + GridPresenceTag + StableEntityId` 和 `EntityLifecycle.CanUse` 读取 public facts，在 source entity 上写 `BehaviorPresentationNodeView`，并在 source 不再符合条件时移除该 view。它不创建 presentation entity，不写 Domain 权威事实，不创建 `BehaviorResult`，也不恢复 runtime。
+
+`BehaviorPresentationBodyMotionBridgeSystem` 是已批准的 Presentation bridge。它读取 commit 后的 `BehaviorCommitApplied + BehaviorGridDisplacementEffect` 和 blocked movement outcome，只创建 `PresentationBodyMotionCue` / member buffer 与 bridge 去重标记；它不改变 `GridPosition`、plan status、request terminal 或 `BehaviorResult`，也不让 Presentation 直接读取 movement reducer / solve / plan / commit 内部组件。
 
 Commit 是当前行为链路中唯一已落地的 `GridPosition` 事实写入口。Runtime、request ready tick gate、declaration、resolver、claim candidate、claim arbitration、consequence resolve、plan arbitration、policy 和 request-result lifecycle 仍不得写 `GridPosition`。
 Consequence Resolve 和 Plan Arbitration 只能写 plan / effect / conflict key / terminal 状态，把可提交事实留给 Commit。
@@ -792,6 +798,7 @@ BehaviorPresentationNodeEmission_RemovesViewWhenEntityNoLongerEligible
 BehaviorPresentationNodeEmission_WaitsWithoutAuthorizedTickFlag
 BehaviorPresentationNodeEmission_DoesNotWriteDomainFacts
 PresentationMaterialization_ConsumesEmittedNodeView
+PresentationBodyAnimationTests
 ```
 
 ## 手动端到端验证
