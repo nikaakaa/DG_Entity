@@ -565,51 +565,62 @@ CommitDelta_CanRestorePreviousSnapshot
 
 ### 目标
 
-建立小 GAS 的基础。
+建立小 GAS 的基础，但按可落地的玩法服务层分阶段推进。第一阶段先补 Gameplay Effect v0，让持续状态、granted tag 和简单 modifier 能作为 `Service/Gameplay` 下的权威玩法状态存在；Ability、Attribute、Damage、Cost、Cooldown 和 periodic executor 后续再分层接入。
 
 ### 范围
 
 ```text
-Tag
-Attribute
-Effect
-Event
-AbilityState
-Cooldown
-Cost
-Interrupt
+GameplayEffectSpec static provider
+GameplayEffectApplyRequest
+ActiveGameplayEffect
+GameplayEffectRemoveRequest
+SimulationTick duration
+GameplayTag id
+OwnedGameplayTag derived view
+int modifier
+GameplayModifierAggregate derived view
 ```
 
 ### 规则
 
 ```text
-Tag 不是唯一状态系统
-Attribute 存数值
-Effect 表达持续修改
-Event 表达一次性事件
-Ability 有生命周期
-打断有窗口和优先级
+ActiveGameplayEffect 是 Service/Gameplay 权威玩法状态
+Apply / Remove 必须走 request + ActiveGameplay tick
+Tag 用 id 表达，v0 只做精确匹配，层级查询后续再做
+Modifier v0 只做 deterministic int Add / Override
+Owned tag / modifier aggregate 是派生视图，不是来源事实
+GE v0 不自动创建 BehaviorRequest
+GE v0 不直接写 Grid / Tree / Graph / Body / Presentation 事实
+Behavior / Relation / MovePush 读取 GE 派生视图，不按具体 GE spec 写业务规则
 ```
 
 ### DoD
 
 ```text
-tag 条件能阻止 ability
-attribute 能作为 cost
-effect 能 grant/block tag
-ability 能 casting / active / recovery
-高 interrupt priority 能打断低优先级行为
+apply request 在 ActiveGameplay tick 创建 active effect
+缺少 ActiveGameplay 时 apply request 等待
+finite duration 到 tick 后过期
+DurationTicks = 0 不自动过期
+remove request 能移除 active effect
+effect active 时 grant tag，过期后 tag contribution 消失
+多个 effect grant 同 tag 时使用 count 聚合
+Add modifier 求和
+Override modifier 用 priority + stable tie-break 选择
+GE lifecycle 不写 Grid / Tree / Graph / Body / BehaviorRequest
 ```
 
 ### 测试
 
 ```text
-Ability_BlockedByTag
-Ability_PaysAttributeCost
-Effect_GrantsTagWhileActive
-Ability_TransitionsCastingActiveRecovery
-Interrupt_HigherPriorityInterruptsInWindow
-Interrupt_FailsOutsideWindow
+GameplayEffectApply_WaitsWithoutActiveGameplay
+GameplayEffectApply_CreatesActiveEffect
+GameplayEffectDuration_ExpiresAtSimulationTick
+GameplayEffectDuration_ZeroIsInfinite
+GameplayEffectRemove_RemovesActiveEffect
+GameplayEffectTagView_CountsSharedGrantedTags
+GameplayEffectModifierView_SumsAddModifiers
+GameplayEffectModifierView_SelectsOverrideDeterministically
+GameplayEffectLifecycle_DoesNotWriteGridTreeGraphBodyOrBehaviorRequest
 ```
 
 ## Layer 11: Runtime Builder / Compiler

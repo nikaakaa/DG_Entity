@@ -439,19 +439,17 @@ Event：一次性事件
 State：明确生命周期状态
 ```
 
-后续 GameplayEffect 应接近 UE GAS 的语义：GE 产生 `GameplayEffectSpec`、modifier、tag operation 或 active effect operation；Attribute / Tag 使用对应 Aggregator 或 typed plan 聚合；Commit 才写权威 Attribute、GameplayTag 或 ActiveGameplayEffect fact。GE 不直接查格子、不直接求 push 链、不直接写 `GridPosition`。
+后续 GameplayEffect 应接近 UE GAS 的语义：GE 产生 `GameplayEffectSpec`、active effect、granted tag 和 modifier contribution。`ActiveGameplayEffect` 属于 `Service/Gameplay/Effect` 权威玩法状态，由 GE lifecycle 在 ActiveGameplay 授权 tick 中创建、过期和移除；`OwnedGameplayTag` 与 modifier aggregate 是从 active effect 派生的查询视图。GE 不直接查格子、不直接求 push 链、不直接写 `GridPosition`、`GraphEdge` 或 `BodyMember`。
 
 推荐链路：
 
 ```text
-GameplayAbility / BehaviorRequest
--> GameplayEffectSpec
--> GameplayEffectExecutionCalculation
--> Attribute / Tag / ActiveEffect modifier
--> AttributeAggregator / TagAggregator
--> AttributePlan / TagPlan / ActiveGameplayEffectPlan
--> Plan Arbitration
--> Commit
+GameplayAbility / BehaviorRuntime / Debug input
+-> GameplayEffectApplyRequest
+-> Service/Gameplay/Effect lifecycle
+-> ActiveGameplayEffect
+-> OwnedGameplayTag / ModifierAggregate derived view
+-> Behavior / Relation / Presentation 只读视图
 ```
 
 Movement 业务族可以读取 GE 带来的 tag / attribute / modifier，例如 Rooted、MoveSpeed、PushPower、PushWeight，但 Move / Push / Conveyor / Wind 的空间求解仍属于 Consequence / Movement，不把 GE 变成第二套运动系统。

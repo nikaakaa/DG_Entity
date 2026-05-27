@@ -19,7 +19,7 @@ BlockedByPushable outcome 由 MovePush handler 创建后续 ready tick PushReque
 Commit 仍是 GridPosition 的唯一权威写入口
 ```
 
-该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，不实现 GE、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。
+该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，当前不消费 GE、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。
 
 ## 当前代码路径
 
@@ -59,6 +59,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Move / Push 通过 Movement Contribution Reducer 完成同 tick movement contribution 聚合、blocker solve、CanMove plan build 和 BlockedByPushable outcome handling。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Move / Push 的 CanMove outcome 复用当前 final plan / effect / conflict key 契约；downstream push 位移不写入当前 request plan。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Move / Push 的真实 GridPosition 写入只通过 accepted GridDisplacement plan 进入 Behavior Commit。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
 
 ## 被谁依赖
 
@@ -148,7 +149,7 @@ PushRequest 后续失败，不自动回滚 MoveRequest
 AtomicPushChain
 PushBackfill
 Conveyor / Wind / Rooted 的正式 movement producer
-GameplayEffect / Attribute / Tag / ActiveEffect
+GE 派生 MovementPermission / PushWeight 读取
 PushWeight / MovementPermission
 结构化 Trace
 source request 等待 downstream request 成败

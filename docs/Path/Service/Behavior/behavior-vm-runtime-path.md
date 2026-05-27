@@ -138,6 +138,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorTagPolicyTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Move / Push consequence resolve 读取 GridPosition 与 GridSpatialIndex 查询目标 cell blocker；CurrentGridCell 只在显式 claim mapper 声明时作为当前格资源锁候选。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Behavior / Service 侧复用 Presentation 输入契约，当前通过 BehaviorPresentationNodeEmissionSystem 发出 node presentation view，Presentation 本体不读取 Behavior 内部状态。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Runtime / Request / Resolver / optional Claim 链路把有效 request 交给 Consequence Plan；Plan 只写 plan / effect / terminal，不写权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Behavior Runtime 只把 GE 视为并列 Service/Gameplay 权威状态；后续 Behavior 可以申请 apply request 或读取派生视图，但不拥有 active effect 生命周期。
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation 复用 BehaviorPresentation*View 和 Presentation*Cue 输入契约，并消费 BehaviorPresentationNodeEmissionSystem 发出的 node view。
@@ -403,7 +404,7 @@ Move / Push / Conveyor / Wind / 已批准的 movement 参数或规则来源
 -> Commit 写 GridPosition
 ```
 
-GameplayEffect 后续应接近 UE GAS：GE 产生 `GameplayEffectSpec`、modifier、tag operation 或 active effect operation；Attribute / Tag 使用对应 Aggregator 或 typed plan 聚合；Commit 才写权威 Attribute、GameplayTag 或 ActiveGameplayEffect fact。GE 可以影响 Rooted、MoveSpeed、PushPower、PushWeight 等 movement 参数，但不直接查格子、不直接求 push 链、不直接写 `GridPosition`。
+GameplayEffect 后续应接近 UE GAS：GE 产生 `GameplayEffectSpec`、`ActiveGameplayEffect`、granted tag 和 modifier contribution。`ActiveGameplayEffect` 属于 `Service/Gameplay/Effect` 权威玩法状态，由 GE lifecycle 在 ActiveGameplay 授权 tick 中创建、过期和移除；owned tag 与 modifier aggregate 是从 active effect 派生的查询视图。GE 可以影响 Rooted、MoveSpeed、PushPower、PushWeight 等 movement 参数，但不直接查格子、不直接求 push 链、不直接写 `GridPosition`、`GraphEdge` 或 `BodyMember`。
 
 Behavior Consequence Plan v0 已单独记录在 `docs/Path/Service/Behavior/behavior-consequence-plan-path.md`。它位于 resolver / optional claim arbitration 和 commit 之间，只把有效 request 求解为非权威 plan / effect / conflict key 或 terminal failure；第一版只实现 rigid body grid displacement rule，不实现 rebound / rope / rotate。
 
@@ -664,7 +665,7 @@ GameplayTag authoritative facts
 Commit 是当前行为链路中唯一已落地的 `GridPosition` 事实写入口。Runtime、request ready tick gate、declaration、resolver、claim candidate、claim arbitration、consequence resolve、plan arbitration、policy 和 request-result lifecycle 仍不得写 `GridPosition`。
 Consequence Resolve 和 Plan Arbitration 只能写 plan / effect / conflict key / terminal 状态，把可提交事实留给 Commit。
 
-GE / Effect 当前只是未来模块 seam，不属于 GA Runtime、Resolver、Claim 或 Plan Arbitration 的现有事实路径。本路径没有 `GameplayEffect` runtime fact、modifier、duration、attribute 写入，也没有空 Effect 目录；后续 GE 必须通过单独 OpenSpec 接入 GameplayEffectSpec / Execution / Aggregator / Plan / Commit 或权威 tag / attribute fact。
+GE / Effect 已作为 `Service/Gameplay/Effect` 独立路径落地，仍不属于 GA Runtime、Resolver、Claim 或 Plan Arbitration 的私有事实。Behavior Runtime 当前不写 `ActiveGameplayEffect`、不聚合 modifier、不管理 duration，也不自动从 GE 创建 BehaviorRequest；后续只应通过 approved apply request 或读取 owned tag / modifier aggregate 派生视图接入。
 
 `CurrentGridCell` candidate 只在显式 mapper 声明时读取 member 的现有 `GridPosition.Value` 表达当前 cell 坐标资源锁候选；cell 默认不是 entity，因此 `CurrentGridCell` 使用 `ResourceCell`，`ResourceEntity` 为 `Entity.Null`。它不代表目标格求解；真正目标格、push、rebound、多格移动和 blocker 检查属于后续行为后果求解。该阶段仍属于 Service / Behavior 内部规则求解，不是独立 Motion 层。
 
@@ -672,7 +673,7 @@ GE / Effect 当前只是未来模块 seam，不属于 GA Runtime、Resolver、Cl
 
 ```text
 1. Trace v0：解释 request / claim / consequence / commit / push-created 的成功或失败原因，不作为权威事实来源。
-2. 完整 GameplayTag / Effect 接入：用权威 tag fact 或快照替换当前 BehaviorTagPolicyObservedTag 测试视图。
+2. 完整 GameplayTag / Effect 消费接入：用 `OwnedGameplayTag` / modifier aggregate 或后续权威 tag fact 替换当前 BehaviorTagPolicyObservedTag 测试视图。
 3. MovementPermission / PushWeight：把 PushableTag 的最小 v1 语义扩展为完整推动权限和力量规则。
 ```
 

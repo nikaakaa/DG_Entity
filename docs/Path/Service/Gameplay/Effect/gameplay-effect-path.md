@@ -1,0 +1,239 @@
+# Gameplay Effect 路径
+
+## 目的
+
+Gameplay Effect v0 是 `Service/Gameplay/Effect` 下的权威玩法状态路径，用于表达目标身上的持续效果、granted tag 和简单 modifier。
+
+它解决：
+
+```text
+GameplayEffectApplyRequest
+-> ActiveGameplay 授权 tick
+-> ActiveGameplayEffect
+-> target owned tag count / modifier aggregate 派生视图
+-> ExpireTick 或 GameplayEffectRemoveRequest
+-> EntityLifecycle 清理 active effect entity
+```
+
+GE v0 不属于 Behavior Runtime 私有状态，不自动创建 `BehaviorRequest`，不写 Grid / Tree / Graph / Body / Presentation 权威事实。
+
+## 当前代码路径
+
+```text
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Components/GameplayEffectComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Spec/GameplayEffectSpecProvider.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectSystemGroups.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectApplySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectLifecycleSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectViewRebuildSystem.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayEffectTests.cs
+```
+
+## 依赖了谁
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Gameplay Effect 组件、系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Gameplay Effect 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Effect`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Apply / expire / remove / view rebuild 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时处理，duration 使用 SimulationTick。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：GE 通过 EntityLifecycle.CanUse 判断 target / active effect 可用性，并用 EntityLifecycle.TryRequestDestroy 清理 expired / removed active effect entity。
+
+## 被谁依赖
+
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime 只把 GE 视为并列 Service/Gameplay 权威状态；后续 Behavior 可以申请 apply request 或读取派生视图，但不拥有 active effect 生命周期。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement 后续如需 Rooted / PushWeight 等 GE 派生参数，只能读取 GE 派生视图或经过批准的 typed producer，不复用 Movement Reducer 作为 GE aggregator。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
+
+## 当前组件
+
+```text
+GameplayEffectSpecId
+GameplayTagId
+GameplayModifierChannelId
+GameplayModifierOp
+GameplayEffectApplyRequest
+ActiveGameplayEffect
+ActiveGameplayEffectState
+GameplayEffectRemoveRequest
+GameplayEffectRuntimeState
+GameplayEffectViewDirty
+ActiveGameplayEffectGrantedTag
+ActiveGameplayEffectModifier
+OwnedGameplayTag
+GameplayModifierAggregate
+GameplayEffectSpec
+GameplayEffectModifierSpec
+GameplayEffectStaticSpecRegistry
+```
+
+## 当前系统
+
+```text
+GameplayEffectSystemGroup
+GameplayEffectApplySystem
+GameplayEffectLifecycleSystem
+GameplayEffectViewRebuildSystem
+```
+
+`GameplayEffectSystemGroup` 挂在 `TickServiceSystemGroup`，早于 Behavior request gate。当前 Behavior 系统没有读取 GE 视图，因此该顺序只提供后续稳定边界，不改变现有 Behavior 链路。
+
+## 当前流程
+
+Apply：
+
+```text
+GameplayEffectApplyRequest
+-> ActiveGameplay tick
+-> static registry 读取 GameplayEffectSpec
+-> EntityLifecycle.CanUse 校验 target
+-> 创建 ActiveGameplayEffect
+-> 复制 spec granted tags 到 ActiveGameplayEffectGrantedTag
+-> 复制 spec modifiers 到 ActiveGameplayEffectModifier
+-> 写 StartTick / ExpireTick / ActiveEffectId
+-> 标记 target GameplayEffectViewDirty
+-> 销毁 apply request entity
+```
+
+无 `ActiveGameplay` flag 时，apply request 保留。missing spec 或 unavailable target 会在 ActiveGameplay 授权 tick 中 deterministic 消费，但不创建 active effect 或派生视图。
+
+Duration：
+
+```text
+DurationTicks > 0 -> ExpireTick = StartTick + DurationTicks
+DurationTicks = 0 -> ExpireTick = 0，表示无限持续
+SimulationTick >= ExpireTick -> active effect State = Expired
+```
+
+Remove：
+
+```text
+GameplayEffectRemoveRequest(ActiveEffect)
+-> ActiveGameplay tick
+-> active effect State = Removed
+-> 标记 target dirty
+-> EntityLifecycle.TryRequestDestroy(active effect, "GameplayEffect")
+-> 销毁 remove request entity
+```
+
+View rebuild：
+
+```text
+GameplayEffectViewDirty target
+-> 扫描 ActiveGameplayEffect(State = Active, Target = target)
+-> 聚合 ActiveGameplayEffectGrantedTag 到 OwnedGameplayTag(Tag, Count)
+-> 聚合 ActiveGameplayEffectModifier 到 GameplayModifierAggregate
+-> 移除 GameplayEffectViewDirty
+```
+
+Tag v0 只做精确 id 聚合，不做层级查询。
+
+Modifier v0 规则：
+
+```text
+Add -> 同 channel int 求和
+Override -> priority 高者胜
+priority 相同 -> spec id 小者胜
+spec id 相同 -> active effect id 小者胜
+```
+
+## 设计边界
+
+GE v0 可以写：
+
+```text
+ActiveGameplayEffect
+ActiveGameplayEffectGrantedTag
+ActiveGameplayEffectModifier
+OwnedGameplayTag
+GameplayModifierAggregate
+GameplayEffectRuntimeState
+GameplayEffectViewDirty
+DestroyRequest(active effect only, through EntityLifecycle.TryRequestDestroy)
+```
+
+GE v0 可以读：
+
+```text
+SimulationTick
+TickPipelineEvent
+GameplayEffectApplyRequest
+GameplayEffectRemoveRequest
+GameplayEffectStaticSpecRegistry
+PendingDestroy / EntityLifecycle.CanUse
+```
+
+GE v0 不能写：
+
+```text
+GridPosition
+TreeChild
+GraphEdge
+BodyMember
+BodySourceTag<TScope>
+BodyDirtyTag<TScope>
+BehaviorRequest
+BehaviorResult
+BehaviorRuntime state
+TransientEventTag / transient event entity
+Presentation cue / view
+```
+
+`OwnedGameplayTag` 和 `GameplayModifierAggregate` 是派生视图，不是来源事实。来源事实是 `ActiveGameplayEffect` 加静态 spec provider 中的 spec 数据。
+
+`GameplayEffectStaticSpecRegistry` 是 v0 provider。后续 Luban 只替换 provider，不改变 active effect、tag view 和 modifier aggregate runtime 语义。
+
+## 当前问题
+
+```text
+static registry 是临时 provider，还没有 Luban 配置源。
+active effect 清理当前只发 DestroyRequest，真实销毁仍等待 Cleanup 授权 tick。
+view rebuild 当前按 dirty target 全量扫描 active effects，尚未做增量索引。
+OwnedGameplayTag / GameplayModifierAggregate 还没有被 Behavior / Relation / Presentation 正式消费。
+没有 stack / refresh / replace / immunity / dispel query。
+没有 Attribute base/current、damage、heal、cost、cooldown。
+没有 periodic / triggered executor，GE 不会自动创建 BehaviorRequest。
+```
+
+## 下一步
+
+```text
+1. 后续接 Luban provider 时保持当前 spec provider 边界。
+2. 后续 Behavior / Movement 读取 Rooted / PushWeight 时，只读 OwnedGameplayTag / GameplayModifierAggregate，不按 concrete spec id 写规则。
+3. 后续 Relation bridge 读取 GE tag / intent 后，必须通过 Relation Protocol 创建 GraphEdge，不由 GE 直接写 Relation。
+4. 如需 stack / refresh / replace、periodic executor、Attribute 或 cooldown，单独 OpenSpec。
+```
+
+## 测试清单
+
+```text
+GameplayEffectApply_WaitsWithoutActiveGameplay
+GameplayEffectApply_CreatesActiveEffect
+GameplayEffectApply_MissingSpecConsumesWithoutActiveEffect
+GameplayEffectApply_UnavailableTargetConsumesWithoutActiveEffect
+GameplayEffectDuration_ExpiresAtSimulationTick
+GameplayEffectDuration_ZeroIsInfinite
+GameplayEffectTagView_CountsSharedGrantedTags
+GameplayEffectTagView_RemovingOneEffectKeepsRemainingContribution
+GameplayEffectTagView_ExactTagDoesNotMatchParentId
+GameplayEffectModifierView_SumsAddModifiers
+GameplayEffectModifierView_SelectsHighestPriorityOverride
+GameplayEffectModifierView_TieBreaksBySpecThenActiveEffectId
+GameplayEffectRemove_RemovesActiveEffectAndUpdatesViews
+GameplayEffectLifecycle_DoesNotWriteGridTreeGraphBodyOrBehaviorRequest
+```
+
+## 手动端到端验证
+
+```text
+1. 在测试 world 或临时调试入口注册一个 GameplayEffectSpec，包含 DurationTicks、一个 tag 和一个 modifier。
+2. 创建 target entity。
+3. 创建 GameplayEffectApplyRequest(SpecId, Source, Instigator, Target)。
+4. 推进一次包含 ActiveGameplay 的 tick。
+5. 确认 active effect entity 存在，ActiveGameplayEffect.Target 指向 target，StartTick 等于当前 SimulationTick。
+6. 确认 target 上有 OwnedGameplayTag，count 为 1。
+7. 确认 target 上有 GameplayModifierAggregate，Add / Override 结果符合 spec。
+8. 再应用一个授予同 tag 的 effect，确认 tag count 变为 2。
+9. 推进到 finite duration 的 ExpireTick 或创建 GameplayEffectRemoveRequest。
+10. 推进 ActiveGameplay tick，确认对应 active effect 状态变为 Expired / Removed，并创建 DestroyRequest。
+11. 确认 target 上 tag count 和 modifier aggregate 只移除该 active effect 的贡献。
+12. 推进 Cleanup tick，确认 active effect entity 通过 DeferredDestroySystem 进入 PendingDestroy / 后续销毁。
+13. 全程确认没有写 GridPosition / TreeChild / GraphEdge / BodyMember / BehaviorRequest / Presentation view。
+```

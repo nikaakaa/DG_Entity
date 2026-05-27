@@ -46,6 +46,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：BehaviorPresentationNodeEmissionSystem 和 PresentationMaterializationSystem 需要在明确 tick / presentation 更新位置运行；后续 BehaviorPresentationCueBridgeSystem 需要在 TickEnd / EventCleanup 前后的明确顺序运行。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 Plan Arbitration 之后、request-result lifecycle 之前。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect Apply / Expire / Remove / View rebuild 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权运行，duration 使用 SimulationTick。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 只通过 TickDriverRequest 请求 TickPipeline，不直接写 SimulationTick 或 TickPipelineEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Full / Presentation / Cleanup Tick 按钮只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 的自动 Full Tick 只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
@@ -263,6 +264,13 @@ BehaviorGridPositionCommitSystem
 -> 成功时只写 GridPosition、BehaviorCommitApplied、plan Applied 状态和 BehaviorRequestTerminal(Succeeded)
 -> 失败时只写 BehaviorRequestTerminal(Failed, CommitFailed)
 -> 不执行后果求解，不创建 BehaviorResult，不恢复 runtime，不创建 transient event
+
+GameplayEffectApplySystem / GameplayEffectLifecycleSystem / GameplayEffectViewRebuildSystem
+-> TickServiceSystemGroup / GameplayEffectSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> Apply / expire / remove / view rebuild 仅当 Flags 包含 ActiveGameplay 时消费请求和刷新派生视图
+-> DurationTicks 读取 SimulationTick.Value 计算 StartTick / ExpireTick
+-> Expired / Removed active effect 只通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，真实销毁仍等待 Cleanup
 ```
 
 后续表现输入接入：

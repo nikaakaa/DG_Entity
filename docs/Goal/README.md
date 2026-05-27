@@ -36,3 +36,18 @@ Commit 或具体规则系统才写权威事实
 ```text
 docs/Goal/Presentation/runtime-world-editor-goal.md
 ```
+
+当前 Domain 目标：
+
+```text
+docs/Goal/Domain/Grid/grid-spatial-index-goal.md
+docs/Goal/Domain/Relation/tree-entity-goal.md
+docs/Goal/Domain/Relation/relation-graph-goal.md
+docs/Goal/Domain/Relation/body-goal.md
+```
+
+当前 Gameplay Service 目标：
+
+```text
+docs/Goal/Service/Gameplay/Effect/gameplay-effect-goal.md
+```

@@ -45,6 +45,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：scoped Body 成员、对应 scope 的传播边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 延迟销毁。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 使用 EntityLifecycle.CanUse 判断 source 可用性，Graph destroy 仍通过 GraphLifecycleSystem 和 Deferred Destroy 落地。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 EntityLifecycle.CanUse 判断 plan target 可用性，target PendingDestroy 时只让 request 进入 CommitFailed，不直接写 PendingDestroy 或 DestroyRequest。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 通过 EntityLifecycle.CanUse 判断 target / active effect 可用性，并通过 EntityLifecycle.TryRequestDestroy 清理 expired / removed active effect entity。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug destroy 只通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，不直接 DestroyEntity 或写 PendingDestroy；RuntimeDebugEntityDestroySystem 必须早于 DeferredDestroySystem 执行。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Delete Request 复用 runtime debug destroy request，后续通过 EntityLifecycle.TryRequestDestroy 和 Deferred Destroy 落地；删除后只请求 Cleanup，由 Presentation 清理 PendingDestroy source 对应的 stale node presentation。
 
@@ -139,6 +140,7 @@ Tree subtree delete 还没有真正接入 Deferred Destroy
 非法 DestroyRequest 目前只消费，不产生 rejected event / trace
 后续新外部入口需要统一使用 EntityLifecycle.CanUse / TryRequestDestroy
 RuntimeDebugEntityDestroySystem 已接入 EntityLifecycle.TryRequestDestroy
+GameplayEffectLifecycleSystem 已接入 EntityLifecycle.TryRequestDestroy 清理 inactive active effect
 ```
 
 ## 下一步

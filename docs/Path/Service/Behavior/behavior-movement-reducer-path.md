@@ -54,6 +54,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorConsequencePlanTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Movement Contribution Reducer 复用 BehaviorRequest、ready tick gate、declaration、resolver output、terminal 和 request-result lifecycle 契约；Claim 不是默认 movement 合成入口。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Movement Plan Build 只把 CanMove outcome 转成现有 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey 和 BehaviorConsequencePlanSource。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Movement Contribution Reducer 只产出最终 GridDisplacement plan，真实 GridPosition 写入仍由 Behavior Commit 完成。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Movement 后续如需 Rooted / PushWeight 等 GE 派生参数，只能读取 GE 派生视图或经过批准的 typed producer，不复用 Movement Reducer 作为 GE aggregator。
 
 ## 被谁依赖
 
@@ -230,7 +231,7 @@ PushRequestCreated
 ```text
 v0 只支持 cardinal movement，不做 diagonal 求解。
 v0 不实现 Conveyor / Wind / Rooted 或 GE 派生 movement 参数的正式 producer。
-GE / Attribute / Tag Aggregator 仍是未来独立 proposal 的范围；当前 reducer 不能被当作通用 GE Aggregator 复用。
+GE v0 已提供 `OwnedGameplayTag` 和 `GameplayModifierAggregate` 派生视图；当前 reducer 仍不读取这些视图，也不能被当作通用 GE / Attribute / Tag Aggregator 复用。
 当前 contribution / reduction / source buffer 按 tick 过滤，尚未做长期 buffer 压缩。
 neutralized / unresolved 的 detail 仍是 terminal detail 文本，结构化 Trace 尚未实现。
 BlockedByPushable 仍采用分 tick PushRequest 链，不实现 AtomicPushChain 或 PushBackfill。
@@ -240,7 +241,7 @@ BlockedByPushable 仍采用分 tick PushRequest 链，不实现 AtomicPushChain 
 
 ```text
 1. 如需 Rooted / Conveyor / Wind，分别新增具体 producer，只产出 Movement contribution，不新增 plan / commit 旁路。
-2. 如需 GE 派生 movement modifier，先设计 GameplayEffectSpec / modifier / Attribute 或 Tag Aggregator / fact，再作为 movement 参数或 contribution 来源接入。
+2. 如需 GE 派生 movement modifier，先通过独立 change 设计从 `OwnedGameplayTag` / `GameplayModifierAggregate` 到 movement 参数或 contribution 来源的读取边界。
 3. 如需 AtomicPushChain / PushBackfill，单独 OpenSpec 定义 request result 和 plan / commit 语义。
 4. Trace v0 记录 contribution 来源、reduction 结果、solve outcome 和 plan / push request 创建原因。
 5. 如 contribution buffer 需要长时运行压缩，单独补当前 tick cleanup 或 fixed-size storage 策略。
