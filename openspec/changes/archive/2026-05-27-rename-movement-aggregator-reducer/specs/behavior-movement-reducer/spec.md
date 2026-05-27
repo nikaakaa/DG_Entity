@@ -1,4 +1,4 @@
-## ADDED Requirements
+## MODIFIED Requirements
 
 ### Requirement: Movement Contribution Reducer Boundary
 Movement Contribution Reducer SHALL be a typed Service / Behavior / Movement mechanism for reducing current tick `BehaviorMovementContribution` inputs before final grid displacement plans are generated. It SHALL NOT be a GE / GAS Aggregator, generic Channel abstraction, independent Motion layer, EventBus, hidden queue, or authority write path.
@@ -23,6 +23,8 @@ Movement Contribution Reducer SHALL be a typed Service / Behavior / Movement mec
 - **THEN** Reducer has not written `GridPosition`
 - **AND** it has not written Tree, Graph, Body, Destroy, GameplayTag authority facts, or `BehaviorResult`
 - **AND** final authority writes remain owned by approved Commit or concrete authority rule systems
+
+## ADDED Requirements
 
 ### Requirement: Movement Contribution Reducer Determinism
 Movement Contribution Reducer SHALL reduce cardinal same-body, same-tick movement contributions deterministically and produce at most one reduction result for that body and tick.

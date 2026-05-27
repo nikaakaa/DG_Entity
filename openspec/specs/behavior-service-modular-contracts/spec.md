@@ -4,7 +4,7 @@
 TBD - created by archiving change refactor-behavior-service-modular-contracts. Update Purpose after archive.
 ## Requirements
 ### Requirement: DOTS Modular Interface Boundary
-Behavior Service SHALL express modular interfaces through ECS component contracts, system group stages, generic constraints, and closed generic systems rather than requiring runtime C# interface dispatch as the primary boundary.
+Behavior Service SHALL express modular interfaces through ECS component contracts, system group stages, generic constraints, and closed generic systems rather than requiring runtime C# interface dispatch as the primary boundary. Module names SHALL describe their approved domain role and SHALL NOT reuse broader architecture terms when that would reserve unimplemented concepts such as GE Aggregator.
 
 #### Scenario: Module depends on component contract
 - **WHEN** a Behavior Service module consumes upstream data
@@ -21,15 +21,19 @@ Behavior Service SHALL express modular interfaces through ECS component contract
 - **THEN** they do not store authoritative state
 - **AND** they do not introduce a runtime registry, reflection scan, event bus, or parallel request entry
 
+#### Scenario: Movement reduction uses reducer naming
+- **WHEN** the movement module reduces `BehaviorMovementContribution` inputs
+- **THEN** the primary system and docs use Movement Contribution Reducer naming
+- **AND** Aggregator naming is not used to imply a generic GE / Attribute / Tag aggregation framework
+
 ### Requirement: Behavior Service Stage Contract
-Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, Resolver, Claim Arbitration, Consequence Resolve, Plan Arbitration, Commit, and Result Lifecycle. DOTS system groups may further split these stages into internal ordering stages, including typed reducers such as Movement Contribution Reducer inside Consequence Resolve, but those internal stages SHALL NOT become separate authority paths or separate behavior entry points.
+Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, Resolver, Claim Arbitration, Consequence Resolve, Plan Arbitration, Commit, and Result Lifecycle. DOTS system groups may further split these stages into internal ordering stages, but those internal stages SHALL NOT become separate authority paths or separate behavior entry points. Movement Contribution Reducer is an internal typed reducer inside Consequence Resolve, not a new primary stage and not a GE Aggregator.
 
 #### Scenario: Primary stage order remains explicit
 - **WHEN** Behavior Service systems are inspected
 - **THEN** Runtime / Request runs before Resolver
 - **AND** Resolver runs before Claim Arbitration
 - **AND** Claim Arbitration runs before Consequence Resolve
-- **AND** typed reducers such as Movement Contribution Reducer run inside Consequence Resolve before final plan arbitration
 - **AND** Consequence Resolve runs before Plan Arbitration
 - **AND** Plan Arbitration runs before Commit
 - **AND** Commit runs before Result Lifecycle
@@ -38,7 +42,7 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **WHEN** request build / declaration systems process a `BehaviorRequest`
 - **THEN** they are treated as an internal Runtime / Request stage
 - **AND** they may add resolver declarations, request parameters, policy data, or claim mapping declarations
-- **AND** they do not resolve targets, create claim candidates, choose claim winners, produce movement contributions, produce plans, write authoritative facts, or create `BehaviorResult`
+- **AND** they do not resolve targets, create claim candidates, choose claim winners, produce plans, write authoritative facts, or create `BehaviorResult`
 
 #### Scenario: Resolver declaration is internal to Resolver
 - **WHEN** resolver declaration, declaration count, or count reset systems run
@@ -50,7 +54,13 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **WHEN** claim mapping systems translate resolver output into `BehaviorClaimCandidate`
 - **THEN** they are treated as the candidate build stage inside Claim Arbitration
 - **AND** they do not add `BehaviorAcceptedClaimIntent`
-- **AND** they do not reject losers, produce movement contributions, produce consequence plans, write authoritative facts, or create `BehaviorResult`
+- **AND** they do not reject losers, produce consequence plans, write authoritative facts, or create `BehaviorResult`
+
+#### Scenario: Movement reducer is internal to Consequence Resolve
+- **WHEN** Movement Contribution Reducer reduces current tick movement contributions
+- **THEN** it is treated as an internal typed reducer inside Consequence Resolve
+- **AND** it does not become a new primary behavior stage
+- **AND** it does not create an independent behavior entry point, authority write path, or commit path
 
 #### Scenario: Behavior authorization is required
 - **WHEN** a Behavior Service stage processes behavior work
@@ -58,8 +68,8 @@ Behavior Service SHALL expose seven primary behavior stages: Runtime / Request, 
 - **AND** it does not process gameplay requests outside the approved tick pipeline
 
 #### Scenario: Current tick flag remains BehaviorVm
-- **WHEN** Movement Contribution Reducer is implemented inside Behavior Service
-- **THEN** `TickPipelineFlags.BehaviorVm` remains the authorization flag for Behavior Service stages before Commit
+- **WHEN** this stage boundary refactor is implemented
+- **THEN** `TickPipelineFlags.BehaviorVm` remains the authorization flag for the whole Behavior Service stage
 - **AND** the change does not rename the flag to `BehaviorService`
 - **AND** documentation and tests describe the current broader stage meaning
 
@@ -280,3 +290,4 @@ Behavior Service SHALL use `Pipeline` folders for stable stage contracts and `Mo
 - **WHEN** a module produces an accepted plan or terminal request
 - **THEN** shared Commit and request-result lifecycle systems process the final authority write and result emission
 - **AND** the module does not create `BehaviorResult` directly
+

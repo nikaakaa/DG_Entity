@@ -26,66 +26,61 @@ Behavior Move / Push v1 SHALL implement push propagation as ready-tick downstrea
 - **AND** it does not introduce a request holding path separate from `BehaviorRequest`
 
 ### Requirement: Move Request Consequence
-Move requests SHALL produce Movement contributions for one-step grid movement. Movement Contribution Reducer and Movement Core solve SHALL later create a grid displacement plan or abstract outcome; MovePush-specific handling SHALL create ready-tick downstream PushRequest only from pushable outcomes.
+Move requests SHALL resolve movement consequences through the standard resolver, Movement Contribution Reducer, movement solve, consequence plan, plan arbitration, commit, and result lifecycle path. Move requests SHALL NOT require default `MotionSlot` or `CurrentGridCell` claim candidates to express grid displacement conflicts.
 
 #### Scenario: Move into empty cell creates displacement plan
 - **GIVEN** a Move request has resolved its target rigid body
-- **AND** it produced a supported Movement contribution
-- **AND** Movement Contribution Reducer produced a non-zero reduction
 - **AND** its target grid cells are empty
-- **WHEN** Movement plan build runs from a `CanMove` outcome
-- **THEN** the reduction produces a grid displacement consequence plan
+- **AND** the request has no terminal state
+- **WHEN** consequence resolve runs
+- **THEN** the request produces a grid displacement consequence plan
 - **AND** commit later writes `GridPosition` only if the plan is accepted
 
 #### Scenario: Move into non-pushable blocker is blocked
-- **GIVEN** a Move request contribution resolves to a reduction that would enter a cell occupied by a non-pushable blocker
-- **WHEN** Movement Core solve runs
+- **GIVEN** a Move request would enter a cell occupied by a non-pushable blocker
+- **WHEN** consequence resolve runs
 - **THEN** no displacement plan is generated for that move
-- **AND** affected Move request sources are marked blocked through the standard request lifecycle path
+- **AND** the request is marked blocked through the standard request lifecycle path
 
 #### Scenario: Move into pushable blocker creates downstream push
-- **GIVEN** a Move request contribution resolves to a reduction that would enter a cell occupied by a pushable blocker
-- **WHEN** Movement Core solve and MovePush blocked-by-pushable handling run
-- **THEN** Movement Core produces a pushable-blocked outcome
-- **AND** MovePush handling creates a downstream Push request with ready tick metadata
+- **GIVEN** a Move request would enter a cell occupied by a pushable blocker
+- **WHEN** consequence resolve runs
+- **THEN** the source Move request creates a downstream Push request with ready tick metadata
 - **AND** the source Move request does not directly write the downstream displacement
 
 #### Scenario: Move is not pre-empted by default motion claim
 - **GIVEN** two Move requests resolve to the same body or target cell in the same tick
 - **WHEN** claim candidate and claim arbitration stages run
 - **THEN** they are not rejected solely by default `MotionSlot` or `CurrentGridCell` candidates
-- **AND** same-subject movement inputs are resolved by Movement Contribution Reducer before final plan arbitration
+- **AND** any grid displacement conflict is resolved later by movement reduction and plan conflict keys
 
 ### Requirement: Push Request Consequence
-Push requests SHALL produce Movement contributions for their push subject. Movement Contribution Reducer and Movement Core solve SHALL later create a grid displacement plan or abstract outcome; MovePush-specific handling SHALL create next ready-tick downstream PushRequest only from pushable outcomes.
+Push requests SHALL resolve movement consequences through the standard resolver, Movement Contribution Reducer, movement solve, consequence plan, plan arbitration, commit, and result lifecycle path. Push requests SHALL NOT require default `MotionSlot` or `CurrentGridCell` claim candidates to express grid displacement conflicts.
 
 #### Scenario: Push into empty cell creates displacement plan
 - **GIVEN** a ready Push request has resolved its push subject body
-- **AND** it produced a supported Movement contribution
-- **AND** Movement Contribution Reducer produced a non-zero reduction
 - **AND** the target cells are empty
-- **WHEN** Movement plan build runs from a `CanMove` outcome
+- **WHEN** consequence resolve runs
 - **THEN** it produces a grid displacement consequence plan for the push subject
 - **AND** commit later writes `GridPosition` only if the plan is accepted
 
 #### Scenario: Push into non-pushable blocker is blocked
-- **GIVEN** a Push request contribution resolves to a reduction that would move into a non-pushable blocker
-- **WHEN** Movement Core solve runs
+- **GIVEN** a ready Push request would move into a non-pushable blocker
+- **WHEN** consequence resolve runs
 - **THEN** no displacement plan is generated
-- **AND** affected Push request sources are marked blocked through the standard lifecycle path
+- **AND** the Push request is marked blocked through the standard lifecycle path
 
 #### Scenario: Push into pushable blocker creates next push
-- **GIVEN** a Push request contribution resolves to a reduction that would move into another pushable blocker
-- **WHEN** Movement Core solve and MovePush blocked-by-pushable handling run
-- **THEN** Movement Core produces a pushable-blocked outcome
-- **AND** MovePush handling creates the next downstream Push request with ready tick metadata
+- **GIVEN** a ready Push request would move into another pushable blocker
+- **WHEN** consequence resolve runs
+- **THEN** it creates the next downstream Push request with ready tick metadata
 - **AND** it does not store the next push displacement in the current request plan
 
 #### Scenario: Push is not pre-empted by default motion claim
 - **GIVEN** multiple Push-producing sources affect the same body or cell in the same tick
 - **WHEN** claim candidate and claim arbitration stages run
 - **THEN** they are not rejected solely by default `MotionSlot` or `CurrentGridCell` candidates
-- **AND** same-subject movement inputs are resolved by Movement Contribution Reducer before final plan arbitration
+- **AND** current v1 resolves same-body movement inputs through Movement Contribution Reducer before final grid displacement conflicts reach plan arbitration
 
 ### Requirement: Downstream Push Request Timing
 Downstream push requests SHALL be standard `BehaviorRequest` entities with an explicit ready tick and SHALL be re-evaluated against the authority facts that exist when the request runs.
@@ -162,12 +157,12 @@ Move / Push v1 SHALL express cross-tick behavior through ECS data components and
 ### Requirement: Player Input Enters Move Push Through Standard Move Request
 Move / Push debugging SHALL accept player direction input only by creating standard Move behavior requests from an approved ability/player control source. Player input SHALL NOT create a second movement path.
 
-#### Scenario: Player source creates move requests
-- **GIVEN** one or more `PlayerControllerBodySource` components point at valid movable source entities
+#### Scenario: Player source creates move request
+- **GIVEN** `PlayerControllerBodySource` points at a valid movable source entity
 - **AND** Debug PlayerControl receives a cardinal direction
 - **WHEN** the input bridge submits movement
-- **THEN** it creates a `BehaviorRequest(Move)` with `MoveDirection` for each valid controlled source
-- **AND** each request continues through Move / Push declaration, resolver, Movement Contribution Reducer, Plan Arbitration, Commit, and result lifecycle
+- **THEN** it creates `BehaviorRequest(Move)` with `MoveDirection`
+- **AND** the request continues through Move / Push declaration, resolver, Movement Contribution Reducer, Plan Arbitration, Commit, and result lifecycle
 
 #### Scenario: Player input does not bypass push handling
 - **GIVEN** the controlled source attempts to move into a pushable blocker
@@ -197,3 +192,4 @@ Move / Push request type identity, typed push request input, downstream push ded
 - **AND** they do not create final consequence plans
 - **AND** they do not create downstream push requests
 - **AND** they do not write authoritative world facts
+
