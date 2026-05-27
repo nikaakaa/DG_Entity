@@ -2,8 +2,7 @@
 using Unity.Entities;
 using Unity.Mathematics;
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
-[UpdateAfter(typeof(BehaviorMovementContributionReducerSystem))]
+[UpdateInGroup(typeof(BehaviorConsequenceRuleSystemGroup))]
 public partial class BehaviorMovementSolveSystem : SystemBase
 {
     protected override void OnCreate()
@@ -248,6 +247,17 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             EntityManager.AddComponentData(subjectBody, outcome);
         }
 
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            reduction.RepresentativeRequestEntity,
+            tick,
+            BehaviorTraceStage.MovementSolve,
+            ToTraceKind(status),
+            ToTraceReason(status),
+            new FixedString64Bytes(status.ToString()),
+            blocker,
+            reduction.Direction);
+
         if (EntityManager.HasComponent<BehaviorMovementSolveOutcomeGenerated>(subjectBody))
         {
             EntityManager.SetComponentData(subjectBody, new BehaviorMovementSolveOutcomeGenerated { Tick = tick });
@@ -304,6 +314,14 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             return;
         }
 
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.MovementSolve,
+            resultKind == BehaviorResultKind.Blocked ? BehaviorTraceKind.Blocked : BehaviorTraceKind.Failed,
+            reason,
+            new FixedString64Bytes(detail));
         EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
         {
             ResultKind = resultKind,
@@ -324,6 +342,40 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
 
         return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+    }
+
+    private static BehaviorTraceKind ToTraceKind(BehaviorMovementSolveOutcomeStatus status)
+    {
+        switch (status)
+        {
+            case BehaviorMovementSolveOutcomeStatus.CanMove:
+                return BehaviorTraceKind.Resolved;
+            case BehaviorMovementSolveOutcomeStatus.BlockedByObstacle:
+            case BehaviorMovementSolveOutcomeStatus.BlockedByPushable:
+                return BehaviorTraceKind.Blocked;
+            case BehaviorMovementSolveOutcomeStatus.Neutralized:
+                return BehaviorTraceKind.Neutralized;
+            case BehaviorMovementSolveOutcomeStatus.Unresolved:
+                return BehaviorTraceKind.Unresolved;
+            default:
+                return BehaviorTraceKind.Failed;
+        }
+    }
+
+    private static BehaviorRequestTerminalReason ToTraceReason(BehaviorMovementSolveOutcomeStatus status)
+    {
+        switch (status)
+        {
+            case BehaviorMovementSolveOutcomeStatus.BlockedByObstacle:
+            case BehaviorMovementSolveOutcomeStatus.BlockedByPushable:
+            case BehaviorMovementSolveOutcomeStatus.Neutralized:
+                return BehaviorRequestTerminalReason.ConsequenceBlocked;
+            case BehaviorMovementSolveOutcomeStatus.Unresolved:
+            case BehaviorMovementSolveOutcomeStatus.Invalid:
+                return BehaviorRequestTerminalReason.ConsequenceFailed;
+            default:
+                return BehaviorRequestTerminalReason.None;
+        }
     }
 
     private static void AddUnique(NativeList<Entity> members, Entity member)

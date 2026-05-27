@@ -165,7 +165,14 @@ public sealed class BehaviorServiceModularContractTests
         });
         entityManager.AddComponentData(request, new BehaviorServiceModularTestConsequencePlanInput());
         var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
-        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequencePlanSystem>());
+        var inputGroup = world.CreateSystemManaged<BehaviorConsequenceInputSystemGroup>();
+        inputGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorConsequenceRequestReadySystem>());
+        inputGroup.SortSystems();
+        var planBuildGroup = world.CreateSystemManaged<BehaviorConsequencePlanBuildSystemGroup>();
+        planBuildGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequencePlanSystem>());
+        planBuildGroup.SortSystems();
+        consequenceGroup.AddSystemToUpdateList(inputGroup);
+        consequenceGroup.AddSystemToUpdateList(planBuildGroup);
         consequenceGroup.SortSystems();
         var arbitration = world.CreateSystemManaged<BehaviorPlanArbitrationSystem>();
         SetTick(61, TickPipelineFlags.BehaviorVm);
@@ -204,7 +211,14 @@ public sealed class BehaviorServiceModularContractTests
         });
         entityManager.AddComponentData(request, new BehaviorServiceModularTestConsequenceFailureInput());
         var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
-        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequenceFailureSystem>());
+        var inputGroup = world.CreateSystemManaged<BehaviorConsequenceInputSystemGroup>();
+        inputGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorConsequenceRequestReadySystem>());
+        inputGroup.SortSystems();
+        var ruleGroup = world.CreateSystemManaged<BehaviorConsequenceRuleSystemGroup>();
+        ruleGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequenceFailureSystem>());
+        ruleGroup.SortSystems();
+        consequenceGroup.AddSystemToUpdateList(inputGroup);
+        consequenceGroup.AddSystemToUpdateList(ruleGroup);
         consequenceGroup.SortSystems();
         var lifecycle = world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>();
         SetTick(62, TickPipelineFlags.BehaviorVm);
@@ -234,7 +248,14 @@ public sealed class BehaviorServiceModularContractTests
         });
         entityManager.AddComponentData(request, new BehaviorServiceModularTestConsequencePlanInput());
         var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
-        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequencePlanSystem>());
+        var inputGroup = world.CreateSystemManaged<BehaviorConsequenceInputSystemGroup>();
+        inputGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorConsequenceRequestReadySystem>());
+        inputGroup.SortSystems();
+        var planBuildGroup = world.CreateSystemManaged<BehaviorConsequencePlanBuildSystemGroup>();
+        planBuildGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequencePlanSystem>());
+        planBuildGroup.SortSystems();
+        consequenceGroup.AddSystemToUpdateList(inputGroup);
+        consequenceGroup.AddSystemToUpdateList(planBuildGroup);
         consequenceGroup.SortSystems();
         SetTick(63, TickPipelineFlags.BehaviorVm);
 
@@ -257,6 +278,7 @@ public sealed class BehaviorServiceModularContractTests
         var resolverStrategyGroup = world.CreateSystemManaged<BehaviorResolverStrategySystemGroup>();
         var claimGroup = world.CreateSystemManaged<BehaviorClaimCandidateBuildSystemGroup>();
         var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
+        var consequenceRuleGroup = world.CreateSystemManaged<BehaviorConsequenceRuleSystemGroup>();
         var planGroup = world.CreateSystemManaged<BehaviorPlanArbitrationSystemGroup>();
         var commitGroup = world.CreateSystemManaged<BehaviorCommitSystemGroup>();
 
@@ -270,7 +292,9 @@ public sealed class BehaviorServiceModularContractTests
         resolverStrategyGroup.SortSystems();
         claimGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularClaimCandidateStageProbeSystem>());
         claimGroup.SortSystems();
-        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularConsequenceStageProbeSystem>());
+        consequenceRuleGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularConsequenceStageProbeSystem>());
+        consequenceRuleGroup.SortSystems();
+        consequenceGroup.AddSystemToUpdateList(consequenceRuleGroup);
         consequenceGroup.SortSystems();
         planGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorPlanArbitrationSystem>());
         planGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularPlanArbitrationStageProbeSystem>());
@@ -581,7 +605,7 @@ public partial class BehaviorServiceModularClaimArbitrationStageProbeSystem : Be
     protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.ClaimArbitration;
 }
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateInGroup(typeof(BehaviorConsequenceRuleSystemGroup))]
 public partial class BehaviorServiceModularConsequenceStageProbeSystem : BehaviorServiceModularStageProbeSystem
 {
     protected override BehaviorServiceModularTestStage Stage => BehaviorServiceModularTestStage.Consequence;
@@ -877,7 +901,7 @@ public partial class BehaviorServiceModularTestClaimMappingSystem : SystemBase
     }
 }
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateInGroup(typeof(BehaviorConsequencePlanBuildSystemGroup))]
 public partial class BehaviorServiceModularTestConsequencePlanSystem : SystemBase
 {
     protected override void OnCreate()
@@ -898,6 +922,7 @@ public partial class BehaviorServiceModularTestConsequencePlanSystem : SystemBas
         using var query = EntityManager.CreateEntityQuery(
             typeof(BehaviorRequest),
             typeof(BehaviorResolveResult),
+            typeof(BehaviorConsequenceReady),
             typeof(BehaviorServiceModularTestConsequencePlanInput));
         using var requests = query.ToEntityArray(Allocator.Temp);
 
@@ -971,7 +996,7 @@ public partial class BehaviorServiceModularTestConsequencePlanSystem : SystemBas
     }
 }
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateInGroup(typeof(BehaviorConsequenceRuleSystemGroup))]
 public partial class BehaviorServiceModularTestConsequenceFailureSystem : SystemBase
 {
     protected override void OnCreate()
@@ -992,6 +1017,7 @@ public partial class BehaviorServiceModularTestConsequenceFailureSystem : System
         using var query = EntityManager.CreateEntityQuery(
             typeof(BehaviorRequest),
             typeof(BehaviorResolveResult),
+            typeof(BehaviorConsequenceReady),
             typeof(BehaviorServiceModularTestConsequenceFailureInput));
         using var requests = query.ToEntityArray(Allocator.Temp);
 

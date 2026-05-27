@@ -23,6 +23,9 @@ Consequence 可以包含 Movement、后续 GE / Attribute / Tag / Destroy / Rela
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Components/BehaviorPlanComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
@@ -30,6 +33,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Syst
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorConsequencePlanTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorMovePushTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorServiceModularContractTests.cs
 ```
 
 Movement 具体求解路径见：
@@ -74,6 +78,8 @@ BehaviorPlanConflictKeyKind
 BehaviorPlanConflictKey
 BehaviorConsequencePlanSource
 BehaviorConsequencePlanSourceRole
+BehaviorConsequenceReady
+BehaviorConsequenceTerminalDetail
 BehaviorPlanArbitrationLoserDetail
 BehaviorPlanArbitrationInput
 BehaviorPlanArbitrationConflictKey
@@ -86,7 +92,17 @@ BehaviorPlanArbitrationDecision
 
 ```text
 BehaviorConsequenceResolveSystemGroup
--> Movement Core / MovePush 系统等具体 Consequence 系统
+-> BehaviorConsequenceInputSystemGroup
+   -> BehaviorConsequenceRequestReadySystem
+   -> concrete consequence input producer
+-> BehaviorConsequenceReduceSystemGroup
+   -> typed reducer
+-> BehaviorConsequenceRuleSystemGroup
+   -> rule / solve system
+-> BehaviorConsequencePlanBuildSystemGroup
+   -> final plan build system
+-> BehaviorConsequenceDownstreamRequestSystemGroup
+   -> approved downstream request handler
 
 BehaviorPlanArbitrationSystemGroup
 -> BehaviorPlanArbitrationSystem
@@ -106,12 +122,15 @@ Consequence Resolve / Plan Arbitration 只在 `BehaviorVm` 授权阶段运行。
 
 ## Consequence 模块接入合同
 
-具体 Consequence 模块只能作为 concrete ECS system / closed generic system 接入 `BehaviorConsequenceResolveSystemGroup`。共享 helper 可以读 ECS 数据、写 approved output，但不能保存权威状态，不能变成运行时可变 handler registry，也不能通过运行时反射扫描、隐藏队列、EventBus 或对象引用绕过 system group。
+具体 Consequence 模块只能作为 concrete ECS system / closed generic system 接入 `BehaviorConsequenceInputSystemGroup`、`BehaviorConsequenceReduceSystemGroup`、`BehaviorConsequenceRuleSystemGroup`、`BehaviorConsequencePlanBuildSystemGroup` 或 `BehaviorConsequenceDownstreamRequestSystemGroup`。`BehaviorConsequenceResolveSystemGroup` 是主管线阶段容器，不再作为具体模块直接挂载点。共享 helper 可以读 ECS 数据、写 approved output，但不能保存权威状态，不能变成运行时可变 handler registry，也不能通过运行时反射扫描、隐藏队列、EventBus 或对象引用绕过 system group。
+
+`BehaviorConsequenceRequestReadySystem` 是 Consequence Resolve 的统一入口 gate。它只在 `BehaviorVm` 授权 tick 内，为未 terminal、stage filter 允许且 `BehaviorResolveResult(Succeeded)` 的 request 写入当前 tick 的 `BehaviorConsequenceReady`；具体模块必须读取该标记，不允许直接绕过 ready 输入处理 request。
 
 模块允许读取：
 
 ```text
 BehaviorRequest
+BehaviorConsequenceReady
 BehaviorRequestStageFilter
 BehaviorResolveResult(Succeeded)
 BehaviorResolvedBody / BehaviorResolvedMember / BehaviorResolvedEdge
@@ -133,6 +152,16 @@ BehaviorConsequencePlanSource
 BehaviorRequestTerminal
 approved downstream BehaviorRequest
 request-owned Trace
+```
+
+通用写入 helper 只封装 approved output：
+
+```text
+BehaviorConsequenceGridDisplacementPlanWriter
+-> 创建 GridDisplacement plan / effect / conflict key / source association
+
+BehaviorConsequenceFailure
+-> 写 ConsequenceFailed terminal 和 request-owned Trace
 ```
 
 模块不能写：
@@ -163,10 +192,10 @@ final GridDisplacement plan：
 
 ```text
 具体 Consequence / typed reducer 产出 CanMove 或等价 final outcome
--> 写一个 BehaviorConsequencePlan(Proposed, PlanKind = GridDisplacement)
--> 每个 moved member 写一个 BehaviorGridDisplacementEffect
--> 每个 effect 写 WriteGridPosition / OccupyGridCell / MoveTarget conflict key
--> 如 final plan 来自 reduction source，写 BehaviorConsequencePlanSource 记录 representative / associated source request
+-> 通过 BehaviorConsequenceGridDisplacementPlanWriter 写一个 BehaviorConsequencePlan(Proposed, PlanKind = GridDisplacement)
+-> 每个 moved member 通过 writer 写 BehaviorGridDisplacementEffect
+-> writer 为每个 effect 写 WriteGridPosition / OccupyGridCell / MoveTarget conflict key
+-> 如 final plan 来自 reduction source，通过 writer 写 BehaviorConsequencePlanSource 记录 representative / associated source request
 ```
 
 Plan Arbitration v0：
@@ -326,6 +355,11 @@ BehaviorConsequencePlan_SameRequestMultiplePlansRejectsRequest
 BehaviorConsequencePlan_LoserUsesRequestResultLifecycle
 BehaviorConsequencePlan_CommitWritesMultiMemberGridPosition
 BehaviorConsequencePlan_ResolveAndArbitrationDoNotWriteAuthorityFacts
+BehaviorServiceModularContract_ConsequenceModuleEmitsApprovedPlanOnly
+BehaviorServiceModularContract_ConsequenceModuleFailureUsesLifecyclePath
+BehaviorServiceModularContract_ConsequenceContractDoesNotRequireGameplayEffectFacts
+ModulesDoNotAttachConcreteSystemsDirectlyToConsequenceRoot
+MovePushProducerRequiresUnifiedConsequenceReadyInput
 ```
 
 ## 手动端到端验证

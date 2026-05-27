@@ -10,6 +10,7 @@ public sealed class BehaviorMovePushTests
     private EntityManager entityManager;
     private GridSpatialIndexBuildSystem gridSpatialIndexSystem;
     private RigidBodyMemberOwnerIndexSystem rigidBodyOwnerIndexSystem;
+    private BehaviorConsequenceRequestReadySystem consequenceReadySystem;
     private BehaviorRequestReadyTickGateSystem readyTickGateSystem;
     private BehaviorMoveRequestDeclarationSystem moveDeclarationSystem;
     private BehaviorPushRequestDeclarationSystem pushDeclarationSystem;
@@ -36,6 +37,7 @@ public sealed class BehaviorMovePushTests
         entityManager = world.EntityManager;
         gridSpatialIndexSystem = world.CreateSystemManaged<GridSpatialIndexBuildSystem>();
         rigidBodyOwnerIndexSystem = world.CreateSystemManaged<RigidBodyMemberOwnerIndexSystem>();
+        consequenceReadySystem = world.CreateSystemManaged<BehaviorConsequenceRequestReadySystem>();
         readyTickGateSystem = world.CreateSystemManaged<BehaviorRequestReadyTickGateSystem>();
         moveDeclarationSystem = world.CreateSystemManaged<BehaviorMoveRequestDeclarationSystem>();
         pushDeclarationSystem = world.CreateSystemManaged<BehaviorPushRequestDeclarationSystem>();
@@ -119,6 +121,7 @@ public sealed class BehaviorMovePushTests
         AddResolvedBody(move, actorBody, actor);
         AddResolvedBody(push, boxBody, box);
 
+        consequenceReadySystem.Update();
         contributionSystem.Update();
 
         Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(actorBody).Length, Is.EqualTo(1));
@@ -133,6 +136,28 @@ public sealed class BehaviorMovePushTests
     }
 
     [Test]
+    public void MovePushProducerRequiresUnifiedConsequenceReadyInput()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 137);
+        var body = CreateRigidBody(actor);
+        var move = CreateMoveRequest(123, actor, GridDirection.Right);
+        SetTick(123, TickPipelineFlags.BehaviorVm);
+        moveDeclarationSystem.Update();
+        AddResolvedBody(move, body, actor);
+
+        contributionSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorMovementContributionGenerated>(move), Is.False);
+
+        consequenceReadySystem.Update();
+        contributionSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorMovementContributionGenerated>(move), Is.True);
+    }
+
+    [Test]
     public void DiagonalMoveDirectionFailsWithoutContribution()
     {
         var actor = CreateGridEntity(new int2(0, 0), 39);
@@ -142,6 +167,7 @@ public sealed class BehaviorMovePushTests
         moveDeclarationSystem.Update();
         AddResolvedBody(request, body, actor);
 
+        consequenceReadySystem.Update();
         contributionSystem.Update();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
@@ -561,6 +587,7 @@ public sealed class BehaviorMovePushTests
         AddResolvedBody(request, body, actor);
         entityManager.AddComponentData(request, new BehaviorGridDisplacementInput { Direction = new int2(1, 0) });
 
+        consequenceReadySystem.Update();
         contributionSystem.Update();
         reducerSystem.Update();
         solveSystem.Update();
@@ -614,6 +641,9 @@ public sealed class BehaviorMovePushTests
     {
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline"), Is.True);
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Components/BehaviorResultComponents.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Systems/BehaviorResultResolveSystem.cs"), Is.True);
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Result"), Is.False);
@@ -668,6 +698,18 @@ public sealed class BehaviorMovePushTests
     }
 
     [Test]
+    public void ModulesDoNotAttachConcreteSystemsDirectlyToConsequenceRoot()
+    {
+        var files = Directory.GetFiles("Assets/Game/Runtime/AOT/Service/Behavior/Modules", "*.cs", SearchOption.AllDirectories);
+
+        for (int i = 0; i < files.Length; i++)
+        {
+            var text = File.ReadAllText(files[i]);
+            Assert.That(text, Does.Not.Contain("UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))"), files[i]);
+        }
+    }
+
+    [Test]
     public void ConsequenceResolveGroupOrdersMovementProducerReducerSolveAndHandlers()
     {
         var actor = CreateGridEntity(new int2(0, 0), 41);
@@ -677,11 +719,27 @@ public sealed class BehaviorMovePushTests
         AddResolvedBody(request, CreateRigidBody(actor), actor);
         entityManager.AddComponentData(request, new BehaviorGridDisplacementInput { Direction = new int2(1, 0) });
         var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
-        consequenceGroup.AddSystemToUpdateList(blockedByPushableSystem);
-        consequenceGroup.AddSystemToUpdateList(planBuildSystem);
-        consequenceGroup.AddSystemToUpdateList(solveSystem);
-        consequenceGroup.AddSystemToUpdateList(reducerSystem);
-        consequenceGroup.AddSystemToUpdateList(contributionSystem);
+        var inputGroup = world.CreateSystemManaged<BehaviorConsequenceInputSystemGroup>();
+        var reduceGroup = world.CreateSystemManaged<BehaviorConsequenceReduceSystemGroup>();
+        var ruleGroup = world.CreateSystemManaged<BehaviorConsequenceRuleSystemGroup>();
+        var planBuildGroup = world.CreateSystemManaged<BehaviorConsequencePlanBuildSystemGroup>();
+        var downstreamGroup = world.CreateSystemManaged<BehaviorConsequenceDownstreamRequestSystemGroup>();
+        inputGroup.AddSystemToUpdateList(consequenceReadySystem);
+        inputGroup.AddSystemToUpdateList(contributionSystem);
+        inputGroup.SortSystems();
+        reduceGroup.AddSystemToUpdateList(reducerSystem);
+        reduceGroup.SortSystems();
+        ruleGroup.AddSystemToUpdateList(solveSystem);
+        ruleGroup.SortSystems();
+        planBuildGroup.AddSystemToUpdateList(planBuildSystem);
+        planBuildGroup.SortSystems();
+        downstreamGroup.AddSystemToUpdateList(blockedByPushableSystem);
+        downstreamGroup.SortSystems();
+        consequenceGroup.AddSystemToUpdateList(downstreamGroup);
+        consequenceGroup.AddSystemToUpdateList(planBuildGroup);
+        consequenceGroup.AddSystemToUpdateList(ruleGroup);
+        consequenceGroup.AddSystemToUpdateList(reduceGroup);
+        consequenceGroup.AddSystemToUpdateList(inputGroup);
         consequenceGroup.SortSystems();
 
         consequenceGroup.Update();
@@ -737,6 +795,7 @@ public sealed class BehaviorMovePushTests
 
     private void RunMovementResolve()
     {
+        consequenceReadySystem.Update();
         contributionSystem.Update();
         reducerSystem.Update();
         solveSystem.Update();

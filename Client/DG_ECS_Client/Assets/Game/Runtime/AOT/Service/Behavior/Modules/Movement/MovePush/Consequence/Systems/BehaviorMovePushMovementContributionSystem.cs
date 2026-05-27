@@ -2,8 +2,8 @@
 using Unity.Entities;
 using Unity.Mathematics;
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
-[UpdateBefore(typeof(BehaviorMovementContributionReducerSystem))]
+[UpdateInGroup(typeof(BehaviorConsequenceInputSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceRequestReadySystem))]
 public partial class BehaviorMovePushMovementContributionSystem : SystemBase
 {
     protected override void OnCreate()
@@ -23,7 +23,8 @@ public partial class BehaviorMovePushMovementContributionSystem : SystemBase
         var tick = ReadSimulationTick();
         using var requestQuery = EntityManager.CreateEntityQuery(
             typeof(BehaviorRequest),
-            typeof(BehaviorResolveResult));
+            typeof(BehaviorResolveResult),
+            typeof(BehaviorConsequenceReady));
         using var requestEntities = requestQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < requestEntities.Length; i++)
@@ -76,6 +77,15 @@ public partial class BehaviorMovePushMovementContributionSystem : SystemBase
                 Priority = request.Priority,
                 StableSortKey = ReadStableSortKey(request.Target, request)
             });
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                requestEntity,
+                tick,
+                BehaviorTraceStage.MovementReducer,
+                BehaviorTraceKind.ContributionAdded,
+                detail: new FixedString64Bytes("MovementContribution"),
+                targetEntity: subjectBody,
+                cell: direction);
             SetContributionGenerated(requestEntity, tick);
         }
     }
@@ -84,6 +94,12 @@ public partial class BehaviorMovePushMovementContributionSystem : SystemBase
     {
         if (EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity)
             || !BehaviorRequestStageFilter.IsReadyForStage(EntityManager, requestEntity))
+        {
+            return false;
+        }
+
+        if (!EntityManager.HasComponent<BehaviorConsequenceReady>(requestEntity)
+            || EntityManager.GetComponentData<BehaviorConsequenceReady>(requestEntity).Tick != tick)
         {
             return false;
         }
@@ -185,19 +201,12 @@ public partial class BehaviorMovePushMovementContributionSystem : SystemBase
 
     private void FailRequest(Entity requestEntity, uint tick, string detail)
     {
-        if (EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = BehaviorResultKind.Failed,
-            Reason = BehaviorRequestTerminalReason.ConsequenceFailed,
-            Detail = new FixedString64Bytes(detail),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
+        BehaviorConsequenceFailure.Fail(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.MovePush,
+            new FixedString64Bytes(detail));
     }
 
     private uint ReadSimulationTick()

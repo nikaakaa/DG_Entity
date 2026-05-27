@@ -2,7 +2,7 @@
 using Unity.Entities;
 using Unity.Mathematics;
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateInGroup(typeof(BehaviorConsequenceReduceSystemGroup))]
 public partial class BehaviorMovementContributionReducerSystem : SystemBase
 {
     protected override void OnCreate()
@@ -82,14 +82,23 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
             currentSources.Dispose();
             var reduction = BuildReduction(subjectBody, tick, right, up, representative);
             EnsureReductionBuffer(subjectBody).Add(reduction);
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                reduction.RepresentativeRequestEntity,
+                tick,
+                BehaviorTraceStage.MovementReducer,
+                BehaviorTraceKind.Reduced,
+                detail: new FixedString64Bytes(reduction.Status.ToString()),
+                targetEntity: subjectBody,
+                cell: reduction.Direction);
 
             if (reduction.Status == BehaviorMovementReductionStatus.Neutralized)
             {
-                TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "MovementNeutralized");
+                TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "MovementNeutralized", BehaviorTraceKind.Neutralized);
             }
             else if (reduction.Status == BehaviorMovementReductionStatus.Unresolved)
             {
-                TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "MovementUnresolved");
+                TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "MovementUnresolved", BehaviorTraceKind.Unresolved);
             }
 
             SetReductionGenerated(subjectBody, tick);
@@ -191,7 +200,8 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
         uint tick,
         BehaviorResultKind resultKind,
         BehaviorRequestTerminalReason reason,
-        string detail)
+        string detail,
+        BehaviorTraceKind traceKind)
     {
         if (!EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody))
         {
@@ -213,7 +223,7 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
 
         for (int i = 0; i < requests.Length; i++)
         {
-            TerminalRequest(requests[i], tick, resultKind, reason, detail);
+            TerminalRequest(requests[i], tick, resultKind, reason, detail, traceKind);
         }
 
         requests.Dispose();
@@ -224,7 +234,8 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
         uint tick,
         BehaviorResultKind resultKind,
         BehaviorRequestTerminalReason reason,
-        string detail)
+        string detail,
+        BehaviorTraceKind traceKind)
     {
         if (!EntityLifecycle.CanUse(EntityManager, requestEntity)
             || EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
@@ -232,6 +243,14 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
             return;
         }
 
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.MovementReducer,
+            traceKind,
+            reason,
+            new FixedString64Bytes(detail));
         EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
         {
             ResultKind = resultKind,

@@ -2,8 +2,7 @@
 using Unity.Entities;
 using Unity.Mathematics;
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
-[UpdateAfter(typeof(BehaviorMovementSolveSystem))]
+[UpdateInGroup(typeof(BehaviorConsequencePlanBuildSystemGroup))]
 public partial class BehaviorMovementPlanBuildSystem : SystemBase
 {
     protected override void OnCreate()
@@ -108,122 +107,50 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
             toCells.Add(fromCell + outcome.Direction);
         }
 
-        var planId = new BehaviorConsequencePlanId
-        {
-            RequestId = request.RequestId,
-            LocalSequence = 1
-        };
-        EnsurePlanBuffer(requestEntity).Add(new BehaviorConsequencePlan
-        {
-            PlanId = planId,
-            RequestId = request.RequestId,
-            PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
-            Status = BehaviorConsequencePlanStatus.Proposed,
-            Priority = outcome.Priority,
-            CreatedTick = tick,
-            StableSortKey = outcome.StableSortKey
-        });
-        EnsureEffectBuffer(requestEntity);
-        EnsureConflictKeyBuffer(requestEntity);
-        var effects = EntityManager.GetBuffer<BehaviorGridDisplacementEffect>(requestEntity);
-        var conflictKeys = EntityManager.GetBuffer<BehaviorPlanConflictKey>(requestEntity);
+        var planId = BehaviorConsequenceGridDisplacementPlanWriter.CreatePlan(
+            EntityManager,
+            requestEntity,
+            request,
+            outcome.Priority,
+            outcome.StableSortKey,
+            tick);
 
         for (int i = 0; i < members.Length; i++)
         {
-            effects.Add(new BehaviorGridDisplacementEffect
-            {
-                PlanId = planId,
-                RequestId = request.RequestId,
-                Target = members[i],
-                FromCell = fromCells[i],
-                ToCell = toCells[i]
-            });
-            AddDisplacementConflictKeys(conflictKeys, planId, request.RequestId, members[i], toCells[i]);
+            BehaviorConsequenceGridDisplacementPlanWriter.AddGridDisplacementEffect(
+                EntityManager,
+                requestEntity,
+                planId,
+                request.RequestId,
+                members[i],
+                fromCells[i],
+                toCells[i]);
         }
 
-        EntityManager.AddComponentData(requestEntity, new BehaviorConsequencePlanGenerated { Tick = tick });
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.PlanBuild,
+            BehaviorTraceKind.PlanProposed,
+            detail: new FixedString64Bytes("GridDisplacement"),
+            targetEntity: members[0],
+            cell: toCells[0],
+            planId: planId);
         AddPlanSources(outcome.SubjectBody, requestEntity, planId, request.RequestId, tick);
         fromCells.Dispose();
         toCells.Dispose();
         return true;
     }
 
-    private DynamicBuffer<BehaviorConsequencePlan> EnsurePlanBuffer(Entity requestEntity)
-    {
-        return EntityManager.HasBuffer<BehaviorConsequencePlan>(requestEntity)
-            ? EntityManager.GetBuffer<BehaviorConsequencePlan>(requestEntity)
-            : EntityManager.AddBuffer<BehaviorConsequencePlan>(requestEntity);
-    }
-
-    private DynamicBuffer<BehaviorGridDisplacementEffect> EnsureEffectBuffer(Entity requestEntity)
-    {
-        return EntityManager.HasBuffer<BehaviorGridDisplacementEffect>(requestEntity)
-            ? EntityManager.GetBuffer<BehaviorGridDisplacementEffect>(requestEntity)
-            : EntityManager.AddBuffer<BehaviorGridDisplacementEffect>(requestEntity);
-    }
-
-    private DynamicBuffer<BehaviorPlanConflictKey> EnsureConflictKeyBuffer(Entity requestEntity)
-    {
-        return EntityManager.HasBuffer<BehaviorPlanConflictKey>(requestEntity)
-            ? EntityManager.GetBuffer<BehaviorPlanConflictKey>(requestEntity)
-            : EntityManager.AddBuffer<BehaviorPlanConflictKey>(requestEntity);
-    }
-
-    private DynamicBuffer<BehaviorConsequencePlanSource> EnsurePlanSourceBuffer(Entity requestEntity)
-    {
-        return EntityManager.HasBuffer<BehaviorConsequencePlanSource>(requestEntity)
-            ? EntityManager.GetBuffer<BehaviorConsequencePlanSource>(requestEntity)
-            : EntityManager.AddBuffer<BehaviorConsequencePlanSource>(requestEntity);
-    }
-
-    private static void AddDisplacementConflictKeys(
-        DynamicBuffer<BehaviorPlanConflictKey> conflictKeys,
-        BehaviorConsequencePlanId planId,
-        BehaviorRequestId requestId,
-        Entity target,
-        int2 toCell)
-    {
-        conflictKeys.Add(new BehaviorPlanConflictKey
-        {
-            PlanId = planId,
-            RequestId = requestId,
-            KeyKind = BehaviorPlanConflictKeyKind.WriteGridPosition,
-            TargetEntity = target,
-            TargetCell = default
-        });
-        conflictKeys.Add(new BehaviorPlanConflictKey
-        {
-            PlanId = planId,
-            RequestId = requestId,
-            KeyKind = BehaviorPlanConflictKeyKind.OccupyGridCell,
-            TargetEntity = Entity.Null,
-            TargetCell = toCell
-        });
-        conflictKeys.Add(new BehaviorPlanConflictKey
-        {
-            PlanId = planId,
-            RequestId = requestId,
-            KeyKind = BehaviorPlanConflictKeyKind.MoveTarget,
-            TargetEntity = target,
-            TargetCell = default
-        });
-    }
-
     private void FailRequest(Entity requestEntity, uint tick, string detail)
     {
-        if (EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = BehaviorResultKind.Failed,
-            Reason = BehaviorRequestTerminalReason.ConsequenceFailed,
-            Detail = new FixedString64Bytes(detail),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
+        BehaviorConsequenceFailure.Fail(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.PlanBuild,
+            new FixedString64Bytes(detail));
     }
 
     private void AddPlanSources(
@@ -238,7 +165,11 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
             return;
         }
 
-        var planSources = EnsurePlanSourceBuffer(representativeRequestEntity);
+        if (!EntityManager.HasBuffer<BehaviorConsequencePlanSource>(representativeRequestEntity))
+        {
+            EntityManager.AddBuffer<BehaviorConsequencePlanSource>(representativeRequestEntity);
+        }
+
         var sources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
 
         for (int i = 0; i < sources.Length; i++)
@@ -250,17 +181,28 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
                 continue;
             }
 
-            planSources.Add(new BehaviorConsequencePlanSource
-            {
-                PlanId = planId,
-                PlanRequestId = planRequestId,
-                SourceRequestId = source.RequestId,
-                SourceRequestEntity = source.RequestEntity,
-                Tick = tick,
-                SourceRole = source.RequestEntity == representativeRequestEntity
+            BehaviorConsequenceGridDisplacementPlanWriter.AddSource(
+                EntityManager,
+                representativeRequestEntity,
+                planId,
+                planRequestId,
+                source.RequestId,
+                source.RequestEntity,
+                tick,
+                source.RequestEntity == representativeRequestEntity
                     ? BehaviorConsequencePlanSourceRole.Representative
-                    : BehaviorConsequencePlanSourceRole.Associated
-            });
+                    : BehaviorConsequencePlanSourceRole.Associated);
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                source.RequestEntity,
+                tick,
+                BehaviorTraceStage.PlanBuild,
+                BehaviorTraceKind.SourceAssociated,
+                detail: new FixedString64Bytes("PlanSource"),
+                targetEntity: subjectBody,
+                planId: planId,
+                relatedRequestEntity: representativeRequestEntity,
+                relatedRequestId: planRequestId);
         }
     }
 

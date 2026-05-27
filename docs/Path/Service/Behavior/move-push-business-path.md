@@ -19,7 +19,6 @@ BlockedByPushable outcome 由 MovePush handler 创建后续 ready tick PushReque
 Commit 仍是 GridPosition 的唯一权威写入口
 Presentation bridge 只把 commit 成功和 blocked outcome 投影为 Body translate / rebound cue
 ```
-
 该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，当前不消费 GE、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。
 
 ## 当前代码路径
@@ -28,6 +27,11 @@ Presentation bridge 只把 commit 成功和 blocked outcome 投影为 Body trans
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Ability/Components/AbilityComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Components/BehaviorRequestComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Systems/BehaviorRequestReadyTickGateSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs
@@ -47,6 +51,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/Pres
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/MovePushDebugPlayerControl.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorMovePushTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationBodyAnimationTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.cs
@@ -58,18 +63,20 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局，并把 Pipeline/Request/Core 与 Modules/Movement/MovePush/Request、Modules/Movement/Core、Modules/Movement/Grid 分开。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：ready tick gate、declaration、movement contribution、aggregation、solve、plan build、blocked handler 和 plan arbitration 只在 BehaviorVm 授权下处理；Commit 只在 Commit 授权下写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Move / Push 通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 body、member、push subject 和 blocker，不直接创建 DestroyRequest 或 PendingDestroy。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Move / Push ready tick 链路不创建 transient event 或 EventBus；push-created、blocked、failed、neutralized、unresolved 和 causality 当前使用 request 组件 / terminal detail 表达。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Move / Push ready tick 链路不创建 transient event 或 EventBus；push-created、blocked、failed、neutralized、unresolved 和 causality 使用 request 组件、terminal detail 与 request-owned Trace 表达。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 Movement contribution / aggregation / plan / commit。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照判断空格、不可推动 blocker 和 PushableTag blocker；downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Move / Push 复用标准 BehaviorRequest、request gate、declaration、resolver、可选显式 claim、terminal 和 request-result lifecycle 契约；默认不通过 MotionSlot claim 合成或剔除运动来源。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Move / Push 通过 Movement Contribution Reducer 完成同 tick movement contribution 聚合、blocker solve、CanMove plan build 和 BlockedByPushable outcome handling。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Move / Push 的 CanMove outcome 复用当前 final plan / effect / conflict key 契约；downstream push 位移不写入当前 request plan。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Move / Push 的真实 GridPosition 写入只通过 accepted GridDisplacement plan 进入 Behavior Commit。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Move / Push 的表现反馈只通过 BehaviorPresentationBodyMotionBridgeSystem 投影 PresentationBodyMotionCue，不让 Presentation 直接读取 movement reducer / solve / plan / commit 内部状态。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Move / Push 只写 Trace 解释 declaration、contribution 和 push-created 关联；downstream PushRequest 仍由 MovePush handler 创建。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Move / Push 的表现反馈只通过 BehaviorPresentationBodyMotionBridgeSystem 投影 PresentationBodyMotionCue，不让 Presentation 直接读取 movement reducer / solve / plan / commit 内部状态。
 
 ## 被谁依赖
 
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Move / Push 的 request type、push input、dedupe、causality 和 push-created terminal 契约。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Move selected`、Full Tick 和 request inspection 用于最小手动验证 Move / Push v1。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 为每个被标记的可用 Actor 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
 
@@ -80,6 +87,7 @@ Move 到空格
 -> BehaviorRequest(Move)
 -> Modules/Movement/MovePush/Request declaration 添加 direction / resolver scope
 -> resolver 输出 rigid body / member
+-> BehaviorConsequenceRequestReadySystem 写当前 tick 的 BehaviorConsequenceReady
 -> MovePush contribution producer 写 Movement contribution
 -> Movement Contribution Reducer 聚合当前 Body / tick 的 movement contribution
 -> Movement Solve 读取 GridSpatialIndex，目标格无外部 blocker
@@ -97,6 +105,7 @@ Move 命中 PushBox
 -> MovePush blocked-by-pushable handler 创建标准 BehaviorRequest(Push)
 -> 添加 BehaviorRequestReadyTick(当前 tick + 1)
 -> 添加 BehaviorPushRequestInput / BehaviorPushRequestDedupeKey / BehaviorPushCausalitySample
+-> source request 与 downstream PushRequest 互相追加 related Trace
 -> 当前 MoveRequest 终止为 Succeeded / PushRequestCreated
 -> 当前 MoveRequest 不写 downstream displacement plan
 -> Presentation bridge 从 BlockedByPushable outcome 投影 source Body Rebound cue
@@ -115,8 +124,31 @@ Move 命中 Wall / 非 Pushable blocker
 Push 到 ready tick 后
 -> request gate 放行
 -> push declaration 写 direction / resolver scope
+-> BehaviorConsequenceRequestReadySystem 统一标记 ConsequenceReady
 -> resolver / movement contribution / aggregation / solve / plan / commit 按当前事实重新处理 push subject
 ```
+
+Move / Push 的具体 consequence 系统只挂统一 Consequence 子阶段：
+
+```text
+BehaviorConsequenceInputSystemGroup
+-> BehaviorConsequenceRequestReadySystem
+-> BehaviorMovePushMovementContributionSystem
+
+BehaviorConsequenceReduceSystemGroup
+-> BehaviorMovementContributionReducerSystem
+
+BehaviorConsequenceRuleSystemGroup
+-> BehaviorMovementSolveSystem
+
+BehaviorConsequencePlanBuildSystemGroup
+-> BehaviorMovementPlanBuildSystem
+
+BehaviorConsequenceDownstreamRequestSystemGroup
+-> BehaviorMovePushBlockedByPushableSystem
+```
+
+`BehaviorMovePushMovementContributionSystem` 必须读取当前 tick 的 `BehaviorConsequenceReady`。Move / Push 不直接把具体系统挂到 `BehaviorConsequenceResolveSystemGroup` 根组，也不自建 request gate / event queue。
 
 同 Body 同 tick 多 movement source：
 
@@ -170,7 +202,7 @@ PushBackfill
 Conveyor / Wind / Rooted 的正式 movement producer
 GE 派生 MovementPermission / PushWeight 读取
 PushWeight / MovementPermission
-结构化 Trace
+完整 timeline trace UI
 source request 等待 downstream request 成败
 movement contribution buffer 长期压缩
 ```
@@ -179,6 +211,7 @@ movement contribution buffer 长期压缩
 
 ```text
 MovePushRequestDataUsesStableTypesAndExplicitPushMetadata
+BehaviorStructuredTraceTests
 MovePushDeclarationSystemsDoNotProduceConsequencesOrAuthorityFacts
 MovePushProducerCreatesMovementContributionsWithoutFinalPlan
 DiagonalMoveDirectionFailsWithoutContribution
@@ -202,6 +235,8 @@ PresentationBodyAnimationTests
 RequestCoreFolderDoesNotContainMovePushSpecificImplementation
 MovementCoreFolderDoesNotContainMovePushSpecificImplementation
 ConsequenceResolveGroupOrdersMovementProducerReducerSolveAndHandlers
+ModulesDoNotAttachConcreteSystemsDirectlyToConsequenceRoot
+MovePushProducerRequiresUnifiedConsequenceReadyInput
 GateAndConsequenceDoNotWriteAuthorityFacts
 MovePushDebugPlaytestTests
 RuntimeWorldEditorTests
@@ -223,4 +258,3 @@ MovePushDebugPlayerControlTests
 10. 推进 Commit 后确认两个 source 都 succeeded，并由 request-result lifecycle 生成各自 `BehaviorResult`。
 11. 制造同 tick 同 Body 反向 movement source，确认没有位移且 request detail 为 `MovementNeutralized`。
 ```
-

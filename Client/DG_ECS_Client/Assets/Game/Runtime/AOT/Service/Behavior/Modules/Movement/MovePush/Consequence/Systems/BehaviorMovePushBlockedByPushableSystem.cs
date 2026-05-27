@@ -2,8 +2,7 @@
 using Unity.Entities;
 using Unity.Mathematics;
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
-[UpdateAfter(typeof(BehaviorMovementSolveSystem))]
+[UpdateInGroup(typeof(BehaviorConsequenceDownstreamRequestSystemGroup))]
 public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 {
     protected override void OnCreate()
@@ -68,8 +67,31 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
                     continue;
                 }
 
-                if (SchedulePushRequest(source.RequestEntity, sourceRequest, outcome.Blocker, outcome.Direction, tick, outcome.Priority))
+                if (SchedulePushRequest(source.RequestEntity, sourceRequest, outcome.Blocker, outcome.Direction, tick, outcome.Priority, out var pushRequestEntity))
                 {
+                    BehaviorTraceWriter.Append(
+                        EntityManager,
+                        source.RequestEntity,
+                        tick,
+                        BehaviorTraceStage.MovePush,
+                        BehaviorTraceKind.PushRequestCreated,
+                        BehaviorRequestTerminalReason.PushRequestCreated,
+                        new FixedString64Bytes("PushRequestCreated"),
+                        outcome.Blocker,
+                        outcome.Direction,
+                        relatedRequestEntity: pushRequestEntity);
+                    BehaviorTraceWriter.Append(
+                        EntityManager,
+                        pushRequestEntity,
+                        tick,
+                        BehaviorTraceStage.MovePush,
+                        BehaviorTraceKind.PushRequestCreated,
+                        BehaviorRequestTerminalReason.PushRequestCreated,
+                        new FixedString64Bytes("CreatedBySource"),
+                        outcome.Blocker,
+                        outcome.Direction,
+                        relatedRequestEntity: source.RequestEntity,
+                        relatedRequestId: sourceRequest.RequestId);
                     CompletePushCreated(source.RequestEntity, tick);
                 }
             }
@@ -84,7 +106,8 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
         Entity pushSubject,
         int2 direction,
         uint tick,
-        int priority)
+        int priority,
+        out Entity requestEntity)
     {
         var readyTick = tick + 1;
         var sourceKind = BehaviorMovePushRequestTypes.IsPush(sourceRequest.RequestTypeId)
@@ -104,11 +127,12 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
         if (TryFindEquivalentPushRequest(dedupeKey, out var existing))
         {
+            requestEntity = existing;
             AddCausalitySample(existing, sourceRequest, sourceRequestEntity, sourceKind, tick);
             return true;
         }
 
-        var requestEntity = EntityManager.CreateEntity();
+        requestEntity = EntityManager.CreateEntity();
         var requestId = CreateDerivedRequestId(sourceRequest, pushSubject, direction, readyTick, sourceKind);
         EntityManager.AddComponentData(requestEntity, new BehaviorRequest
         {

@@ -48,6 +48,66 @@ public partial class BehaviorConsequenceResolveSystemGroup : ComponentSystemGrou
     }
 }
 
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+public partial class BehaviorConsequenceInputSystemGroup : ComponentSystemGroup
+{
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        RequireForUpdate<TickPipelineEvent>();
+    }
+}
+
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceInputSystemGroup))]
+public partial class BehaviorConsequenceReduceSystemGroup : ComponentSystemGroup
+{
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        RequireForUpdate<TickPipelineEvent>();
+    }
+}
+
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceReduceSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceInputSystemGroup))]
+public partial class BehaviorConsequenceRuleSystemGroup : ComponentSystemGroup
+{
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        RequireForUpdate<TickPipelineEvent>();
+    }
+}
+
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceRuleSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceReduceSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceInputSystemGroup))]
+public partial class BehaviorConsequencePlanBuildSystemGroup : ComponentSystemGroup
+{
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        RequireForUpdate<TickPipelineEvent>();
+    }
+}
+
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequencePlanBuildSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceRuleSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceReduceSystemGroup))]
+[UpdateAfter(typeof(BehaviorConsequenceInputSystemGroup))]
+public partial class BehaviorConsequenceDownstreamRequestSystemGroup : ComponentSystemGroup
+{
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        RequireForUpdate<TickPipelineEvent>();
+    }
+}
+
 [UpdateInGroup(typeof(TickServiceSystemGroup))]
 [UpdateAfter(typeof(BehaviorConsequenceResolveSystemGroup))]
 public partial class BehaviorPlanArbitrationSystemGroup : ComponentSystemGroup
