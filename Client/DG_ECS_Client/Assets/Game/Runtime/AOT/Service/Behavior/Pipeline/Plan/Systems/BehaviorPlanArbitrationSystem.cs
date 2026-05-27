@@ -20,20 +20,24 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
         }
 
         var tick = ReadSimulationTick();
-        using var plans = CollectPlans(tick);
+        using var inputs = new NativeList<BehaviorPlanArbitrationInput>(Allocator.Temp);
+        using var conflictKeys = new NativeList<BehaviorPlanArbitrationConflictKey>(Allocator.Temp);
+        CollectPlanInputs(tick, inputs, conflictKeys);
 
-        if (plans.Length == 0)
+        if (inputs.Length == 0)
         {
             return;
         }
 
-        using var rejected = SelectRejectedPlans(plans);
-        MarkPlans(plans, rejected, tick);
+        using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
+        ApplyDecisions(inputs, decisions, tick);
     }
 
-    private NativeList<PlanRecord> CollectPlans(uint tick)
+    private void CollectPlanInputs(
+        uint tick,
+        NativeList<BehaviorPlanArbitrationInput> inputs,
+        NativeList<BehaviorPlanArbitrationConflictKey> conflictKeys)
     {
-        var records = new NativeList<PlanRecord>(Allocator.Temp);
         using var query = EntityManager.CreateEntityQuery(
             typeof(BehaviorRequest),
             typeof(BehaviorConsequencePlanGenerated),
@@ -74,167 +78,109 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
                     && AreSameRequest(plan.RequestId, request.RequestId)
                     && CountEffects(effects, plan.PlanId) > 0)
                 {
-                    records.Add(new PlanRecord
+                    AddPlanInput(new PlanRecord
                     {
                         RequestEntity = requestEntity,
                         Request = request,
                         Plan = plan,
                         PlanIndex = j
-                    });
+                    }, inputs, conflictKeys);
                 }
             }
         }
-
-        return records;
     }
 
-    private NativeList<RejectedPlan> SelectRejectedPlans(NativeList<PlanRecord> plans)
+    private void AddPlanInput(
+        PlanRecord record,
+        NativeList<BehaviorPlanArbitrationInput> inputs,
+        NativeList<BehaviorPlanArbitrationConflictKey> conflictKeys)
     {
-        var rejected = new NativeList<RejectedPlan>(Allocator.Temp);
-
-        RejectMultiplePlansForRequest(plans, rejected);
-
-        for (int i = 0; i < plans.Length; i++)
+        var inputIndex = inputs.Length;
+        inputs.Add(new BehaviorPlanArbitrationInput
         {
-            if (IsRejected(rejected, plans[i]))
+            RequestEntity = record.RequestEntity,
+            RequestId = record.Request.RequestId,
+            PlanId = record.Plan.PlanId,
+            PlanIndex = record.PlanIndex,
+            Priority = record.Plan.Priority,
+            StableSortKey = record.Plan.StableSortKey
+        });
+
+        var keys = EntityManager.GetBuffer<BehaviorPlanConflictKey>(record.RequestEntity);
+
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var key = keys[i];
+
+            if (!AreSamePlan(key.PlanId, record.Plan.PlanId))
             {
                 continue;
             }
 
-            for (int j = i + 1; j < plans.Length; j++)
+            conflictKeys.Add(new BehaviorPlanArbitrationConflictKey
             {
-                if (IsRejected(rejected, plans[j]))
-                {
-                    continue;
-                }
-
-                if (!TryFindConflict(plans[i], plans[j], out var kind, out var target, out var cell))
-                {
-                    continue;
-                }
-
-                var winner = IsBetterPlan(plans[i], plans[j]) ? plans[i] : plans[j];
-                var loser = winner.RequestEntity == plans[i].RequestEntity ? plans[j] : plans[i];
-                rejected.Add(new RejectedPlan
-                {
-                    Record = loser,
-                    Detail = new BehaviorPlanArbitrationLoserDetail
-                    {
-                        PlanId = loser.Plan.PlanId,
-                        ConflictKind = kind,
-                        ConflictingTarget = target,
-                        ConflictingCell = cell
-                    }
-                });
-            }
-        }
-
-        return rejected;
-    }
-
-    private void RejectMultiplePlansForRequest(NativeList<PlanRecord> plans, NativeList<RejectedPlan> rejected)
-    {
-        for (int i = 0; i < plans.Length; i++)
-        {
-            var count = 0;
-
-            for (int j = 0; j < plans.Length; j++)
-            {
-                if (plans[j].RequestEntity == plans[i].RequestEntity)
-                {
-                    count++;
-                }
-            }
-
-            if (count > 1 && !IsRejected(rejected, plans[i]))
-            {
-                rejected.Add(new RejectedPlan
-                {
-                    Record = plans[i],
-                    Detail = new BehaviorPlanArbitrationLoserDetail
-                    {
-                        PlanId = plans[i].Plan.PlanId,
-                        ConflictKind = BehaviorPlanConflictKind.MultiplePlansForRequest
-                    }
-                });
-            }
+                InputIndex = inputIndex,
+                PlanId = key.PlanId,
+                KeyKind = key.KeyKind,
+                TargetEntity = key.TargetEntity,
+                TargetCell = key.TargetCell
+            });
         }
     }
 
-    private void MarkPlans(NativeList<PlanRecord> plans, NativeList<RejectedPlan> rejected, uint tick)
+    private void ApplyDecisions(
+        NativeList<BehaviorPlanArbitrationInput> inputs,
+        NativeList<BehaviorPlanArbitrationDecision> decisions,
+        uint tick)
     {
-        for (int i = 0; i < plans.Length; i++)
+        for (int i = 0; i < decisions.Length; i++)
         {
-            var record = plans[i];
-            var planBuffer = EntityManager.GetBuffer<BehaviorConsequencePlan>(record.RequestEntity);
-            var plan = planBuffer[record.PlanIndex];
+            var decision = decisions[i];
+            var input = inputs[decision.InputIndex];
+            var planBuffer = EntityManager.GetBuffer<BehaviorConsequencePlan>(input.RequestEntity);
+            var plan = planBuffer[input.PlanIndex];
+            plan.Status = decision.Status;
+            planBuffer[input.PlanIndex] = plan;
 
-            if (TryGetRejected(rejected, record, out var detail))
+            if (decision.Status == BehaviorConsequencePlanStatus.Rejected)
             {
-                plan.Status = BehaviorConsequencePlanStatus.Rejected;
-                planBuffer[record.PlanIndex] = plan;
-                RejectRequest(record.RequestEntity, tick, detail);
+                BehaviorTraceWriter.Append(
+                    EntityManager,
+                    input.RequestEntity,
+                    tick,
+                    BehaviorTraceStage.PlanArbitration,
+                    BehaviorTraceKind.PlanRejected,
+                    BehaviorRequestTerminalReason.PlanRejected,
+                    BuildRejectedDetail(decision.Detail),
+                    decision.Detail.ConflictingTarget,
+                    decision.Detail.ConflictingCell,
+                    decision.Detail.PlanId);
+                RejectRequest(input.RequestEntity, tick, decision.Detail);
                 PropagateTerminalToPlanSources(
-                    record.RequestEntity,
-                    record.Plan.PlanId,
+                    input.RequestEntity,
+                    input.PlanId,
                     tick,
                     BehaviorResultKind.Rejected,
                     BehaviorRequestTerminalReason.PlanRejected,
-                    BuildRejectedDetail(detail));
+                    BuildRejectedDetail(decision.Detail));
             }
             else
             {
-                plan.Status = BehaviorConsequencePlanStatus.Accepted;
-                planBuffer[record.PlanIndex] = plan;
+                BehaviorTraceWriter.Append(
+                    EntityManager,
+                    input.RequestEntity,
+                    tick,
+                    BehaviorTraceStage.PlanArbitration,
+                    BehaviorTraceKind.PlanAccepted,
+                    detail: new FixedString64Bytes("Accepted"),
+                    planId: input.PlanId);
             }
 
-            if (!EntityManager.HasComponent<BehaviorConsequencePlanArbitrated>(record.RequestEntity))
+            if (!EntityManager.HasComponent<BehaviorConsequencePlanArbitrated>(input.RequestEntity))
             {
-                EntityManager.AddComponentData(record.RequestEntity, new BehaviorConsequencePlanArbitrated { Tick = tick });
+                EntityManager.AddComponentData(input.RequestEntity, new BehaviorConsequencePlanArbitrated { Tick = tick });
             }
         }
-    }
-
-    private bool TryFindConflict(
-        PlanRecord left,
-        PlanRecord right,
-        out BehaviorPlanConflictKind kind,
-        out Entity target,
-        out int2 cell)
-    {
-        var leftKeys = EntityManager.GetBuffer<BehaviorPlanConflictKey>(left.RequestEntity);
-        var rightKeys = EntityManager.GetBuffer<BehaviorPlanConflictKey>(right.RequestEntity);
-
-        for (int i = 0; i < leftKeys.Length; i++)
-        {
-            var leftKey = leftKeys[i];
-
-            if (!AreSamePlan(leftKey.PlanId, left.Plan.PlanId))
-            {
-                continue;
-            }
-
-            for (int j = 0; j < rightKeys.Length; j++)
-            {
-                var rightKey = rightKeys[j];
-
-                if (!AreSamePlan(rightKey.PlanId, right.Plan.PlanId)
-                    || !AreSameConflictKey(leftKey, rightKey))
-                {
-                    continue;
-                }
-
-                kind = ToConflictKind(leftKey.KeyKind);
-                target = leftKey.TargetEntity;
-                cell = leftKey.TargetCell;
-                return true;
-            }
-        }
-
-        kind = BehaviorPlanConflictKind.None;
-        target = Entity.Null;
-        cell = default;
-        return false;
     }
 
     private void RejectRequest(Entity requestEntity, uint tick, BehaviorPlanArbitrationLoserDetail detail)
@@ -301,6 +247,14 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
             return;
         }
 
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.PlanArbitration,
+            BehaviorTraceKind.PlanRejected,
+            reason,
+            detail);
         EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
         {
             ResultKind = resultKind,
@@ -326,55 +280,6 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
             default:
                 return new FixedString64Bytes("PlanConflict");
         }
-    }
-
-    private static bool IsBetterPlan(PlanRecord left, PlanRecord right)
-    {
-        if (left.Plan.Priority != right.Plan.Priority)
-        {
-            return left.Plan.Priority > right.Plan.Priority;
-        }
-
-        if (left.Plan.StableSortKey != right.Plan.StableSortKey)
-        {
-            return left.Plan.StableSortKey < right.Plan.StableSortKey;
-        }
-
-        if (left.Request.RequestId.RuntimeId.Value != right.Request.RequestId.RuntimeId.Value)
-        {
-            return left.Request.RequestId.RuntimeId.Value < right.Request.RequestId.RuntimeId.Value;
-        }
-
-        if (left.Request.RequestId.LocalSequence != right.Request.RequestId.LocalSequence)
-        {
-            return left.Request.RequestId.LocalSequence < right.Request.RequestId.LocalSequence;
-        }
-
-        return left.Plan.PlanId.LocalSequence < right.Plan.PlanId.LocalSequence;
-    }
-
-    private static bool IsRejected(NativeList<RejectedPlan> rejected, PlanRecord record)
-    {
-        return TryGetRejected(rejected, record, out _);
-    }
-
-    private static bool TryGetRejected(
-        NativeList<RejectedPlan> rejected,
-        PlanRecord record,
-        out BehaviorPlanArbitrationLoserDetail detail)
-    {
-        for (int i = 0; i < rejected.Length; i++)
-        {
-            if (rejected[i].Record.RequestEntity == record.RequestEntity
-                && AreSamePlan(rejected[i].Record.Plan.PlanId, record.Plan.PlanId))
-            {
-                detail = rejected[i].Detail;
-                return true;
-            }
-        }
-
-        detail = default;
-        return false;
     }
 
     private static int CountEffects(
@@ -412,7 +317,237 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
             && left.LocalSequence == right.LocalSequence;
     }
 
-    private static bool AreSameConflictKey(BehaviorPlanConflictKey left, BehaviorPlanConflictKey right)
+    private static bool AreSameRequest(BehaviorRequestId left, BehaviorRequestId right)
+    {
+        return left.RuntimeId.Value == right.RuntimeId.Value
+            && left.LocalSequence == right.LocalSequence;
+    }
+
+    private static void AddUnique(NativeList<Entity> requests, Entity requestEntity)
+    {
+        for (int i = 0; i < requests.Length; i++)
+        {
+            if (requests[i] == requestEntity)
+            {
+                return;
+            }
+        }
+
+        requests.Add(requestEntity);
+    }
+
+    private struct PlanRecord
+    {
+        public Entity RequestEntity;
+        public BehaviorRequest Request;
+        public BehaviorConsequencePlan Plan;
+        public int PlanIndex;
+    }
+}
+
+public static class BehaviorPlanArbitrationDecider
+{
+    public static NativeList<BehaviorPlanArbitrationDecision> Decide(
+        NativeArray<BehaviorPlanArbitrationInput> inputs,
+        NativeArray<BehaviorPlanArbitrationConflictKey> conflictKeys,
+        Allocator allocator)
+    {
+        var rejected = new NativeList<RejectedPlan>(Allocator.Temp);
+        RejectMultiplePlansForRequest(inputs, rejected);
+
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            if (IsRejected(rejected, i))
+            {
+                continue;
+            }
+
+            for (int j = i + 1; j < inputs.Length; j++)
+            {
+                if (IsRejected(rejected, j))
+                {
+                    continue;
+                }
+
+                if (!TryFindConflict(inputs, conflictKeys, i, j, out var kind, out var target, out var cell))
+                {
+                    continue;
+                }
+
+                var winnerIndex = IsBetterPlan(inputs[i], inputs[j]) ? i : j;
+                var loserIndex = winnerIndex == i ? j : i;
+                rejected.Add(new RejectedPlan
+                {
+                    InputIndex = loserIndex,
+                    Detail = new BehaviorPlanArbitrationLoserDetail
+                    {
+                        PlanId = inputs[loserIndex].PlanId,
+                        ConflictKind = kind,
+                        ConflictingTarget = target,
+                        ConflictingCell = cell
+                    }
+                });
+            }
+        }
+
+        var decisions = new NativeList<BehaviorPlanArbitrationDecision>(inputs.Length, allocator);
+
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            if (TryGetRejected(rejected, i, out var detail))
+            {
+                decisions.Add(new BehaviorPlanArbitrationDecision
+                {
+                    InputIndex = i,
+                    Status = BehaviorConsequencePlanStatus.Rejected,
+                    Detail = detail
+                });
+            }
+            else
+            {
+                decisions.Add(new BehaviorPlanArbitrationDecision
+                {
+                    InputIndex = i,
+                    Status = BehaviorConsequencePlanStatus.Accepted
+                });
+            }
+        }
+
+        rejected.Dispose();
+        return decisions;
+    }
+
+    private static void RejectMultiplePlansForRequest(
+        NativeArray<BehaviorPlanArbitrationInput> inputs,
+        NativeList<RejectedPlan> rejected)
+    {
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            var count = 0;
+
+            for (int j = 0; j < inputs.Length; j++)
+            {
+                if (inputs[j].RequestEntity == inputs[i].RequestEntity)
+                {
+                    count++;
+                }
+            }
+
+            if (count > 1 && !IsRejected(rejected, i))
+            {
+                rejected.Add(new RejectedPlan
+                {
+                    InputIndex = i,
+                    Detail = new BehaviorPlanArbitrationLoserDetail
+                    {
+                        PlanId = inputs[i].PlanId,
+                        ConflictKind = BehaviorPlanConflictKind.MultiplePlansForRequest
+                    }
+                });
+            }
+        }
+    }
+
+    private static bool TryFindConflict(
+        NativeArray<BehaviorPlanArbitrationInput> inputs,
+        NativeArray<BehaviorPlanArbitrationConflictKey> conflictKeys,
+        int leftIndex,
+        int rightIndex,
+        out BehaviorPlanConflictKind kind,
+        out Entity target,
+        out int2 cell)
+    {
+        for (int i = 0; i < conflictKeys.Length; i++)
+        {
+            var leftKey = conflictKeys[i];
+
+            if (leftKey.InputIndex != leftIndex
+                || !AreSamePlan(leftKey.PlanId, inputs[leftIndex].PlanId))
+            {
+                continue;
+            }
+
+            for (int j = 0; j < conflictKeys.Length; j++)
+            {
+                var rightKey = conflictKeys[j];
+
+                if (rightKey.InputIndex != rightIndex
+                    || !AreSamePlan(rightKey.PlanId, inputs[rightIndex].PlanId)
+                    || !AreSameConflictKey(leftKey, rightKey))
+                {
+                    continue;
+                }
+
+                kind = ToConflictKind(leftKey.KeyKind);
+                target = leftKey.TargetEntity;
+                cell = leftKey.TargetCell;
+                return true;
+            }
+        }
+
+        kind = BehaviorPlanConflictKind.None;
+        target = Entity.Null;
+        cell = default;
+        return false;
+    }
+
+    private static bool IsBetterPlan(BehaviorPlanArbitrationInput left, BehaviorPlanArbitrationInput right)
+    {
+        if (left.Priority != right.Priority)
+        {
+            return left.Priority > right.Priority;
+        }
+
+        if (left.StableSortKey != right.StableSortKey)
+        {
+            return left.StableSortKey < right.StableSortKey;
+        }
+
+        if (left.RequestId.RuntimeId.Value != right.RequestId.RuntimeId.Value)
+        {
+            return left.RequestId.RuntimeId.Value < right.RequestId.RuntimeId.Value;
+        }
+
+        if (left.RequestId.LocalSequence != right.RequestId.LocalSequence)
+        {
+            return left.RequestId.LocalSequence < right.RequestId.LocalSequence;
+        }
+
+        return left.PlanId.LocalSequence < right.PlanId.LocalSequence;
+    }
+
+    private static bool IsRejected(NativeList<RejectedPlan> rejected, int inputIndex)
+    {
+        return TryGetRejected(rejected, inputIndex, out _);
+    }
+
+    private static bool TryGetRejected(
+        NativeList<RejectedPlan> rejected,
+        int inputIndex,
+        out BehaviorPlanArbitrationLoserDetail detail)
+    {
+        for (int i = 0; i < rejected.Length; i++)
+        {
+            if (rejected[i].InputIndex == inputIndex)
+            {
+                detail = rejected[i].Detail;
+                return true;
+            }
+        }
+
+        detail = default;
+        return false;
+    }
+
+    private static bool AreSamePlan(BehaviorConsequencePlanId left, BehaviorConsequencePlanId right)
+    {
+        return AreSameRequest(left.RequestId, right.RequestId)
+            && left.LocalSequence == right.LocalSequence;
+    }
+
+    private static bool AreSameConflictKey(
+        BehaviorPlanArbitrationConflictKey left,
+        BehaviorPlanArbitrationConflictKey right)
     {
         if (left.KeyKind != right.KeyKind)
         {
@@ -452,30 +587,9 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
             && left.LocalSequence == right.LocalSequence;
     }
 
-    private static void AddUnique(NativeList<Entity> requests, Entity requestEntity)
-    {
-        for (int i = 0; i < requests.Length; i++)
-        {
-            if (requests[i] == requestEntity)
-            {
-                return;
-            }
-        }
-
-        requests.Add(requestEntity);
-    }
-
-    private struct PlanRecord
-    {
-        public Entity RequestEntity;
-        public BehaviorRequest Request;
-        public BehaviorConsequencePlan Plan;
-        public int PlanIndex;
-    }
-
     private struct RejectedPlan
     {
-        public PlanRecord Record;
+        public int InputIndex;
         public BehaviorPlanArbitrationLoserDetail Detail;
     }
 }

@@ -17,6 +17,8 @@ BehaviorRequest + BehaviorResolveResult(Succeeded)
 
 Consequence 可以包含 Movement、后续 GE / Attribute / Tag / Destroy / Relation 等业务族，但通用 Plan 只保存最终计划、effect 和 conflict key。Movement 输入融合已经迁到 `Modules/Movement/Core`，Move / Push 具体 downstream PushRequest 创建已经迁到 `Modules/Movement/MovePush`。Plan Arbitration 不读取 contribution，也不负责运动合成。
 
+在 Gameplay Pipeline Contract 中，本路径承担行为侧 `Rule Producer / Rule Module` 到 `Plan` / `Arbitration` 的中段边界。它只能写 plan、typed effect、conflict key、terminal 和 request-owned Trace；GE / Attribute / Tag / Relation 的后续 effect 必须先有 approved typed reducer 或 authority boundary，不能绕过 Commit 写事实。
+
 ## 当前代码路径
 
 ```text
@@ -44,9 +46,13 @@ D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reduce
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Plan 前的规则求解通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 entity，Plan Arbitration 不写销毁事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Consequence Resolve 和 Plan Arbitration 不创建 transient event；blocked / failed / loser detail 写入 BehaviorRequestTerminal，request-owned Trace 只能作为非权威诊断输出。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Consequence Plan 消费 BehaviorRequest、BehaviorResolveResult(Succeeded)、resolver output、可选显式 BehaviorAcceptedClaimIntent 和 request-result lifecycle 的 terminal 契约。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Consequence Plan / Plan Arbitration 写入 request-owned Trace 来解释 plan、source 和 loser，不让 Trace 参与 arbitration。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Consequence Plan 作为 Rule Producer / Plan / Arbitration 边界受 Gameplay Pipeline Contract 约束，不写权威事实。
 
 ## 被谁依赖
 
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Behavior Consequence Plan 作为当前 Rule Producer / Plan 的落地路径。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Trace 记录 plan proposed、source association、accepted / rejected loser 和 plan reason，但不参与 Plan Arbitration。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime / Request / Resolver / optional Claim 链路把有效 request 交给 Consequence Resolve；Plan 只写 plan / effect / terminal，不写权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Plan Build 复用现有 GridDisplacement plan、effect 和 conflict key 作为 final movement plan 输出。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 依赖 accepted consequence plan 和 grid displacement effects 作为唯一 GridPosition 提交输入。
@@ -69,6 +75,9 @@ BehaviorPlanConflictKey
 BehaviorConsequencePlanSource
 BehaviorConsequencePlanSourceRole
 BehaviorPlanArbitrationLoserDetail
+BehaviorPlanArbitrationInput
+BehaviorPlanArbitrationConflictKey
+BehaviorPlanArbitrationDecision
 ```
 
 `BehaviorConsequencePlanKind` v0 只定义 `GridDisplacement`。`BehaviorGridDisplacementInput` 是 request 上的显式方向输入，当前由 `Modules/Movement/MovePush/Request` declaration 写入。Plan 模块不保存 PushRequest input / dedupe / causality，这些属于 `Modules/Movement/MovePush/Request`。
@@ -164,15 +173,23 @@ Plan Arbitration v0：
 
 ```text
 同 tick BehaviorConsequencePlan(Proposed)
--> 同一 request 多 plan：整体 rejected
--> 同一 WriteGridPosition key 多 plan：priority / stable sort / request id / plan id 选 winner
--> 同一 OccupyGridCell key 多 plan：priority / stable sort / request id / plan id 选 winner
--> 同一 MoveTarget key 多 plan：priority / stable sort / request id / plan id 选 winner
--> 任一 conflict key 冲突导致整个 loser plan rejected
--> loser request 写 BehaviorRequestTerminal(Rejected, PlanRejected)
--> loser plan 的所有非 terminal source request 同步写 BehaviorRequestTerminal(Rejected, PlanRejected)
--> 非冲突 plan 可并行 accepted
+-> collect：复制 BehaviorPlanArbitrationInput 与 BehaviorPlanArbitrationConflictKey 快照
+-> decide：BehaviorPlanArbitrationDecider 只读快照并输出 BehaviorPlanArbitrationDecision
+-> apply：系统按 decision 写 plan status / arbitrated tag / terminal / source propagation / Trace
 ```
+
+Decision 阶段的规则仍是：
+
+```text
+同一 request 多 plan：整体 rejected
+同一 WriteGridPosition key 多 plan：priority / stable sort / request id / plan id 选 winner
+同一 OccupyGridCell key 多 plan：priority / stable sort / request id / plan id 选 winner
+同一 MoveTarget key 多 plan：priority / stable sort / request id / plan id 选 winner
+任一 conflict key 冲突导致整个 loser plan rejected
+非冲突 plan 可并行 accepted
+```
+
+Plan Arbitration collect / apply 阶段可以读取 ECS 和写 ECS 副作用；`BehaviorPlanArbitrationDecider` 不访问 `EntityManager`，不读写 DynamicBuffer，不追加 Trace，不写 terminal，也不写任何权威事实。当前 change 只是 job-ready 数据边界，不实现 Burst、IJob、并行分桶或新的 conflict key kind。
 
 Plan Arbitration 只读取 `BehaviorPlanConflictKey`、priority、stable sort、request id 和 plan id；不读取 claim candidate，不读取 movement contribution，不从 effect 或 ECS query 顺序临时推断 winner。它不写 `GridPosition`，不创建 `BehaviorResult`，不恢复 runtime，不写 Tree / Graph / Body / Destroy / GameplayTag 权威事实。
 
@@ -231,6 +248,22 @@ BehaviorConsequencePlan
 BehaviorPlanConflictKey
 ```
 
+Plan Arbitration decider 可以读：
+
+```text
+BehaviorPlanArbitrationInput
+BehaviorPlanArbitrationConflictKey
+```
+
+Plan Arbitration apply 可以写：
+
+```text
+BehaviorConsequencePlan.Status
+BehaviorConsequencePlanArbitrated
+BehaviorRequestTerminal
+request-owned Trace
+```
+
 Consequence / Plan 不能写：
 
 ```text
@@ -255,6 +288,7 @@ Presentation view / cue
 Plan/Components/BehaviorPlanComponents.cs 仍同时承载通用 plan envelope 和具体 GridDisplacement effect。后续扩展 Attribute / Tag / Destroy / Relation effect 时应拆成 Plan/Core 与 typed effect 文件夹。
 Trace 是 request-owned 非权威诊断输出；terminal detail 仍保留最终状态的短原因文本。
 Plan Arbitration v0 只处理 GridDisplacement 的 exclusive conflict key。
+Plan Arbitration 已拆出 job-ready 纯数据 decision seam，但还没有 Burst / IJob，也没有 conflict-key bucketing。
 BehaviorConsequencePlanSource 是 request-owned plan context，不是权威事实；buffer 清理策略仍随 request 生命周期处理。
 ```
 
@@ -277,6 +311,9 @@ BehaviorConsequencePlan_ExternalBlockerMarksBlockedTerminal
 BehaviorConsequencePlan_MissingDirectionMarksFailedTerminal
 BehaviorConsequencePlan_RequestEnvelopeDoesNotProvideDirection
 BehaviorConsequencePlan_MissingMemberGridPositionMarksFailedTerminal
+BehaviorConsequencePlan_ArbitrationDeciderAcceptsNonConflictingInputs
+BehaviorConsequencePlan_ArbitrationDeciderSelectsDeterministicConflictWinner
+BehaviorConsequencePlan_ArbitrationDeciderRejectsSameRequestMultiplePlans
 BehaviorConsequencePlan_ArbitrationAcceptsNonConflictingPlans
 BehaviorConsequencePlan_SameTargetConflictSelectsDeterministicWinner
 BehaviorConsequencePlan_RejectedReductionPlanRejectsAssociatedSources

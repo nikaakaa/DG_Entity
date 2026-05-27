@@ -9,6 +9,7 @@ public sealed class BehaviorConsequencePlanTests
 
     private World world;
     private EntityManager entityManager;
+    private BehaviorConsequenceRequestReadySystem consequenceReadySystem;
     private BehaviorMovePushMovementContributionSystem contributionSystem;
     private BehaviorMovementContributionReducerSystem reducerSystem;
     private BehaviorMovementSolveSystem solveSystem;
@@ -23,6 +24,7 @@ public sealed class BehaviorConsequencePlanTests
     {
         world = new World("BehaviorConsequencePlanTests");
         entityManager = world.EntityManager;
+        consequenceReadySystem = world.CreateSystemManaged<BehaviorConsequenceRequestReadySystem>();
         contributionSystem = world.CreateSystemManaged<BehaviorMovePushMovementContributionSystem>();
         reducerSystem = world.CreateSystemManaged<BehaviorMovementContributionReducerSystem>();
         solveSystem = world.CreateSystemManaged<BehaviorMovementSolveSystem>();
@@ -134,6 +136,7 @@ public sealed class BehaviorConsequencePlanTests
         BuildGridIndex();
         AddGridDisplacementInput(request, new int2(1, 0));
 
+        consequenceReadySystem.Update();
         contributionSystem.Update();
 
         Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.True);
@@ -268,6 +271,70 @@ public sealed class BehaviorConsequencePlanTests
         Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
         Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingMemberGridPosition"));
+    }
+
+    [Test]
+    public void BehaviorConsequencePlan_ArbitrationDeciderAcceptsNonConflictingInputs()
+    {
+        using var inputs = new NativeList<BehaviorPlanArbitrationInput>(Allocator.Temp);
+        using var conflictKeys = new NativeList<BehaviorPlanArbitrationConflictKey>(Allocator.Temp);
+        var firstId = CreateRequestId(101);
+        var secondId = CreateRequestId(102);
+        var firstRequest = new Entity { Index = 101, Version = 1 };
+        var secondRequest = new Entity { Index = 102, Version = 1 };
+        var firstTarget = new Entity { Index = 201, Version = 1 };
+        var secondTarget = new Entity { Index = 202, Version = 1 };
+        var firstPlanId = AddArbitrationInput(inputs, firstRequest, firstId, priority: 1, stableSortKey: 1);
+        var secondPlanId = AddArbitrationInput(inputs, secondRequest, secondId, priority: 1, stableSortKey: 2);
+        AddArbitrationKey(conflictKeys, 0, firstPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, firstTarget, default);
+        AddArbitrationKey(conflictKeys, 1, secondPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, secondTarget, default);
+
+        using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
+
+        Assert.That(decisions.Length, Is.EqualTo(2));
+        Assert.That(decisions[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
+        Assert.That(decisions[1].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
+    }
+
+    [Test]
+    public void BehaviorConsequencePlan_ArbitrationDeciderSelectsDeterministicConflictWinner()
+    {
+        using var inputs = new NativeList<BehaviorPlanArbitrationInput>(Allocator.Temp);
+        using var conflictKeys = new NativeList<BehaviorPlanArbitrationConflictKey>(Allocator.Temp);
+        var highId = CreateRequestId(103);
+        var lowId = CreateRequestId(104);
+        var target = new Entity { Index = 203, Version = 1 };
+        var highPlanId = AddArbitrationInput(inputs, new Entity { Index = 103, Version = 1 }, highId, priority: 5, stableSortKey: 9);
+        var lowPlanId = AddArbitrationInput(inputs, new Entity { Index = 104, Version = 1 }, lowId, priority: 1, stableSortKey: 1);
+        AddArbitrationKey(conflictKeys, 0, highPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, target, default);
+        AddArbitrationKey(conflictKeys, 1, lowPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, target, default);
+
+        using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
+
+        Assert.That(decisions[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
+        Assert.That(decisions[1].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
+        Assert.That(decisions[1].Detail.ConflictKind, Is.EqualTo(BehaviorPlanConflictKind.WriteGridPosition));
+        Assert.That(decisions[1].Detail.ConflictingTarget, Is.EqualTo(target));
+        Assert.That(decisions[1].Detail.PlanId.LocalSequence, Is.EqualTo(lowPlanId.LocalSequence));
+    }
+
+    [Test]
+    public void BehaviorConsequencePlan_ArbitrationDeciderRejectsSameRequestMultiplePlans()
+    {
+        using var inputs = new NativeList<BehaviorPlanArbitrationInput>(Allocator.Temp);
+        using var conflictKeys = new NativeList<BehaviorPlanArbitrationConflictKey>(Allocator.Temp);
+        var requestId = CreateRequestId(105);
+        var requestEntity = new Entity { Index = 105, Version = 1 };
+        AddArbitrationInput(inputs, requestEntity, requestId, priority: 1, stableSortKey: 1, localPlanSequence: 1);
+        AddArbitrationInput(inputs, requestEntity, requestId, priority: 1, stableSortKey: 1, localPlanSequence: 2);
+
+        using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
+
+        Assert.That(decisions.Length, Is.EqualTo(2));
+        Assert.That(decisions[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
+        Assert.That(decisions[1].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
+        Assert.That(decisions[0].Detail.ConflictKind, Is.EqualTo(BehaviorPlanConflictKind.MultiplePlansForRequest));
+        Assert.That(decisions[1].Detail.ConflictKind, Is.EqualTo(BehaviorPlanConflictKind.MultiplePlansForRequest));
     }
 
     [Test]
@@ -768,6 +835,49 @@ public sealed class BehaviorConsequencePlanTests
         });
     }
 
+    private static BehaviorConsequencePlanId AddArbitrationInput(
+        NativeList<BehaviorPlanArbitrationInput> inputs,
+        Entity requestEntity,
+        BehaviorRequestId requestId,
+        int priority,
+        ulong stableSortKey,
+        uint localPlanSequence = 1)
+    {
+        var planId = new BehaviorConsequencePlanId
+        {
+            RequestId = requestId,
+            LocalSequence = localPlanSequence
+        };
+        inputs.Add(new BehaviorPlanArbitrationInput
+        {
+            RequestEntity = requestEntity,
+            RequestId = requestId,
+            PlanId = planId,
+            PlanIndex = inputs.Length,
+            Priority = priority,
+            StableSortKey = stableSortKey
+        });
+        return planId;
+    }
+
+    private static void AddArbitrationKey(
+        NativeList<BehaviorPlanArbitrationConflictKey> conflictKeys,
+        int inputIndex,
+        BehaviorConsequencePlanId planId,
+        BehaviorPlanConflictKeyKind kind,
+        Entity target,
+        int2 cell)
+    {
+        conflictKeys.Add(new BehaviorPlanArbitrationConflictKey
+        {
+            InputIndex = inputIndex,
+            PlanId = planId,
+            KeyKind = kind,
+            TargetEntity = target,
+            TargetCell = cell
+        });
+    }
+
     private void EnsureEffectBuffer(Entity request)
     {
         if (!entityManager.HasBuffer<BehaviorGridDisplacementEffect>(request))
@@ -821,6 +931,7 @@ public sealed class BehaviorConsequencePlanTests
 
     private void RunMovementResolve()
     {
+        consequenceReadySystem.Update();
         contributionSystem.Update();
         reducerSystem.Update();
         solveSystem.Update();

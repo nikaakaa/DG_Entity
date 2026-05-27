@@ -98,3 +98,29 @@ public struct BehaviorPlanArbitrationLoserDetail
     public Entity ConflictingTarget;
     public int2 ConflictingCell;
 }
+
+public struct BehaviorPlanArbitrationInput
+{
+    public Entity RequestEntity;
+    public BehaviorRequestId RequestId;
+    public BehaviorConsequencePlanId PlanId;
+    public int PlanIndex;
+    public int Priority;
+    public ulong StableSortKey;
+}
+
+public struct BehaviorPlanArbitrationConflictKey
+{
+    public int InputIndex;
+    public BehaviorConsequencePlanId PlanId;
+    public BehaviorPlanConflictKeyKind KeyKind;
+    public Entity TargetEntity;
+    public int2 TargetCell;
+}
+
+public struct BehaviorPlanArbitrationDecision
+{
+    public int InputIndex;
+    public BehaviorConsequencePlanStatus Status;
+    public BehaviorPlanArbitrationLoserDetail Detail;
+}
