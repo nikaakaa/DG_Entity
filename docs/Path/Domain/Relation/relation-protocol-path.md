@@ -26,6 +26,8 @@ EventBus
 独立缓存管线
 ```
 
+在 Gameplay Pipeline Contract 中，Relation Protocol 是 future relation adapter 的唯一批准写入门面。GE tag / intent、Behavior outcome 或其他 gameplay bridge 如需改变 Relation，只能创建 Relation Protocol command request，不能直接写 `GraphEdge`、`TreeChild`、`BodyMember` 或 dirty tag。
+
 ## 当前代码路径
 
 ```text
@@ -46,11 +48,14 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body source declare / revoke command 只改变 `BodySourceTag<TScope>`，后续 scoped Body 仍由 Body lifecycle materialize。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Protocol 使用 EntityLifecycle 判断目标可用性，Graph destroy 继续通过 GraphLifecycleSystem 和 Deferred Destroy 落地。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Relation Protocol 作为 future relation adapter 的批准 request 门面，受 Adapter / Bridge 与 authority ownership 边界约束。
 
 ## 被谁依赖
 
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Relation Protocol 作为 future GE / Behavior relation adapter 的批准写入口。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body 对外 source 声明收口到 Relation Protocol 的 declare / revoke request，避免外部直接写 `BodySourceTag<TScope>`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 当前通过 declaration validation 与 concrete strategy systems 只读 Relation public facts，不调用 Relation Protocol CRUD 写入口；后续 Behavior / Resolver 若要提交 Relation 变更，只能通过 Relation Protocol，不直接写底层 Relation 事实、dirty tag 或生命周期细节。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 通过 RelationCrud 创建带 `HardEdgeTag` 的 GraphCreateRequest，不直接写 Graph / Body 权威事实。
 
 ## 当前对外写入口
 
@@ -67,6 +72,8 @@ RelationCrud.DestroyEdge(edge)
 RelationCrud.DeclareBodySource<TScope>(source)
 RelationCrud.RevokeBodySource<TScope>(source)
 ```
+
+当前 GE Port Relation Bridge 是 Relation Protocol 的具体 Service/Gameplay 调用方：port tag view 只被翻译为 `RelationCrud.CreateEdge(a, b).WithEdgeTag<HardEdgeTag>()`，不新增独立 Graph 写入口。
 
 `TScope` 当前只允许：
 

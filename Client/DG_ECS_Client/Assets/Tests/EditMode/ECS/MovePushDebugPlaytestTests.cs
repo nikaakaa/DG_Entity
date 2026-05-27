@@ -187,7 +187,8 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(runtimeWorldEditor.CellSize, Is.EqualTo(1f).Within(0.001f));
         Assert.That(playerControl, Is.Not.Null);
         Assert.That(playerControl.AutoFullTickAfterMove, Is.True);
-        Assert.That(playerControl.AutoFollowUpFullTicksAfterMove, Is.EqualTo(3));
+        Assert.That(playerControl.AutoRunPendingMovePushFullTicks, Is.True);
+        Assert.That(playerControl.PendingMovePushFullTickIntervalSeconds, Is.EqualTo(0.5f).Within(0.001f));
         Assert.That(GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(debugObject), Is.EqualTo(0));
 
         EditorSceneManager.CloseScene(catalogScene, true);
@@ -232,16 +233,22 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(result.MoveRequest).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
 
-        var remaining = 3;
-        var created = MovePushDebugPlayerControlUtility.TryCreateFollowUpFullTickRequest(
+        var state = new MovePushDebugPlayerControlChainTickState
+        {
+            IsActive = true,
+            NextFullTickTime = 1f
+        };
+        var created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
             entityManager,
-            ref remaining,
+            ref state,
+            1f,
+            0.5f,
             out var followUpTick,
             out var reason);
 
         Assert.That(created, Is.True);
         Assert.That(followUpTick, Is.Not.EqualTo(Entity.Null));
-        Assert.That(reason, Is.EqualTo("pending-move-push-work"));
+        Assert.That(reason, Is.EqualTo(MovePushDebugPlayerControlUtility.ChainTickReasonPendingMovePushWork));
 
         pipeline.RunQueuedTick();
 
@@ -251,14 +258,80 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(push, Is.Not.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(push).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
 
-        created = MovePushDebugPlayerControlUtility.TryCreateFollowUpFullTickRequest(
+        created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
             entityManager,
-            ref remaining,
+            ref state,
+            1.5f,
+            0.5f,
             out _,
             out reason);
 
         Assert.That(created, Is.False);
-        Assert.That(reason, Is.EqualTo("no-pending-move-push-work"));
+        Assert.That(reason, Is.EqualTo(MovePushDebugPlayerControlUtility.ChainTickReasonNoPendingMovePushWork));
+        Assert.That(state.IsActive, Is.False);
+    }
+
+    [Test]
+    public void GePortBridgeCompositeMovesTogetherThroughStandardMovePushPipeline()
+    {
+        var pipeline = new MovePushPipeline(world);
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Left);
+        entityManager.RemoveComponent<PushableTag>(box);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, box, RuntimeWorldEditorDirection.Left);
+
+        pipeline.RunQueuedTick();
+
+        Assert.That(new GameplayTagViewQuery(entityManager).HasTag(actor, GameplayPortTagIds.Right), Is.True);
+        Assert.That(new GameplayTagViewQuery(entityManager).HasTag(box, GameplayPortTagIds.Left), Is.True);
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+
+        var edge = GetSingleEntity<GraphEdge>();
+        Assert.That(entityManager.HasComponent<HardEdgeTag>(edge), Is.True);
+        Assert.That(Count<BodyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        var body = entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(actor).Body;
+        Assert.That(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(box).Body, Is.EqualTo(body));
+        Assert.That(entityManager.GetBuffer<BodyMember>(body).Length, Is.EqualTo(2));
+
+        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(2, 0)));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).Reason, Is.Not.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(Count<BehaviorPushRequestInput>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GePortBridgeCompositeMoveBlockedByWall()
+    {
+        var pipeline = new MovePushPipeline(world);
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Left);
+        RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(2, 0), RuntimeWorldEditorDirection.Right);
+        entityManager.RemoveComponent<PushableTag>(box);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, box, RuntimeWorldEditorDirection.Left);
+        pipeline.RunQueuedTick();
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+
+        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceBlocked));
+        Assert.That(Count<BehaviorPushRequestInput>(), Is.EqualTo(0));
     }
 
     private void AssertGridEntity(Entity entity, int2 cell)
@@ -282,6 +355,13 @@ public sealed class MovePushDebugPlaytestTests
     {
         using var query = entityManager.CreateEntityQuery(typeof(T));
         return entityManager.GetComponentData<T>(query.GetSingletonEntity());
+    }
+
+    private Entity GetSingleEntity<T>()
+        where T : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        return query.GetSingletonEntity();
     }
 
     private Entity GetSingletonEntity<T>()
@@ -355,7 +435,15 @@ public sealed class MovePushDebugPlaytestTests
 
             domainGroup = world.CreateSystemManaged<TickDomainSystemGroup>();
             domainGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodySourceCommandSystem>());
+            domainGroup.AddSystemToUpdateList(world.CreateSystemManaged<GraphLifecycleSystem>());
             domainGroup.SortSystems();
+
+            var gameplayEffectGroup = world.CreateSystemManaged<GameplayEffectSystemGroup>();
+            gameplayEffectGroup.AddSystemToUpdateList(world.CreateSystemManaged<GameplayEffectApplySystem>());
+            gameplayEffectGroup.AddSystemToUpdateList(world.CreateSystemManaged<GameplayEffectLifecycleSystem>());
+            gameplayEffectGroup.AddSystemToUpdateList(world.CreateSystemManaged<GameplayEffectViewRebuildSystem>());
+            gameplayEffectGroup.AddSystemToUpdateList(world.CreateSystemManaged<GameplayRelationPortBridgeSystem>());
+            gameplayEffectGroup.SortSystems();
 
             var requestGateGroup = world.CreateSystemManaged<BehaviorRequestGateSystemGroup>();
             requestGateGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestReadyTickGateSystem>());
@@ -381,11 +469,27 @@ public sealed class MovePushDebugPlaytestTests
             claimGroup.SortSystems();
 
             var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
-            consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovePushMovementContributionSystem>());
-            consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovementContributionReducerSystem>());
-            consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovementSolveSystem>());
-            consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovementPlanBuildSystem>());
-            consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovePushBlockedByPushableSystem>());
+            var consequenceInputGroup = world.CreateSystemManaged<BehaviorConsequenceInputSystemGroup>();
+            consequenceInputGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorConsequenceRequestReadySystem>());
+            consequenceInputGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovePushMovementContributionSystem>());
+            consequenceInputGroup.SortSystems();
+            var consequenceReduceGroup = world.CreateSystemManaged<BehaviorConsequenceReduceSystemGroup>();
+            consequenceReduceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovementContributionReducerSystem>());
+            consequenceReduceGroup.SortSystems();
+            var consequenceRuleGroup = world.CreateSystemManaged<BehaviorConsequenceRuleSystemGroup>();
+            consequenceRuleGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovementSolveSystem>());
+            consequenceRuleGroup.SortSystems();
+            var consequencePlanBuildGroup = world.CreateSystemManaged<BehaviorConsequencePlanBuildSystemGroup>();
+            consequencePlanBuildGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovementPlanBuildSystem>());
+            consequencePlanBuildGroup.SortSystems();
+            var consequenceDownstreamGroup = world.CreateSystemManaged<BehaviorConsequenceDownstreamRequestSystemGroup>();
+            consequenceDownstreamGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovePushBlockedByPushableSystem>());
+            consequenceDownstreamGroup.SortSystems();
+            consequenceGroup.AddSystemToUpdateList(consequenceInputGroup);
+            consequenceGroup.AddSystemToUpdateList(consequenceReduceGroup);
+            consequenceGroup.AddSystemToUpdateList(consequenceRuleGroup);
+            consequenceGroup.AddSystemToUpdateList(consequencePlanBuildGroup);
+            consequenceGroup.AddSystemToUpdateList(consequenceDownstreamGroup);
             consequenceGroup.SortSystems();
 
             var planGroup = world.CreateSystemManaged<BehaviorPlanArbitrationSystemGroup>();
@@ -397,6 +501,7 @@ public sealed class MovePushDebugPlaytestTests
             commitGroup.SortSystems();
 
             serviceGroup = world.CreateSystemManaged<TickServiceSystemGroup>();
+            serviceGroup.AddSystemToUpdateList(gameplayEffectGroup);
             serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorProgramRuntimeAdvanceSystem>());
             serviceGroup.AddSystemToUpdateList(requestGateGroup);
             serviceGroup.AddSystemToUpdateList(requestGroup);
@@ -413,6 +518,7 @@ public sealed class MovePushDebugPlaytestTests
             serviceGroup.SortSystems();
 
             endGroup = world.CreateSystemManaged<TickEndSystemGroup>();
+            endGroup.AddSystemToUpdateList(world.CreateSystemManaged<GraphIncidentIndexBuildSystem>());
             endGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodySourceDirtySystem>());
             endGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyGraphDirtySystem>());
             endGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyLifecycleSystem>());

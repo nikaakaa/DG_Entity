@@ -46,7 +46,9 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：BehaviorPresentationNodeEmissionSystem、PresentationMaterializationSystem、BehaviorPresentationBodyMotionBridgeSystem 和 PresentationBodyAnimationSystem 需要在明确 tick / presentation 更新位置运行；body animation cue 必须在 EventCleanup 前被消费。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 Plan Arbitration 之后、request-result lifecycle 之前。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 TickPipeline 作为 request、state update、behavior、commit 和 presentation read 的统一授权边界。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect Apply / Expire / Remove / View rebuild 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权运行，duration 使用 SimulationTick。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权读取 GE tag view 并提交 Relation Protocol request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 只通过 TickDriverRequest 请求 TickPipeline，不直接写 SimulationTick 或 TickPipelineEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Full / Presentation / Cleanup Tick 按钮只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 的自动 Full Tick 只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
@@ -226,7 +228,6 @@ PresentationBodyAnimationSystem
 -> 消费 PresentationBodyMotionCue，创建 presentation-only animation root
 -> 播放期间只写 presentation entity transform / ownership，完成后释放 ownership
 
-
 BehaviorResultResolveSystem
 -> TickServiceSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
@@ -287,6 +288,14 @@ GameplayEffectApplySystem / GameplayEffectLifecycleSystem / GameplayEffectViewRe
 -> Apply / expire / remove / view rebuild 仅当 Flags 包含 ActiveGameplay 时消费请求和刷新派生视图
 -> DurationTicks 读取 SimulationTick.Value 计算 StartTick / ExpireTick
 -> Expired / Removed active effect 只通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，真实销毁仍等待 Cleanup
+
+GameplayRelationPortBridgeSystem
+-> TickServiceSystemGroup / GameplayEffectSystemGroup
+-> GameplayEffectViewRebuildSystem 之后
+-> RequireForUpdate<TickPipelineEvent>
+-> 仅当 Flags 包含 ActiveGameplay 时读取 OwnedGameplayTag、GridPosition、GridPresenceTag 与现有 HardEdge
+-> 通过 RelationCrud.CreateEdge(...).WithEdgeTag<HardEdgeTag>() 提交 GraphCreateRequest
+-> 不直接写 GraphEdge、BodyMember、GridPosition、BehaviorRequest 或 Presentation state
 ```
 
 后续表现输入接入：

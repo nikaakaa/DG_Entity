@@ -38,6 +38,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GraphLifecycleSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 IncidentEdgeScopedBody concrete strategy systems 读取 `GraphIncidentEdge`、`GraphEdge` 和 edge semantic tag，并按 request entity 上的 EdgeFilter marker 做一跳候选解析；它不写 Graph 权威事实或 incident index。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body lifecycle 读取 `GraphEdge` 与 scope 对应 edge tag；Graph 只提供边事实，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 通过 Graph lifecycle request 收口外部 Graph 写入口，GraphLifecycleSystem 仍负责写 Graph 权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 读取现有 `GraphEdge + HardEdgeTag` 去重，并只通过 GraphCreateRequest 请求新 HardEdge。
 
 ## 核心分层
 
@@ -131,6 +132,8 @@ RelationCrud.CreateEdge(a, b).WithEdgeTag<TEdgeTag>() -> GraphCreateRequest + ed
 RelationCrud.RetagEdge(edge).WithEdgeTag<TEdgeTag>() -> GraphRetagRequest + 目标完整 edge semantic 集合
 RelationCrud.DestroyEdge(edge) -> GraphDestroyRequest
 ```
+
+GE Port Relation Bridge 是当前已落地的 Graph request adapter：它从 GE port tag view 判断相邻互补 port，只创建带 `HardEdgeTag` 的 `GraphCreateRequest`，最终 `GraphEdge` 仍由 GraphLifecycleSystem 写入。
 
 Protocol helper 只创建 request，不直接写 `GraphEdge`、`PendingDestroy`、`DestroyRequest` 或 `BodyDirtyTag<TScope>`。
 

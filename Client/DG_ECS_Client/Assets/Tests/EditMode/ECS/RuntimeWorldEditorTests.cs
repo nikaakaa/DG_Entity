@@ -245,6 +245,89 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
+    public void ApplyPortGameplayEffect_CreatesGeApplyRequestAndActiveGameplayTickOnly()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var beforeGraphRequests = Count<GraphCreateRequest>();
+
+        var request = RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, actor, RuntimeWorldEditorDirection.Right);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        var apply = entityManager.GetComponentData<GameplayEffectApplyRequest>(request);
+        Assert.That(apply.SpecId.Value, Is.EqualTo(GameplayPortEffectSpecIds.Right.Value));
+        Assert.That(apply.Target, Is.EqualTo(actor));
+        Assert.That(apply.Source, Is.EqualTo(actor));
+        Assert.That(apply.Instigator, Is.EqualTo(actor));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(beforeGraphRequests));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+    }
+
+    [Test]
+    public void ApplyPortGameplayEffect_RequiresDebugFixtureAndDirection()
+    {
+        var ordinary = entityManager.CreateEntity();
+        entityManager.AddComponentData(ordinary, new GridPosition { Value = int2.zero });
+
+        Assert.That(RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, ordinary, RuntimeWorldEditorDirection.Right), Is.EqualTo(Entity.Null));
+        Assert.That(RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, ordinary, RuntimeWorldEditorDirection.None), Is.EqualTo(Entity.Null));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void Inspection_ReadsOwnedPortTagsAndHardEdgesWithoutWritingFacts()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Left);
+        var tags = entityManager.AddBuffer<OwnedGameplayTag>(actor);
+        tags.Add(new OwnedGameplayTag { Tag = GameplayPortTagIds.Right, Count = 1 });
+        tags.Add(new OwnedGameplayTag { Tag = GameplayPortTagIds.Up, Count = 1 });
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = actor, B = box });
+        entityManager.AddComponentData(edge, new HardEdgeTag());
+        var beforeRequests = Count<GameplayEffectApplyRequest>();
+        var beforeEdges = Count<GraphEdge>();
+
+        var inspection = RuntimeWorldEditorUtility.InspectMovePush(entityManager, actor);
+
+        Assert.That(inspection.Selected.OwnedPortDirections.ToString(), Is.EqualTo("Right,Up"));
+        Assert.That(inspection.Selected.HardEdgeCount, Is.EqualTo(1));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(beforeRequests));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(beforeEdges));
+    }
+
+    [Test]
+    public void LayoutPortDirectionMetadataDoesNotCreateGeOrGraphAuthority()
+    {
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "port layout",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    Kind = "Actor",
+                    EffectKind = "TemporaryPort",
+                    PortDirection = "Right"
+                }
+            }
+        };
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, int2.zero);
+        var actor = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, int2.zero);
+        var metadata = entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(actor);
+
+        Assert.That(metadata.RuntimeEffectKind, Is.EqualTo(RuntimeWorldEditorRuntimeEffectKind.TemporaryPort));
+        Assert.That(metadata.PortDirection, Is.EqualTo(RuntimeWorldEditorDirection.Right));
+        Assert.That(entityManager.HasBuffer<OwnedGameplayTag>(actor), Is.False);
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void PlaceLayout_LoadsLegacyBallAsPushBox()
     {
         var document = new RuntimeWorldEditorLayoutDocument

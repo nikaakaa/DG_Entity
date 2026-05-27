@@ -115,6 +115,8 @@ public struct RuntimeWorldEditorMovePushEntityFacts
     public bool HasRigidBodyMemberOwner;
     public int2 GridPosition;
     public Entity Body;
+    public FixedString64Bytes OwnedPortDirections;
+    public int HardEdgeCount;
 }
 
 public struct RuntimeWorldEditorMovePushRequestSnapshot
@@ -132,6 +134,23 @@ public struct RuntimeWorldEditorMovePushRequestSnapshot
     public uint ReadyTick;
     public BehaviorResultKind ResultKind;
     public BehaviorRequestTerminalReason TerminalReason;
+    public int TraceCount;
+    public RuntimeWorldEditorTraceSnapshot LatestTrace;
+}
+
+public struct RuntimeWorldEditorTraceSnapshot
+{
+    public bool Exists;
+    public uint Tick;
+    public BehaviorTraceStage Stage;
+    public BehaviorTraceKind Kind;
+    public BehaviorRequestTerminalReason Reason;
+    public BehaviorRequestId RelatedRequestId;
+    public Entity RelatedRequestEntity;
+    public BehaviorConsequencePlanId PlanId;
+    public Entity TargetEntity;
+    public int2 Cell;
+    public FixedString64Bytes Detail;
 }
 
 public struct RuntimeWorldEditorMovePushInspection
@@ -737,6 +756,35 @@ public static class RuntimeWorldEditorUtility
             TickPipelineFlags.ActiveGameplay | TickPipelineFlags.AdvanceSimulation);
     }
 
+    public static bool CanApplyPortGameplayEffect(EntityManager entityManager, Entity target)
+    {
+        return target != Entity.Null
+            && entityManager.Exists(target)
+            && EntityLifecycle.CanUse(entityManager, target)
+            && entityManager.HasComponent<RuntimeDebugFixtureTag>(target)
+            && entityManager.HasComponent<GridPosition>(target);
+    }
+
+    public static Entity ApplyPortGameplayEffect(EntityManager entityManager, Entity target, RuntimeWorldEditorDirection direction)
+    {
+        if (!CanApplyPortGameplayEffect(entityManager, target) || !TryGetPortSpec(direction, out var specId))
+        {
+            return Entity.Null;
+        }
+
+        PortEffectSpecRegistration.Register();
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new GameplayEffectApplyRequest
+        {
+            SpecId = specId,
+            Source = target,
+            Instigator = target,
+            Target = target
+        });
+        CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
+        return request;
+    }
+
     public static Entity CreateMoveRequest(EntityManager entityManager, Entity actor, RuntimeWorldEditorDirection direction)
     {
         if (!CanCreateMoveRequest(entityManager, actor))
@@ -1252,7 +1300,69 @@ public static class RuntimeWorldEditorUtility
             facts.Body = entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(entity).Body;
         }
 
+        facts.OwnedPortDirections = BuildOwnedPortDirections(entityManager, entity);
+        facts.HardEdgeCount = CountHardEdges(entityManager, entity);
         return facts;
+    }
+
+    private static FixedString64Bytes BuildOwnedPortDirections(EntityManager entityManager, Entity entity)
+    {
+        var builder = new FixedString64Bytes();
+        AppendOwnedPortDirection(entityManager, entity, GameplayPortTagIds.Right, "Right", ref builder);
+        AppendOwnedPortDirection(entityManager, entity, GameplayPortTagIds.Down, "Down", ref builder);
+        AppendOwnedPortDirection(entityManager, entity, GameplayPortTagIds.Left, "Left", ref builder);
+        AppendOwnedPortDirection(entityManager, entity, GameplayPortTagIds.Up, "Up", ref builder);
+        return builder;
+    }
+
+    private static void AppendOwnedPortDirection(
+        EntityManager entityManager,
+        Entity entity,
+        GameplayTagId tag,
+        string label,
+        ref FixedString64Bytes builder)
+    {
+        if (!new GameplayTagViewQuery(entityManager).HasTag(entity, tag))
+        {
+            return;
+        }
+
+        if (builder.Length > 0)
+        {
+            builder.Append(",");
+        }
+
+        builder.Append(label);
+    }
+
+    private static int CountHardEdges(EntityManager entityManager, Entity entity)
+    {
+        using var query = entityManager.CreateEntityQuery(
+            ComponentType.ReadOnly<GraphEdge>(),
+            ComponentType.ReadOnly<HardEdgeTag>());
+        using var edges = query.ToEntityArray(Allocator.Temp);
+        var count = 0;
+
+        for (var i = 0; i < edges.Length; i++)
+        {
+            var edge = edges[i];
+
+            if (!EntityLifecycle.CanUse(entityManager, edge))
+            {
+                continue;
+            }
+
+            var graphEdge = entityManager.GetComponentData<GraphEdge>(edge);
+
+            if ((graphEdge.A == entity || graphEdge.B == entity)
+                && EntityLifecycle.CanUse(entityManager, graphEdge.A)
+                && EntityLifecycle.CanUse(entityManager, graphEdge.B))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private static void InspectRequests(EntityManager entityManager, ref RuntimeWorldEditorMovePushInspection inspection)
@@ -1326,6 +1436,31 @@ public static class RuntimeWorldEditorUtility
             snapshot.HasTerminal = true;
             snapshot.ResultKind = terminal.ResultKind;
             snapshot.TerminalReason = terminal.Reason;
+        }
+
+        if (entityManager.HasBuffer<BehaviorTraceRecord>(requestEntity))
+        {
+            var traces = entityManager.GetBuffer<BehaviorTraceRecord>(requestEntity);
+            snapshot.TraceCount = traces.Length;
+
+            if (traces.Length > 0)
+            {
+                var trace = traces[traces.Length - 1];
+                snapshot.LatestTrace = new RuntimeWorldEditorTraceSnapshot
+                {
+                    Exists = true,
+                    Tick = trace.Tick,
+                    Stage = trace.Stage,
+                    Kind = trace.Kind,
+                    Reason = trace.Reason,
+                    RelatedRequestId = trace.RelatedRequestId,
+                    RelatedRequestEntity = trace.RelatedRequestEntity,
+                    PlanId = trace.PlanId,
+                    TargetEntity = trace.TargetEntity,
+                    Cell = trace.Cell,
+                    Detail = trace.Detail
+                };
+            }
         }
 
         return snapshot;
@@ -1409,6 +1544,28 @@ public static class RuntimeWorldEditorUtility
                 return GridDirection.Down;
             default:
                 return GridDirection.Right;
+        }
+    }
+
+    private static bool TryGetPortSpec(RuntimeWorldEditorDirection direction, out GameplayEffectSpecId specId)
+    {
+        switch (direction)
+        {
+            case RuntimeWorldEditorDirection.Right:
+                specId = GameplayPortEffectSpecIds.Right;
+                return true;
+            case RuntimeWorldEditorDirection.Down:
+                specId = GameplayPortEffectSpecIds.Down;
+                return true;
+            case RuntimeWorldEditorDirection.Left:
+                specId = GameplayPortEffectSpecIds.Left;
+                return true;
+            case RuntimeWorldEditorDirection.Up:
+                specId = GameplayPortEffectSpecIds.Up;
+                return true;
+            default:
+                specId = default;
+                return false;
         }
     }
 
@@ -1631,6 +1788,31 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         GUI.enabled = true;
         GUILayout.EndHorizontal();
         GUILayout.BeginHorizontal();
+        GUI.enabled = RuntimeWorldEditorUtility.CanApplyPortGameplayEffect(entityManager, state.SelectedEntity);
+
+        if (GUILayout.Button("Apply Port Left GE"))
+        {
+            SubmitPortGameplayEffect(entityManager, RuntimeWorldEditorDirection.Left);
+        }
+
+        if (GUILayout.Button("Apply Port Right GE"))
+        {
+            SubmitPortGameplayEffect(entityManager, RuntimeWorldEditorDirection.Right);
+        }
+
+        if (GUILayout.Button("Apply Port Up GE"))
+        {
+            SubmitPortGameplayEffect(entityManager, RuntimeWorldEditorDirection.Up);
+        }
+
+        if (GUILayout.Button("Apply Port Down GE"))
+        {
+            SubmitPortGameplayEffect(entityManager, RuntimeWorldEditorDirection.Down);
+        }
+
+        GUI.enabled = true;
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
 
         if (GUILayout.Button("Full Tick"))
         {
@@ -1705,7 +1887,9 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             GUILayout.Label("Selected facts: grid=" + (selected.HasGridPosition ? FormatInt2(selected.GridPosition) : "none")
                 + " blocker=" + YesNo(selected.HasGridBlocker)
                 + " pushable=" + YesNo(selected.HasPushable)
-                + " body=" + (selected.HasRigidBodyMemberOwner ? FormatEntity(selected.Body) : "none"));
+                + " body=" + (selected.HasRigidBodyMemberOwner ? FormatEntity(selected.Body) : "none")
+                + " ports=" + (selected.OwnedPortDirections.Length > 0 ? selected.OwnedPortDirections.ToString() : "none")
+                + " hardEdges=" + selected.HardEdgeCount);
         }
         else
         {
@@ -1729,7 +1913,22 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             + " dir=" + FormatInt2(snapshot.Direction)
             + " ready=" + (snapshot.HasReadyTick ? snapshot.ReadyTick.ToString() : "none")
             + " waiting=" + YesNo(snapshot.IsWaitingForReadyTick)
-            + " terminal=" + (snapshot.HasTerminal ? snapshot.ResultKind + "/" + snapshot.TerminalReason : "none"));
+            + " terminal=" + (snapshot.HasTerminal ? snapshot.ResultKind + "/" + snapshot.TerminalReason : "none")
+            + " trace=" + snapshot.TraceCount);
+
+        if (snapshot.LatestTrace.Exists)
+        {
+            var trace = snapshot.LatestTrace;
+            GUILayout.Label("  last trace: " + trace.Tick
+                + " " + trace.Stage + "/" + trace.Kind
+                + " reason=" + trace.Reason
+                + " related=" + FormatEntity(trace.RelatedRequestEntity)
+                + "#" + trace.RelatedRequestId.LocalSequence
+                + " plan=" + FormatPlanId(trace.PlanId)
+                + " entity=" + FormatEntity(trace.TargetEntity)
+                + " cell=" + FormatInt2(trace.Cell)
+                + " detail=" + trace.Detail);
+        }
     }
 
     private void DrawLayoutPanel(EntityManager entityManager)
@@ -2089,6 +2288,12 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             + " sources=" + MovePushDebugPlayerControlUtility.BuildControlSourceDiagnostics(entityManager, 0UL));
     }
 
+    private void SubmitPortGameplayEffect(EntityManager entityManager, RuntimeWorldEditorDirection direction)
+    {
+        var request = RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, state.SelectedEntity, direction);
+        state.LastResult = request == Entity.Null ? "port skipped: select fixture" : "port GE: " + direction + " " + FormatEntity(request);
+    }
+
     private void DeleteSelectionOrHoveredEntity()
     {
         var world = World.DefaultGameObjectInjectionWorld;
@@ -2169,6 +2374,11 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
     private static string FormatInt2(int2 value)
     {
         return "(" + value.x + ", " + value.y + ")";
+    }
+
+    private static string FormatPlanId(BehaviorConsequencePlanId planId)
+    {
+        return planId.RequestId.LocalSequence + ":" + planId.LocalSequence;
     }
 
     private static string YesNo(bool value)

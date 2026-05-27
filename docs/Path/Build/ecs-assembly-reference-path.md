@@ -35,7 +35,9 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/DG_ECS_Client.EditMode.Tests.asmdef
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Contribution Reducer 组件、系统和 EditMode 测试位于 ECS 运行时与测试程序集。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 组件、系统和 EditMode 测试位于 ECS 运行时与测试程序集。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 组件、系统和 EditMode 测试位于 ECS 运行时与测试程序集。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 的 EditMode contract tests 位于 ECS 测试程序集。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 组件、系统和 EditMode 测试位于 ECS 运行时与测试程序集。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge、port catalog 和 EditMode 测试位于 ECS 运行时与测试程序集。
 
 ## 当前约束
 

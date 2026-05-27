@@ -19,7 +19,7 @@ BlockedByPushable outcome 由 MovePush handler 创建后续 ready tick PushReque
 Commit 仍是 GridPosition 的唯一权威写入口
 Presentation bridge 只把 commit 成功和 blocked outcome 投影为 Body translate / rebound cue
 ```
-该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，当前不消费 GE、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。
+该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，Move / Push 业务系统本身不直接消费 GE、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。GE port 可以先通过 Relation Bridge 形成标准 `Body<RigidBodyScopeTag>`，之后 Move / Push 只把它当作普通 Body 处理。
 
 ## 当前代码路径
 
@@ -72,6 +72,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Move / Push 的真实 GridPosition 写入只通过 accepted GridDisplacement plan 进入 Behavior Commit。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Move / Push 只写 Trace 解释 declaration、contribution 和 push-created 关联；downstream PushRequest 仍由 MovePush handler 创建。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE port 组合体 E2E 验证依赖 Relation Bridge 先通过 `HardEdgeTag` 落地标准 Rigid Body，Move / Push 后续只读 Body / Grid 事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Move / Push 的表现反馈只通过 BehaviorPresentationBodyMotionBridgeSystem 投影 PresentationBodyMotionCue，不让 Presentation 直接读取 movement reducer / solve / plan / commit 内部状态。
 
 ## 被谁依赖
@@ -79,6 +80,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Move / Push 的 request type、push input、dedupe、causality 和 push-created terminal 契约。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Move selected`、Full Tick 和 request inspection 用于最小手动验证 Move / Push v1。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 为每个被标记的可用 Actor 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 的组合体移动 / 阻挡 E2E 测试依赖 Move / Push 标准 resolver、movement、plan 和 commit 链路。
 
 ## 当前流程
 
@@ -126,6 +128,16 @@ Push 到 ready tick 后
 -> push declaration 写 direction / resolver scope
 -> BehaviorConsequenceRequestReadySystem 统一标记 ConsequenceReady
 -> resolver / movement contribution / aggregation / solve / plan / commit 按当前事实重新处理 push subject
+```
+
+GE port 组合体移动：
+
+```text
+GE Port Relation Bridge 生成 HardEdge
+-> Rigid Body lifecycle 合并 Body<RigidBodyScopeTag>
+-> MoveRequest 通过 TargetScopedBody resolver 命中组合 Body
+-> Movement contribution / solve / plan / commit 按 BodyMember 移动所有成员
+-> Move / Push 不读取 concrete GE spec id，也不创建第二套 movement path
 ```
 
 Move / Push 的具体 consequence 系统只挂统一 Consequence 子阶段：
@@ -200,7 +212,7 @@ PushRequest 后续失败，不自动回滚 MoveRequest
 AtomicPushChain
 PushBackfill
 Conveyor / Wind / Rooted 的正式 movement producer
-GE 派生 MovementPermission / PushWeight 读取
+GE 派生 MovementPermission / PushWeight 规则读取
 PushWeight / MovementPermission
 完整 timeline trace UI
 source request 等待 downstream request 成败
@@ -241,6 +253,8 @@ GateAndConsequenceDoNotWriteAuthorityFacts
 MovePushDebugPlaytestTests
 RuntimeWorldEditorTests
 MovePushDebugPlayerControlTests
+GePortBridgeCompositeMovesTogetherThroughStandardMovePushPipeline
+GePortBridgeCompositeMoveBlockedByWall
 ```
 
 ## 手动端到端验证

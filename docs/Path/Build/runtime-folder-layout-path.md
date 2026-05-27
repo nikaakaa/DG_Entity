@@ -97,7 +97,7 @@ Runtime/AOT
 Behavior 褰撳墠鎶婄ǔ瀹氫富閾捐矾鏀惧湪 `Service/Behavior/Pipeline`锛屾妸鍏蜂綋琛屼负鏃忔斁鍦?`Service/Behavior/Modules`銆俙Pipeline` 缁х画鎷ユ湁 Runtime / Request / Policy / Resolver / Claim / Consequence / Plan / Commit / Result / Presentation / Systems 绛夌粺涓€濂戠害锛沗Request/Lifecycle` 淇濈暀 request terminal 鍒?result 鐨勭敓鍛藉懆鏈熺郴缁燂紝`Result` 淇濆瓨璺?tick result 鐘舵€佸拰 runtime resume 绯荤粺銆俙Modules` 鍙兘浣滀负鍏蜂綋琛屼负鏃忕殑 adapter / producer / handler 鎺ュ叆鍏变韩 Pipeline锛屼笉鑳芥柊澧炵鏈?Commit銆佺鏈?ResultLifecycle銆丮otion queue銆丒ventBus 鎴栫嫭绔?TickPipeline 鍏ュ彛銆?
 Movement 褰撳墠鍙垱寤?`Modules/Movement/Core`銆乣Modules/Movement/Grid` 鍜?`Modules/Movement/MovePush`銆俉ind / Conveyor 绛夊悗缁?movement source 鍙湪 Goal / Path 涓綔涓烘墿灞曟柟鍚戣褰曪紝娌℃湁鍒涘缓绌鸿繍琛屾椂浠ｇ爜鐩綍銆?
 HotUpdate 褰撳墠鍙綔涓烘湭鏉ヨ杞借竟鐣岄鐣欍€傚畠鍙互鍦ㄦ湭鏉ユ彁渚涢厤缃€佽鍒欒〃銆乂M 鎸囦护鏁版嵁鍜岃〃鐜伴厤缃紝浣嗕笉鑳界粫杩?AOT 鐨?Request / Resolver / Claim / Plan / Commit / Domain Fact 閾捐矾鐩存帴鍐欐潈濞佷簨瀹炪€?
-Gameplay Effect 当前位于 `Service/Gameplay/Effect`，与 `Service/Behavior` 并列。GE 是持续玩法状态路径，不放进 Behavior Pipeline 或 Modules，也不创建第二套 TickPipeline 入口。
+Gameplay Effect 当前位于 `Service/Gameplay/Effect`，与 `Service/Behavior` 并列。GE 是持续玩法状态路径，不放进 Behavior Pipeline 或 Modules，也不创建第二套 TickPipeline 入口。GE port 具体 catalog 位于 `Service/Gameplay/Port`，GE 到 Relation 的批准 bridge 位于 `Service/Gameplay/RelationBridge`，只作为 Service/Gameplay adapter 接入 Relation Protocol。
 
 ## 依赖了谁
 
@@ -119,7 +119,9 @@ Gameplay Effect 当前位于 `Service/Gameplay/Effect`，与 `Service/Behavior` 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Contribution Reducer 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 约束 Service/Gameplay、Service/Behavior、Domain/Relation 和 Presentation 的连接方式，并遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Effect`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Port` 与 `Service/Gameplay/RelationBridge`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Layer 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 位于 `Runtime/AOT/Presentation/Debug/MonoBehaviours`，遵守 AOT 四层目录布局。
@@ -143,6 +145,7 @@ Gameplay Effect 当前位于 `Service/Gameplay/Effect`，与 `Service/Behavior` 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 约束 Service/Gameplay、Service/Behavior、Domain/Relation 和 Presentation 的连接方式，并遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Effect`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Layer 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 当前代码路径遵守 AOT 四层目录布局。

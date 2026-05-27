@@ -60,6 +60,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 consequence / plan / commit；默认移动冲突不再通过 claim 抢占 Body。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Actor / PushBox / Wall` debug fixture 通过 Relation Protocol 声明 `RigidBodyScopeTag` source，并在需要时创建最小 RigidBody membership，供 Move / Push 调试入口验证现有 Body resolver 链路。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 复用 Body scope、source tag、dirty tag 和 scoped lifecycle 作为底层落地事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 只创建 `HardEdgeTag` graph request；Rigid Body lifecycle 仍负责把已落地 HardEdge 合并成 `Body<RigidBodyScopeTag>`。
 
 ## 当前组件
 
@@ -187,6 +188,8 @@ GraphEdge(A, B) + scope 对应 edge tag 出现
 -> materialize Body<TScope>
 -> 产生 scope 可识别的 BodyChangedEvent<TScope> / BodyMergedEvent<TScope>
 ```
+
+GE port 连接形成组合体时也走同一条路径：bridge 不写 Body facts，只让 GraphLifecycleSystem 先落地 `GraphEdge + HardEdgeTag`，随后 RigidBodyGraphDirtySystem / RigidBodyLifecycleSystem reconcile `Body<RigidBodyScopeTag>`。
 
 ```text
 edge 连接到缺少 BodySourceTag<TScope> 的 endpoint

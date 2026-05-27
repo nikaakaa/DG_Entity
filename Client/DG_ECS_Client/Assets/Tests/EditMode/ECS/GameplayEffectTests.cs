@@ -199,6 +199,63 @@ public sealed class GameplayEffectTests
     }
 
     [Test]
+    public void PortGameplayEffectApply_GrantsOwnedPortTag()
+    {
+        var target = entityManager.CreateEntity();
+        PortEffectSpecRegistration.Register();
+        CreateApplyRequest(GameplayPortEffectSpecIds.Right, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay);
+
+        RunActiveSystems();
+
+        Assert.That(new GameplayTagViewQuery(entityManager).HasTag(target, GameplayPortTagIds.Right), Is.True);
+    }
+
+    [Test]
+    public void PortGameplayEffectApply_DoesNotCreateRelationBodyOrBehaviorFacts()
+    {
+        var target = entityManager.CreateEntity();
+        PortEffectSpecRegistration.Register();
+        CreateApplyRequest(GameplayPortEffectSpecIds.Right, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay);
+
+        RunActiveSystems();
+
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(Count<BodyMember>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void PortGameplayEffectApply_WaitsWithoutActiveGameplay()
+    {
+        var target = entityManager.CreateEntity();
+        PortEffectSpecRegistration.Register();
+        CreateApplyRequest(GameplayPortEffectSpecIds.Left, target);
+        SetTick(10, TickPipelineFlags.Cleanup);
+
+        RunActiveSystems();
+
+        Assert.That(Count<ActiveGameplayEffect>(), Is.EqualTo(0));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void GameplayTagViewQuery_ExactTagDoesNotMatchParentLikeTag()
+    {
+        var target = entityManager.CreateEntity();
+        var tags = entityManager.AddBuffer<OwnedGameplayTag>(target);
+        tags.Add(new OwnedGameplayTag { Tag = GameplayPortTagIds.Right, Count = 1 });
+
+        var query = new GameplayTagViewQuery(entityManager);
+
+        Assert.That(query.HasTag(target, GameplayPortTagIds.Right), Is.True);
+        Assert.That(query.HasTag(target, new GameplayTagId { Value = 410 }), Is.False);
+        Assert.That(query.HasTag(target, GameplayPortTagIds.Left), Is.False);
+    }
+
+    [Test]
     public void GameplayEffectModifierView_SumsAddModifiers()
     {
         var target = entityManager.CreateEntity();
