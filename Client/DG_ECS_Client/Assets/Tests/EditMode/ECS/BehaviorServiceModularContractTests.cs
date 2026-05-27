@@ -154,6 +154,100 @@ public sealed class BehaviorServiceModularContractTests
     }
 
     [Test]
+    public void BehaviorServiceModularContract_ConsequenceModuleEmitsApprovedPlanOnly()
+    {
+        var body = CreateBody();
+        var request = CreateRequest(CreateRequestId(61), body, priority: 3);
+        entityManager.AddComponentData(request, new BehaviorResolveResult
+        {
+            Status = BehaviorResolveStatus.Succeeded,
+            IsTerminal = 0
+        });
+        entityManager.AddComponentData(request, new BehaviorServiceModularTestConsequencePlanInput());
+        var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
+        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequencePlanSystem>());
+        consequenceGroup.SortSystems();
+        var arbitration = world.CreateSystemManaged<BehaviorPlanArbitrationSystem>();
+        SetTick(61, TickPipelineFlags.BehaviorVm);
+
+        consequenceGroup.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.True);
+        Assert.That(entityManager.HasBuffer<BehaviorGridDisplacementEffect>(request), Is.True);
+        Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorServiceModularTestConsequenceGenerated>(request), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorConsequencePlanGenerated>(request), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
+        Assert.That(Count<GridPosition>(), Is.EqualTo(0));
+        Assert.That(Count<TreeChild>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(Count<BodyMember>(), Is.EqualTo(0));
+        Assert.That(Count<PendingDestroy>(), Is.EqualTo(0));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+
+        arbitration.Update();
+
+        Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(request)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
+        Assert.That(entityManager.HasComponent<BehaviorConsequencePlanArbitrated>(request), Is.True);
+    }
+
+    [Test]
+    public void BehaviorServiceModularContract_ConsequenceModuleFailureUsesLifecyclePath()
+    {
+        var body = CreateBody();
+        var request = CreateRequest(CreateRequestId(62), body, priority: 3);
+        entityManager.AddComponentData(request, new BehaviorResolveResult
+        {
+            Status = BehaviorResolveStatus.Succeeded,
+            IsTerminal = 0
+        });
+        entityManager.AddComponentData(request, new BehaviorServiceModularTestConsequenceFailureInput());
+        var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
+        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequenceFailureSystem>());
+        consequenceGroup.SortSystems();
+        var lifecycle = world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>();
+        SetTick(62, TickPipelineFlags.BehaviorVm);
+
+        consequenceGroup.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.True);
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+
+        lifecycle.Update();
+
+        var result = GetSingleBehaviorResult();
+        Assert.That(result.RequestId.LocalSequence, Is.EqualTo(62));
+        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Failed));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultEmitted, Is.EqualTo((byte)1));
+    }
+
+    [Test]
+    public void BehaviorServiceModularContract_ConsequenceContractDoesNotRequireGameplayEffectFacts()
+    {
+        var body = CreateBody();
+        var request = CreateRequest(CreateRequestId(63), body, priority: 3);
+        entityManager.AddComponentData(request, new BehaviorResolveResult
+        {
+            Status = BehaviorResolveStatus.Succeeded,
+            IsTerminal = 0
+        });
+        entityManager.AddComponentData(request, new BehaviorServiceModularTestConsequencePlanInput());
+        var consequenceGroup = world.CreateSystemManaged<BehaviorConsequenceResolveSystemGroup>();
+        consequenceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorServiceModularTestConsequencePlanSystem>());
+        consequenceGroup.SortSystems();
+        SetTick(63, TickPipelineFlags.BehaviorVm);
+
+        consequenceGroup.Update();
+
+        Assert.That(Count<ActiveGameplayEffect>(), Is.EqualTo(0));
+        Assert.That(Count<GameplayEffectRuntimeState>(), Is.EqualTo(0));
+        Assert.That(entityManager.HasBuffer<OwnedGameplayTag>(body), Is.False);
+        Assert.That(entityManager.HasBuffer<GameplayModifierAggregate>(body), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.True);
+    }
+
+    [Test]
     public void BehaviorServiceModularContract_PrimaryStageOrderIsPreserved()
     {
         var serviceGroup = world.CreateSystemManaged<TickServiceSystemGroup>();
@@ -552,6 +646,19 @@ public struct BehaviorServiceModularTestDeclarationTarget : IComponentData
     public Entity Target;
 }
 
+public struct BehaviorServiceModularTestConsequencePlanInput : IComponentData
+{
+}
+
+public struct BehaviorServiceModularTestConsequenceFailureInput : IComponentData
+{
+}
+
+public struct BehaviorServiceModularTestConsequenceGenerated : IComponentData
+{
+    public uint Tick;
+}
+
 [UpdateInGroup(typeof(BehaviorRequestDeclarationSystemGroup))]
 public partial class BehaviorServiceModularTestRequestDeclarationSystem : SystemBase
 {
@@ -767,5 +874,163 @@ public partial class BehaviorServiceModularTestClaimMappingSystem : SystemBase
         }
 
         return 0;
+    }
+}
+
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+public partial class BehaviorServiceModularTestConsequencePlanSystem : SystemBase
+{
+    protected override void OnCreate()
+    {
+        RequireForUpdate<TickPipelineEvent>();
+    }
+
+    protected override void OnUpdate()
+    {
+        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+
+        if ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) == 0)
+        {
+            return;
+        }
+
+        var tick = ReadTick();
+        using var query = EntityManager.CreateEntityQuery(
+            typeof(BehaviorRequest),
+            typeof(BehaviorResolveResult),
+            typeof(BehaviorServiceModularTestConsequencePlanInput));
+        using var requests = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var requestEntity = requests[i];
+
+            if (EntityManager.HasComponent<BehaviorServiceModularTestConsequenceGenerated>(requestEntity)
+                || EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
+            {
+                continue;
+            }
+
+            var resolveResult = EntityManager.GetComponentData<BehaviorResolveResult>(requestEntity);
+
+            if (resolveResult.Status != BehaviorResolveStatus.Succeeded)
+            {
+                continue;
+            }
+
+            var request = EntityManager.GetComponentData<BehaviorRequest>(requestEntity);
+            var planId = new BehaviorConsequencePlanId
+            {
+                RequestId = request.RequestId,
+                LocalSequence = 1
+            };
+            var plans = EntityManager.AddBuffer<BehaviorConsequencePlan>(requestEntity);
+            plans.Add(new BehaviorConsequencePlan
+            {
+                PlanId = planId,
+                RequestId = request.RequestId,
+                PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
+                Status = BehaviorConsequencePlanStatus.Proposed,
+                Priority = request.Priority,
+                CreatedTick = tick,
+                StableSortKey = request.RequestId.Value
+            });
+            var effects = EntityManager.AddBuffer<BehaviorGridDisplacementEffect>(requestEntity);
+            effects.Add(new BehaviorGridDisplacementEffect
+            {
+                PlanId = planId,
+                RequestId = request.RequestId,
+                Target = request.Target,
+                FromCell = default,
+                ToCell = default
+            });
+            var conflictKeys = EntityManager.AddBuffer<BehaviorPlanConflictKey>(requestEntity);
+            conflictKeys.Add(new BehaviorPlanConflictKey
+            {
+                PlanId = planId,
+                RequestId = request.RequestId,
+                KeyKind = BehaviorPlanConflictKeyKind.MoveTarget,
+                TargetEntity = request.Target,
+                TargetCell = default
+            });
+            EntityManager.AddComponentData(requestEntity, new BehaviorConsequencePlanGenerated { Tick = tick });
+            EntityManager.AddComponentData(requestEntity, new BehaviorServiceModularTestConsequenceGenerated { Tick = tick });
+        }
+    }
+
+    private uint ReadTick()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            return 0;
+        }
+
+        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+    }
+}
+
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
+public partial class BehaviorServiceModularTestConsequenceFailureSystem : SystemBase
+{
+    protected override void OnCreate()
+    {
+        RequireForUpdate<TickPipelineEvent>();
+    }
+
+    protected override void OnUpdate()
+    {
+        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+
+        if ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) == 0)
+        {
+            return;
+        }
+
+        var tick = ReadTick();
+        using var query = EntityManager.CreateEntityQuery(
+            typeof(BehaviorRequest),
+            typeof(BehaviorResolveResult),
+            typeof(BehaviorServiceModularTestConsequenceFailureInput));
+        using var requests = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var requestEntity = requests[i];
+
+            if (EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
+            {
+                continue;
+            }
+
+            var resolveResult = EntityManager.GetComponentData<BehaviorResolveResult>(requestEntity);
+
+            if (resolveResult.Status != BehaviorResolveStatus.Succeeded)
+            {
+                continue;
+            }
+
+            EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
+            {
+                ResultKind = BehaviorResultKind.Failed,
+                Reason = BehaviorRequestTerminalReason.ConsequenceFailed,
+                Detail = new FixedString64Bytes("TestConsequenceFailed"),
+                ResultEmitted = 0,
+                TerminalTick = tick
+            });
+        }
+    }
+
+    private uint ReadTick()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            return 0;
+        }
+
+        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
     }
 }

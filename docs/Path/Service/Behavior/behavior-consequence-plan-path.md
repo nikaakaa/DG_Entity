@@ -22,6 +22,8 @@ Consequence 可以包含 Movement、后续 GE / Attribute / Tag / Destroy / Rela
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Components/BehaviorPlanComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorConsequencePlanTests.cs
@@ -40,7 +42,7 @@ D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reduce
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Consequence / Plan 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Consequence Resolve / Plan Arbitration 只在 TickPipelineEvent.Flags 包含 BehaviorVm 时处理当前 tick 的 outcome 和 proposed plan。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Plan 前的规则求解通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 entity，Plan Arbitration 不写销毁事实。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Consequence Resolve 和 Plan Arbitration 不创建 transient event；blocked / failed / loser detail 当前写入 BehaviorRequestTerminal，Trace 后续单独设计。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Consequence Resolve 和 Plan Arbitration 不创建 transient event；blocked / failed / loser detail 写入 BehaviorRequestTerminal，request-owned Trace 只能作为非权威诊断输出。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Consequence Plan 消费 BehaviorRequest、BehaviorResolveResult(Succeeded)、resolver output、可选显式 BehaviorAcceptedClaimIntent 和 request-result lifecycle 的 terminal 契约。
 
 ## 被谁依赖
@@ -92,6 +94,59 @@ BehaviorClaimArbitrationSystem
 ```
 
 Consequence Resolve / Plan Arbitration 只在 `BehaviorVm` 授权阶段运行。Commit 使用独立 `Commit` 授权阶段写权威事实。
+
+## Consequence 模块接入合同
+
+具体 Consequence 模块只能作为 concrete ECS system / closed generic system 接入 `BehaviorConsequenceResolveSystemGroup`。共享 helper 可以读 ECS 数据、写 approved output，但不能保存权威状态，不能变成运行时可变 handler registry，也不能通过运行时反射扫描、隐藏队列、EventBus 或对象引用绕过 system group。
+
+模块允许读取：
+
+```text
+BehaviorRequest
+BehaviorRequestStageFilter
+BehaviorResolveResult(Succeeded)
+BehaviorResolvedBody / BehaviorResolvedMember / BehaviorResolvedEdge
+可选 BehaviorAcceptedClaimIntent
+SimulationTick / TickPipelineEvent
+Domain facts
+approved derived read views
+```
+
+模块允许写：
+
+```text
+typed reducer input
+typed reducer outcome
+BehaviorConsequencePlan
+typed plan effect
+BehaviorPlanConflictKey
+BehaviorConsequencePlanSource
+BehaviorRequestTerminal
+approved downstream BehaviorRequest
+request-owned Trace
+```
+
+模块不能写：
+
+```text
+GridPosition
+TreeChild
+GraphEdge
+BodyMember
+BodySourceTag<TScope>
+BodyDirtyTag<TScope>
+PendingDestroy
+DestroyRequest
+BehaviorResult
+BehaviorRuntime state
+ActiveGameplayEffect
+OwnedGameplayTag
+GameplayModifierAggregate
+TransientEventTag / transient event entity
+Presentation view / cue
+```
+
+未来 Rooted / Conveyor / Wind 只能作为 Movement producer 或 approved typed movement input 接入，不直接写 `GridPosition`。未来 ApplyGE 只能通过单独批准的 GE boundary 或 downstream request 接入，不直接写 `ActiveGameplayEffect`。未来 Damage / Attribute / Tag / Relation intent 需要各自的 typed effect、typed reducer 或 authority boundary，不能复用 Movement Contribution Reducer 作为通用 Aggregator。
 
 ## 当前流程
 
@@ -198,7 +253,7 @@ Presentation view / cue
 
 ```text
 Plan/Components/BehaviorPlanComponents.cs 仍同时承载通用 plan envelope 和具体 GridDisplacement effect。后续扩展 Attribute / Tag / Destroy / Relation effect 时应拆成 Plan/Core 与 typed effect 文件夹。
-Trace 还未结构化，v0 loser / failure detail 只是 terminal detail 文本。
+Trace 是 request-owned 非权威诊断输出；terminal detail 仍保留最终状态的短原因文本。
 Plan Arbitration v0 只处理 GridDisplacement 的 exclusive conflict key。
 BehaviorConsequencePlanSource 是 request-owned plan context，不是权威事实；buffer 清理策略仍随 request 生命周期处理。
 ```
@@ -207,7 +262,7 @@ BehaviorConsequencePlanSource 是 request-owned plan context，不是权威事�
 
 ```text
 1. 独立 change 拆分 Plan/Core 与 typed effect 文件夹。
-2. 独立 change 设计结构化 Trace。
+2. 如需更完整 plan timeline UI，基于 request-owned Trace 做只读展示。
 3. 如需 damage / tag / relation / destroy effect，按 effect 类型单独扩展 GameplayEffect / Aggregator 或 typed reducer / Plan / Commit 边界；GE / Attribute / Tag Aggregator 不能复用 Movement Contribution Reducer。
 ```
 
@@ -229,6 +284,7 @@ BehaviorConsequencePlan_RejectedReductionPlanDoesNotOverwriteTerminalSource
 BehaviorConsequencePlan_SameTargetCellConflictSelectsStableWinner
 BehaviorConsequencePlan_MoveTargetConflictSelectsDeterministicWinner
 BehaviorConsequencePlan_ArbitrationUsesConflictKeysNotEffectGuessing
+BehaviorConsequencePlan_ArbitrationIgnoresRawMovementContributions
 BehaviorConsequencePlan_SameRequestMultiplePlansRejectsRequest
 BehaviorConsequencePlan_LoserUsesRequestResultLifecycle
 BehaviorConsequencePlan_CommitWritesMultiMemberGridPosition

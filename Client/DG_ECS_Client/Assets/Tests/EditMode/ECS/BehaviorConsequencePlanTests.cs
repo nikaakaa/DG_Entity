@@ -122,6 +122,47 @@ public sealed class BehaviorConsequencePlanTests
     }
 
     [Test]
+    public void BehaviorConsequencePlan_MovementStagesProduceOnlyTheirApprovedOutputs()
+    {
+        var requestId = CreateRequestId(42);
+        var first = CreateGridEntity(new int2(0, 0), stableId: 1);
+        var second = CreateGridEntity(new int2(1, 0), stableId: 2);
+        var body = CreateRigidBody(first, second);
+        var request = CreateRequest(requestId);
+        AddResolvedBody(request, body, first, second);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+        BuildGridIndex();
+        AddGridDisplacementInput(request, new int2(1, 0));
+
+        contributionSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.True);
+        Assert.That(entityManager.HasBuffer<BehaviorMovementReduction>(body), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorMovementSolveOutcome>(body), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+
+        reducerSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorMovementReduction>(body), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorMovementSolveOutcome>(body), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+
+        solveSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorMovementSolveOutcome>(body), Is.True);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+
+        planBuildSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.True);
+        Assert.That(entityManager.HasBuffer<BehaviorGridDisplacementEffect>(request), Is.True);
+        Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.True);
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+        Assert.That(entityManager.GetComponentData<GridPosition>(first).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(second).Value, Is.EqualTo(new int2(1, 0)));
+    }
+
+    [Test]
     public void BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement()
     {
         var requestId = CreateRequestId(4);
@@ -399,6 +440,37 @@ public sealed class BehaviorConsequencePlanTests
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(second)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Proposed));
         Assert.That(entityManager.HasComponent<BehaviorConsequencePlanArbitrated>(first), Is.False);
         Assert.That(entityManager.HasComponent<BehaviorConsequencePlanArbitrated>(second), Is.False);
+    }
+
+    [Test]
+    public void BehaviorConsequencePlan_ArbitrationIgnoresRawMovementContributions()
+    {
+        var requestId = CreateRequestId(43);
+        var target = CreateGridEntity(new int2(0, 0), stableId: 1);
+        var body = CreateRigidBody(target);
+        var request = CreateRequest(requestId);
+        var contributions = entityManager.AddBuffer<BehaviorMovementContribution>(body);
+        contributions.Add(new BehaviorMovementContribution
+        {
+            RequestId = requestId,
+            SourceRequestEntity = request,
+            SubjectBody = body,
+            Direction = new int2(1, 0),
+            Strength = 1,
+            SourceKind = BehaviorMovementContributionSourceKind.Test,
+            Tick = 10,
+            Priority = 1,
+            StableSortKey = 1
+        });
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        arbitrationSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorConsequencePlanArbitrated>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(0, 0)));
     }
 
     [Test]
