@@ -105,6 +105,8 @@ BehaviorMovementSolveOutcome(BlockedByObstacle / BlockedByPushable)
 
 `PresentationMaterializationSystem` 在 presentation entity 带 `PresentationBodyAnimationOwnership` 时不覆盖当前播放 transform；ownership 释放后，下一次 materialization 会按 `BehaviorPresentationNodeView` 重新对齐。
 
+`PresentationBodyAnimationSystem` ????? root / member ? `LocalTransform` ? `LocalToWorld`??? root ? presentation-only entity???? member ????????? world pose??? root ??????????????
+
 `RuntimeEasing` 当前是可复用数学函数库。Body 动画 sampler 复用它计算 eased progress；普通 node materialization 没有 ownership 时仍直接把 `GridPosition(x, y)` 映射到 `LocalTransform(x, 0, y)`。
 
 

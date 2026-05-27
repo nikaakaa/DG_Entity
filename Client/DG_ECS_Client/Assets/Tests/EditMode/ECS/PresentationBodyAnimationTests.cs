@@ -115,6 +115,10 @@ public sealed class PresentationBodyAnimationTests
         Assert.That(Count<PresentationBodyAnimationRoot>(), Is.EqualTo(1));
         Assert.That(entityManager.HasComponent<PresentationBodyAnimationOwnership>(firstPresentation), Is.True);
         AssertFloat3(entityManager.GetComponentData<LocalTransform>(secondPresentation).Position, new float3(1f, 0f, 0f));
+        Assert.That(entityManager.HasComponent<LocalToWorld>(root), Is.True);
+        AssertFloat3(GetWorldPosition(root), new float3(0.5f, 0f, 0f));
+        AssertFloat3(GetWorldPosition(firstPresentation), new float3(0.5f, 0f, 0f));
+        AssertFloat3(GetWorldPosition(secondPresentation), new float3(1.5f, 0f, 0f));
     }
 
     [Test]
@@ -348,6 +352,7 @@ public sealed class PresentationBodyAnimationTests
             Tick = 0
         });
         entityManager.AddComponentData(presentation, LocalTransform.FromPosition(new float3(cell.x, 0f, cell.y)));
+        entityManager.AddComponentData(presentation, LocalToWorldFromPosition(new float3(cell.x, 0f, cell.y)));
         entityManager.AddComponentData(source, new BehaviorPresentationNodeView
         {
             Source = source,
@@ -568,6 +573,17 @@ public sealed class PresentationBodyAnimationTests
         }
 
         return entityManager.GetBuffer<T>(entities[0]).Length;
+    }
+
+    private float3 GetWorldPosition(Entity entity)
+    {
+        var value = entityManager.GetComponentData<LocalToWorld>(entity).Value;
+        return new float3(value.c3.x, value.c3.y, value.c3.z);
+    }
+
+    private static LocalToWorld LocalToWorldFromPosition(float3 position)
+    {
+        return new LocalToWorld { Value = float4x4.TRS(position, quaternion.identity, new float3(1f, 1f, 1f)) };
     }
 
     private static void AssertFloat3(float3 actual, float3 expected)

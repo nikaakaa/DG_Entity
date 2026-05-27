@@ -96,6 +96,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
             EasingMode = RuntimeEasingMode.InOut
         });
         EntityManager.AddComponentData(root, LocalTransform.FromPosition(fromOrigin));
+        SetWorldTransform(root, fromOrigin);
         var rootMembers = EntityManager.AddBuffer<PresentationBodyAnimationMember>(root);
 
         for (var i = 0; i < resolvedMembers.Length; i++)
@@ -193,7 +194,8 @@ public partial class PresentationBodyAnimationSystem : SystemBase
                 root.EasingMode,
                 ReadReboundDistance());
 
-            EntityManager.SetComponentData(rootEntity, LocalTransform.FromPosition(pose.Position));
+            SetLocalAndWorldTransform(rootEntity, pose.Position);
+            UpdateMemberWorldTransforms(rootEntity, pose.Position);
 
             if (progress >= 1f)
             {
@@ -224,7 +226,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
 
             if (EntityManager.HasComponent<LocalTransform>(member.PresentationEntity))
             {
-                EntityManager.SetComponentData(member.PresentationEntity, LocalTransform.FromPosition(member.FinalPosition));
+                SetLocalAndWorldTransform(member.PresentationEntity, member.FinalPosition);
             }
 
             if (EntityManager.HasComponent<PresentationBodyAnimationOwnership>(member.PresentationEntity))
@@ -244,7 +246,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
         }
 
         EntityManager.AddComponentData(rootEntity, new PresentationBodyAnimationCompleted { Tick = tick });
-        EntityManager.SetComponentData(rootEntity, LocalTransform.FromPosition(root.MotionKind == PresentationBodyMotionKind.Rebound ? root.FromOrigin : root.ToOrigin));
+        SetLocalAndWorldTransform(rootEntity, root.MotionKind == PresentationBodyMotionKind.Rebound ? root.FromOrigin : root.ToOrigin);
         members.Dispose();
     }
 
@@ -276,6 +278,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
             HadParent = hadParent ? (byte)1 : (byte)0
         });
         EntityManager.SetComponentData(member.PresentationEntity, LocalTransform.FromPosition(member.LocalOffset));
+        SetWorldTransform(member.PresentationEntity, EntityManager.GetComponentData<LocalTransform>(root).Position + member.LocalOffset);
 
         if (hadParent)
         {
@@ -312,6 +315,42 @@ public partial class PresentationBodyAnimationSystem : SystemBase
         return SystemAPI.TryGetSingleton<PresentationBodyAnimationTimingConfig>(out var config)
             ? config.ReboundDistanceCells
             : 0f;
+    }
+
+    private void UpdateMemberWorldTransforms(Entity rootEntity, float3 rootPosition)
+    {
+        var members = EntityManager.GetBuffer<PresentationBodyAnimationMember>(rootEntity);
+
+        for (var i = 0; i < members.Length; i++)
+        {
+            var member = members[i];
+
+            if (!EntityLifecycle.CanUse(EntityManager, member.PresentationEntity))
+            {
+                continue;
+            }
+
+            SetWorldTransform(member.PresentationEntity, rootPosition + member.LocalOffset);
+        }
+    }
+
+    private void SetLocalAndWorldTransform(Entity entity, float3 position)
+    {
+        EntityManager.SetComponentData(entity, LocalTransform.FromPosition(position));
+        SetWorldTransform(entity, position);
+    }
+
+    private void SetWorldTransform(Entity entity, float3 position)
+    {
+        var world = new LocalToWorld { Value = float4x4.TRS(position, quaternion.identity, new float3(1f, 1f, 1f)) };
+
+        if (EntityManager.HasComponent<LocalToWorld>(entity))
+        {
+            EntityManager.SetComponentData(entity, world);
+            return;
+        }
+
+        EntityManager.AddComponentData(entity, world);
     }
 
     private uint ReadSimulationTick()
