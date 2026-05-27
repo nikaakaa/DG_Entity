@@ -151,22 +151,65 @@ public sealed class MovePushDebugPlayerControlTests
     }
 
     [Test]
-    public void FollowUpFullTick_CreatesTickRequestWhileMovePushRequestIsPending()
+    public void PendingMovePushChainFullTick_ArmRunnerRecordsNextInterval()
+    {
+        var state = default(MovePushDebugPlayerControlChainTickState);
+
+        MovePushDebugPlayerControlUtility.ArmPendingMovePushFullTickRunner(ref state, 1f, 0.5f);
+
+        Assert.That(state.IsActive, Is.True);
+        Assert.That(state.NextFullTickTime, Is.EqualTo(1.5f).Within(0.0001f));
+    }
+
+    [Test]
+    public void PendingMovePushChainFullTick_WaitsForConfiguredInterval()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        CreateRequest(actor, BehaviorMovePushRequestTypes.MoveRequest);
+        RemoveAllTickDriverRequests();
+        var state = default(MovePushDebugPlayerControlChainTickState);
+        MovePushDebugPlayerControlUtility.ArmPendingMovePushFullTickRunner(ref state, 1f, 0.5f);
+
+        var created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
+            entityManager,
+            ref state,
+            1.25f,
+            0.5f,
+            out var tickRequest,
+            out var reason);
+
+        Assert.That(created, Is.False);
+        Assert.That(tickRequest, Is.EqualTo(Entity.Null));
+        Assert.That(reason, Is.EqualTo(MovePushDebugPlayerControlUtility.ChainTickReasonWaitingForInterval));
+        Assert.That(state.IsActive, Is.True);
+        Assert.That(state.NextFullTickTime, Is.EqualTo(1.5f).Within(0.0001f));
+        Assert.That(Count<TickDriverRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void PendingMovePushChainFullTick_CreatesTickRequestWhileMovePushRequestIsPending()
     {
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var move = CreateRequest(actor, BehaviorMovePushRequestTypes.MoveRequest);
-        var remaining = 3;
+        var state = new MovePushDebugPlayerControlChainTickState
+        {
+            IsActive = true,
+            NextFullTickTime = 1.5f
+        };
 
-        var created = MovePushDebugPlayerControlUtility.TryCreateFollowUpFullTickRequest(
+        var created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
             entityManager,
-            ref remaining,
+            ref state,
+            1.5f,
+            0.5f,
             out var tickRequest,
             out var reason);
 
         Assert.That(created, Is.True);
         Assert.That(tickRequest, Is.Not.EqualTo(Entity.Null));
-        Assert.That(remaining, Is.EqualTo(2));
-        Assert.That(reason, Is.EqualTo("pending-move-push-work"));
+        Assert.That(state.IsActive, Is.True);
+        Assert.That(state.NextFullTickTime, Is.EqualTo(2f).Within(0.0001f));
+        Assert.That(reason, Is.EqualTo(MovePushDebugPlayerControlUtility.ChainTickReasonPendingMovePushWork));
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(move), Is.False);
         Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
         Assert.That(Count<TickPipelineEvent>(), Is.EqualTo(0));
@@ -176,7 +219,37 @@ public sealed class MovePushDebugPlayerControlTests
     }
 
     [Test]
-    public void FollowUpFullTick_StopsWhenOnlyTerminalMovePushRequestsRemain()
+    public void PendingMovePushChainFullTick_ContinuesAcrossMultipleIntervalsWithoutBudgetLimit()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        CreateRequest(actor, BehaviorMovePushRequestTypes.MoveRequest);
+        var state = new MovePushDebugPlayerControlChainTickState
+        {
+            IsActive = true,
+            NextFullTickTime = 1f
+        };
+
+        for (var i = 0; i < 4; i++)
+        {
+            var created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
+                entityManager,
+                ref state,
+                1f + i,
+                1f,
+                out _,
+                out var reason);
+
+            Assert.That(created, Is.True);
+            Assert.That(reason, Is.EqualTo(MovePushDebugPlayerControlUtility.ChainTickReasonPendingMovePushWork));
+            Assert.That(state.IsActive, Is.True);
+            Assert.That(state.NextFullTickTime, Is.EqualTo(2f + i).Within(0.0001f));
+        }
+
+        Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void PendingMovePushChainFullTick_StopsWhenOnlyTerminalMovePushRequestsRemain()
     {
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var move = CreateRequest(actor, BehaviorMovePushRequestTypes.MoveRequest);
@@ -187,18 +260,24 @@ public sealed class MovePushDebugPlayerControlTests
             Reason = BehaviorRequestTerminalReason.None,
             TerminalTick = 1
         });
-        var remaining = 3;
+        var state = new MovePushDebugPlayerControlChainTickState
+        {
+            IsActive = true,
+            NextFullTickTime = 1f
+        };
 
-        var created = MovePushDebugPlayerControlUtility.TryCreateFollowUpFullTickRequest(
+        var created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
             entityManager,
-            ref remaining,
+            ref state,
+            1f,
+            0.5f,
             out var tickRequest,
             out var reason);
 
         Assert.That(created, Is.False);
         Assert.That(tickRequest, Is.EqualTo(Entity.Null));
-        Assert.That(remaining, Is.EqualTo(0));
-        Assert.That(reason, Is.EqualTo("no-pending-move-push-work"));
+        Assert.That(state.IsActive, Is.False);
+        Assert.That(reason, Is.EqualTo(MovePushDebugPlayerControlUtility.ChainTickReasonNoPendingMovePushWork));
         Assert.That(Count<TickDriverRequest>(), Is.EqualTo(0));
     }
 

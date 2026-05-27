@@ -23,13 +23,20 @@ Commit 不是 GE。GameplayEffect 是一种会产生 modifier、tag operation �
 
 旧 `BehaviorGridPositionCommitPlan` 不再保留为长期入口。
 
+在 Gameplay Pipeline Contract 中，Commit 是唯一能写入对应权威事实的阶段。当前本路径只落地 `GridPosition` authority；GE、Attribute、Relation 或 Destroy 的 future commit 必须通过各自 OpenSpec 明确 owner path，不能由 adapter、resolver、plan 或 Presentation 旁路写入。
+
 ## 当前代码路径
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Components/BehaviorCommitComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/BehaviorPlanSourcePropagator.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorCommitTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 ```
 
 ## 依赖了谁
@@ -38,13 +45,17 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorCommitTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Behavior Commit 读取 SimulationTick，并只在 TickPipelineEvent.Flags 包含 Commit 时写权威事实；系统挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，顺序位于 Plan Arbitration 之后、request-result lifecycle 之前。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Behavior Commit 通过 EntityLifecycle.CanUse 判断 effect target 是否仍可用，target PendingDestroy 时只让 request 进入 CommitFailed，不直接创建 DestroyRequest 或写 PendingDestroy。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Behavior Commit v0 不创建 transient event；后续 Trace 如需事件化必须复用 TransientEventWriter，不新增 EventBus。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Behavior Commit v0 不创建 transient event；Behavior Trace 第一版是 request-owned buffer，不新增 EventBus。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Behavior Commit v0 写入目标实体的 GridPosition，GridSpatialIndex 在后续 TickEnd 授权阶段从权威 GridPosition 重建快照。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Commit 消费 BehaviorRequest、Plan Arbitration accepted 标记和 request-result lifecycle 契约，成功或失败只标记 terminal，不直接创建 BehaviorResult 或恢复 runtime；不再要求 BehaviorAcceptedClaimIntent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Commit 只消费 Plan 模块中 Plan Arbitration 接受的 grid displacement plan / effect；Plan Arbitration 的冲突来源是 BehaviorPlanConflictKey，不再接受旧单 target commit plan。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Commit 只追加 commit success / failed Trace，不让 Trace 替代 Commit 校验或 GridPosition 写入。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Behavior Commit 作为当前 Commit 阶段落地路径，受 authority ownership 与 adapter 禁止旁路写入约束。
 
 ## 被谁依赖
 
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Behavior Commit 作为当前 GridPosition authority commit 落地路径。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Commit 的 accepted plan 校验、BehaviorCommitApplied 和 terminal 传播契约。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Contribution Reducer 只产出最终 GridDisplacement plan，真实 GridPosition 写入仍由 Behavior Commit 完成。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 的真实 GridPosition 写入只通过 accepted GridDisplacement plan 进入 Behavior Commit，不读取 ready tick / causality / dedupe 数据。
 
@@ -88,6 +99,8 @@ BehaviorRequestTerminal(ResultKind = Succeeded, Reason = None, ResultEmitted = 0
 ```
 
 同一 accepted plan 的所有非 terminal source request 同步写入 `BehaviorRequestTerminal(Succeeded)`。
+
+成功路径与失败路径都通过 `BehaviorRequestTerminalWriter` 写本 request 的 terminal，并通过 `BehaviorPlanSourcePropagator.Propagate` 把同 final plan 的 source request 一并 terminal。Commit 不再保留本地 `PropagateTerminalToPlanSources` / `TerminalRequest` / `AddUnique` 实现；source request 与 representative request 共享同一 trace stage、kind、reason、detail，并由 helper 自带的 `EntityLifecycle.CanUse` + `HasComponent<BehaviorRequestTerminal>` 双守卫保证不覆盖既有 terminal。
 
 随后由 `BehaviorRequestResultLifecycleSystem` 统一创建 `BehaviorResult(Succeeded)`。
 
@@ -148,6 +161,7 @@ BehaviorRequest
 -> 写所有 effect target 的 GridPosition = ToCell
 -> plan.Status = Applied
 -> 写 BehaviorCommitApplied
+-> 追加 Trace(Commit / Applied)
 -> 写 BehaviorRequestTerminal(Succeeded)
 -> 写 associated source request 的 BehaviorRequestTerminal(Succeeded)
 -> 后续 BehaviorRequestResultLifecycleSystem 创建 BehaviorResult(Succeeded)
@@ -159,6 +173,7 @@ BehaviorRequest
 accepted plan 不合法或任一 effect target 不可用
 -> 不写任何 GridPosition
 -> 不写 BehaviorCommitApplied
+-> 追加 Trace(Commit / Failed)
 -> 写 BehaviorRequestTerminal(Failed, CommitFailed)
 -> 如存在 accepted plan source association，写 associated source request 的 BehaviorRequestTerminal(Failed, CommitFailed)
 -> 后续 BehaviorRequestResultLifecycleSystem 创建 BehaviorResult(Failed, CommitFailed)
@@ -266,7 +281,7 @@ entity lifecycle 销毁
 
 ```text
 Commit 目前只支持 GridDisplacement effect。
-Trace / tick delta / rollback 不在 v0 范围内。
+Trace v0 已记录 Commit Applied / Failed；tick delta / rollback 不在 v0 范围内。
 GameplayEffect / Attribute / Tag commit 尚未实现；GE 不能绕过 Plan / Commit 直接写权威事实。
 ```
 
@@ -274,7 +289,7 @@ GameplayEffect / Attribute / Tag commit 尚未实现；GE 不能绕过 Plan / Co
 
 ```text
 1. 独立 change 为 Attribute / GameplayTag / ActiveGameplayEffect / structure / destroy effect 扩展 typed plan 与 commit 类型。
-2. Trace v0 解释 commit 成功或 CommitFailed 的原因。
+2. 如需 rollback delta，仍需单独 OpenSpec。
 3. 后续 rollback delta 仍需单独 OpenSpec。
 ```
 
@@ -282,6 +297,7 @@ GameplayEffect / Attribute / Tag commit 尚未实现；GE 不能绕过 Plan / Co
 
 ```text
 BehaviorCommit_WritesAcceptedPlanEffectsAtomicallyAndMarksApplied
+BehaviorStructuredTraceTests
 BehaviorCommit_SuccessUsesLifecycleAndDoesNotResumeRuntimeDirectly
 BehaviorCommit_MissingCommitFlagKeepsPlanAndFactsUnchanged
 BehaviorCommit_DoesNotRequireBehaviorVmFlag

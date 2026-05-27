@@ -21,27 +21,15 @@ public static class BehaviorConsequenceFailure
         BehaviorTraceStage traceStage,
         FixedString64Bytes detail)
     {
-        if (entityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        BehaviorTraceWriter.Append(
+        BehaviorRequestTerminalWriter.TrySet(
             entityManager,
             requestEntity,
             tick,
             traceStage,
             BehaviorTraceKind.Failed,
+            BehaviorResultKind.Failed,
             BehaviorRequestTerminalReason.ConsequenceFailed,
             detail);
-        entityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = BehaviorResultKind.Failed,
-            Reason = BehaviorRequestTerminalReason.ConsequenceFailed,
-            Detail = detail,
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
     }
 }
 

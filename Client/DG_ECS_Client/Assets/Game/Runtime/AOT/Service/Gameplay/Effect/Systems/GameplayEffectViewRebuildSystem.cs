@@ -21,6 +21,7 @@ public partial class GameplayEffectViewRebuildSystem : SystemBase
 
         var dirtyQuery = EntityManager.CreateEntityQuery(typeof(GameplayEffectViewDirty));
         var dirtyTargets = dirtyQuery.ToEntityArray(Allocator.Temp);
+        GameplayPortDiagnostics.Log("ViewRebuild run: dirty=" + dirtyTargets.Length);
 
         for (int i = 0; i < dirtyTargets.Length; i++)
         {
@@ -34,6 +35,7 @@ public partial class GameplayEffectViewRebuildSystem : SystemBase
     {
         if (!EntityManager.Exists(target))
         {
+            GameplayPortDiagnostics.Log("ViewRebuild skip: target=" + GameplayPortDiagnostics.Format(target) + " missing");
             return;
         }
 
@@ -41,6 +43,7 @@ public partial class GameplayEffectViewRebuildSystem : SystemBase
         {
             ClearExistingViews(target);
             EntityManager.RemoveComponent<GameplayEffectViewDirty>(target);
+            GameplayPortDiagnostics.Log("ViewRebuild clear: target=" + GameplayPortDiagnostics.Format(target) + " not-usable");
             return;
         }
 
@@ -59,6 +62,9 @@ public partial class GameplayEffectViewRebuildSystem : SystemBase
             AddContributions(target, activeEntities[i], tags, aggregates);
         }
 
+        GameplayPortDiagnostics.Log("ViewRebuild done: target=" + GameplayPortDiagnostics.Format(target)
+            + " activeEffects=" + activeEntities.Length
+            + " ownedTags=" + tags.Length);
         activeEntities.Dispose();
         EntityManager.RemoveComponent<GameplayEffectViewDirty>(target);
     }

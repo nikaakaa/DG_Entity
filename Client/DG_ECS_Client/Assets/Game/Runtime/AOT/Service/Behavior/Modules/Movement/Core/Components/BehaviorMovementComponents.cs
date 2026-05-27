@@ -76,13 +76,20 @@ public struct BehaviorMovementSolveOutcome : IComponentData
 {
     public Entity SubjectBody;
     public BehaviorMovementSolveOutcomeStatus Status;
-    public Entity Blocker;
     public int2 Direction;
     public uint Tick;
     public BehaviorRequestId RepresentativeRequestId;
     public Entity RepresentativeRequestEntity;
     public int Priority;
     public ulong StableSortKey;
+}
+
+public struct BehaviorMovementSolveBlocker : IBufferElementData
+{
+    public Entity Blocker;
+    public Entity BlockerBody;
+    public int2 Cell;
+    public uint Tick;
 }
 
 public struct BehaviorMovementSolveOutcomeGenerated : IComponentData

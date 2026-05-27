@@ -29,6 +29,8 @@ Presentation Layer 是 ECS 实体表现 materialization 层。它只消费 prese
 不让 Body 动画写 GridPosition / BodyMember / BehaviorResult 等权威事实
 ```
 
+在 Gameplay Pipeline Contract 中，Presentation Layer 落在 `Presentation Read`。它只消费 view / cue 并维护 presentation-only display state；future GameplayCue bridge 只能把状态或结果翻译成 Presentation cue input，不能让 Presentation 写 Domain、Behavior、GE、Attribute、Relation 或 Destroy 权威事实。
+
 ## 当前代码路径
 
 ```text
@@ -59,9 +61,11 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Presentation cue 应复用 TransientEventTag / TransientEventWriter / EventCleanupSystem，不新增 EventBus。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\math-utility-path.md：Presentation 后续插值可以复用 RuntimeEasing 进行 presentation-only 数值采样，但当前 materialization 仍保持跳格行为。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior / Service 侧复用 Presentation 输入契约，并通过 node emission 发出 `BehaviorPresentationNodeView`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Presentation Layer 作为 Presentation Read 阶段受 Gameplay Pipeline Contract 约束，只读 view / cue，不写玩法权威事实。
 
 ## 被谁依赖
 
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Presentation Layer 作为当前 Presentation Read / materialization 落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior / Service 侧复用 Presentation 输入契约，并通过 node emission 发出 `BehaviorPresentationNodeView`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 的表现反馈依赖 Presentation Body motion cue、bridge 和 animation root。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility inspection 只读 `BehaviorPresentationNodeView`、`PresentationSource` 和 `PresentationNodeState`，不创建 presentation view 或 presentation entity。
@@ -107,8 +111,9 @@ BehaviorMovementSolveOutcome(BlockedByObstacle / BlockedByPushable)
 
 `PresentationBodyAnimationSystem` 采样时同步 root / member 的 `LocalTransform` 与 `LocalToWorld`。动画 root 是 presentation-only entity，但可见 member 必须在同帧拥有正确 world pose，避免 root 已缓动而渲染表现仍停在原格。
 
-`RuntimeEasing` 当前是可复用数学函数库。Body 动画 sampler 复用它计算 eased progress；普通 node materialization 没有 ownership 时仍直接把 `GridPosition(x, y)` 映射到 `LocalTransform(x, 0, y)`。
+`PresentationBodyAnimationSystem` 直接挂在 `SimulationSystemGroup`，并通过 `[UpdateAfter(typeof(TickEndSystemGroup))] [UpdateBefore(typeof(EventCleanupSystem))]` 固定相对 `BehaviorPresentationBodyMotionBridgeSystem` 与 `EventCleanupSystem` 的顺序，不写 `RequireForUpdate<TickPipelineEvent>`。它每帧都运行，把 cue 在 `EventCleanupSystem` 销毁前消费一次，并按 render frame `SystemAPI.Time.DeltaTime` 累计 `ElapsedSeconds` 推进 root 缓动；非 tick 帧只 sample 已存在的 animation root，cue 与 ownership 仍只在 tick 帧由 bridge 与 materialization 写入。
 
+`RuntimeEasing` 当前是可复用数学函数库。Body 动画 sampler 复用它计算 eased progress；普通 node materialization 没有 ownership 时仍直接把 `GridPosition(x, y)` 映射到 `LocalTransform(x, 0, y)`。
 
 ## 测试清单
 

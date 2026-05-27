@@ -55,14 +55,16 @@ public partial class BehaviorRequestTagGateSystem : SystemBase
 
             if (isBlocked)
             {
-                EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-                {
-                    ResultKind = BehaviorResultKind.Blocked,
-                    Reason = BehaviorRequestTerminalReason.TagBlocked,
-                    Detail = BuildDetail(blockedTag),
-                    ResultEmitted = 0,
-                    TerminalTick = tick
-                });
+                var detail = BuildDetail(blockedTag);
+                BehaviorRequestTerminalWriter.TrySet(
+                    EntityManager,
+                    requestEntity,
+                    tick,
+                    BehaviorTraceStage.RequestGate,
+                    BehaviorTraceKind.Blocked,
+                    BehaviorResultKind.Blocked,
+                    BehaviorRequestTerminalReason.TagBlocked,
+                    detail);
             }
         }
     }

@@ -313,6 +313,13 @@ public partial class BehaviorProgramRuntimeAdvanceSystem : SystemBase
             Priority = step.Priority
         });
         BehaviorTagPolicyCopy.CopyRuntimePolicy(EntityManager, runtimeEntity, requestEntity);
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            currentTick,
+            BehaviorTraceStage.RuntimeRequest,
+            BehaviorTraceKind.RequestCreated,
+            targetEntity: runtime.Owner);
 
         SetWaitRequest(runtimeEntity, requestId, step.ResultContinuationDelayTicks);
     }

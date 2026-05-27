@@ -53,6 +53,13 @@ public partial class BehaviorRequestReadyTickGateSystem : SystemBase
         {
             LastCheckedTick = tick
         };
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.RequestGate,
+            BehaviorTraceKind.WaitingForReadyTick,
+            detail: new FixedString64Bytes("ReadyTick"));
 
         if (EntityManager.HasComponent<BehaviorRequestWaitingForReadyTick>(requestEntity))
         {

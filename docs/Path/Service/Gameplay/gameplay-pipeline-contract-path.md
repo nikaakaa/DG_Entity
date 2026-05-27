@@ -1,4 +1,4 @@
-# Gameplay Pipeline Contract 路径
+﻿# Gameplay Pipeline Contract 路径
 
 ## 目的
 
@@ -32,8 +32,6 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Components/
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectApplySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectLifecycleSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectViewRebuildSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Port/GameplayPortCatalog.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/RelationBridge/GameplayRelationPortBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Systems/BehaviorRequestReadyTickGateSystem.cs
@@ -58,12 +56,12 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayPipelineContractTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：所有 target / active effect / presentation source 可用性判断和销毁请求必须通过 EntityLifecycle / DeferredDestroy 边界。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：future cue 或 bridge 只能复用已批准 transient event / cue 输入，不新增 EventBus。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：GE 是 Gameplay State / State View 的当前落地路径。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 是当前 GE tag view 到 Relation Protocol command 的已批准 adapter。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime / Request / Gate / Resolve / Result 是当前行为链路落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Plan 是 Rule Producer / Plan 的当前落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 是 Rule Module 内的 typed movement reducer，不是独立 Motion 层或 GE aggregator。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 是当前 GridPosition authority commit 落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation adapter 后续只能通过 Relation Protocol command 接入 Relation 写请求。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 是 GE view 到 Relation Protocol command 的当前 adapter，不拥有权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Read 只能消费 view / cue 并维护 presentation-only display state。
 
 ## 被谁依赖
@@ -74,7 +72,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayPipelineContractTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 依赖本契约确认自己是 Rule Module，不是独立 Motion 层或通用 GE / Attribute / Tag aggregator。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 依赖本契约确认 Commit 是唯一写入对应权威事实的阶段，当前只写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 依赖本契约确认 future GE / Behavior relation adapter 只能提交协议 request，不直接写 Relation 底层事实。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 依赖本契约确认 adapter 只能从 GE view 提交 Relation Protocol command，不写 Domain authority fact。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 依赖本契约确认 adapter 只能把 GE view 翻译为 Relation Protocol command，不直接写 Relation 权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Layer 依赖本契约确认 Presentation Read 只消费 view / cue，不写 Domain / Gameplay authority。
 
 ## 阶段映射
@@ -89,7 +87,7 @@ Plan -> BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanC
 Arbitration -> BehaviorClaimArbitrationSystem、BehaviorPlanArbitrationSystem
 Commit -> BehaviorGridPositionCommitSystem 与 future typed commit
 Result -> BehaviorRequestResultLifecycleSystem、BehaviorResultResolveSystem
-State Update -> GameplayEffectApplySystem、GameplayEffectLifecycleSystem、GameplayEffectViewRebuildSystem、GameplayRelationPortBridgeSystem
+State Update -> GameplayEffectApplySystem、GameplayEffectLifecycleSystem、GameplayEffectViewRebuildSystem
 Presentation Read -> BehaviorPresentationNodeEmissionSystem、PresentationMaterializationSystem
 ```
 
@@ -124,7 +122,7 @@ Presentation 写 Domain / Behavior / GE / Attribute / Relation / Destroy authori
 
 ```text
 本 contract 目前只记录链路语义，不实现任何具体 gameplay loop。
-GE v0 的 tag / modifier view 当前已有 GE Port Relation Bridge 消费 port tag 并提交 Relation Protocol request；Behavior / Movement / Presentation 尚未正式消费。
+GE v0 的 tag / modifier view 当前尚未被 Behavior / Movement / Relation / Presentation 正式消费。
 Attribute、Damage、Heal、Cost、Cooldown、GrantedAbility 和 GameplayCue bridge 尚未落地。
 当前只用 contract tests 和现有模块测试证明不越权，后续每个具体接入仍需要自己的 OpenSpec 与 EditMode 测试。
 ```
@@ -134,7 +132,7 @@ Attribute、Damage、Heal、Cost、Cooldown、GrantedAbility 和 GameplayCue bri
 ```text
 1. 后续 Rooted / MovementPermission 接入时，先设计 GE view -> gate 或 movement typed producer 的读取边界。
 2. 后续 Attribute / Damage / Cost / Cooldown 必须新增 Attribute authority / commit 或明确落在 GE + Gate，不能复用 Movement Reducer。
-3. 后续新增 Relation bridge 必须沿用 GE Port Relation Bridge 的边界，通过 RelationCrud / Relation Protocol request 接入，不直接写 Relation 权威事实。
+3. 后续新增 Relation bridge 必须通过 RelationCrud / Relation Protocol request 接入，不直接写 Relation 权威事实。
 4. 后续 GameplayCue bridge 必须落到 Presentation cue adapter，不新增权威事件分发路径。
 ```
 

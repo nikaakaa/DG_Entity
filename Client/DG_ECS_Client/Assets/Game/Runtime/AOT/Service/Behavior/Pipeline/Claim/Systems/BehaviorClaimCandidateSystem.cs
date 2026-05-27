@@ -48,12 +48,21 @@ public partial class BehaviorClaimCandidateSystem : SystemBase
                 {
                     Tick = tick
                 });
+                BehaviorTraceWriter.Append(
+                    EntityManager,
+                    requestEntity,
+                    tick,
+                    BehaviorTraceStage.ClaimCandidate,
+                    BehaviorTraceKind.ClaimSkipped,
+                    detail: new FixedString64Bytes("NoClaimBuffer"));
                 continue;
             }
 
             var candidates = EntityManager.GetBuffer<BehaviorClaimCandidate>(requestEntity);
+            var candidateCount = candidates.Length;
+            var firstCandidate = candidateCount > 0 ? candidates[0] : default;
 
-            if (candidates.Length == 0)
+            if (candidateCount == 0)
             {
                 SetClaimFailed(requestEntity, tick);
                 continue;
@@ -63,19 +72,29 @@ public partial class BehaviorClaimCandidateSystem : SystemBase
             {
                 Tick = tick
             });
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                requestEntity,
+                tick,
+                BehaviorTraceStage.ClaimCandidate,
+                BehaviorTraceKind.CandidateDeclared,
+                detail: new FixedString64Bytes($"Candidates:{candidateCount}"),
+                targetEntity: firstCandidate.ResourceEntity,
+                cell: firstCandidate.ResourceCell);
         }
     }
 
     private void SetClaimFailed(Entity requestEntity, uint tick)
     {
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = BehaviorResultKind.Rejected,
-            Reason = BehaviorRequestTerminalReason.ClaimFailed,
-            Detail = new FixedString64Bytes("NoClaimCandidate"),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
+        BehaviorRequestTerminalWriter.TrySet(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.ClaimCandidate,
+            BehaviorTraceKind.Failed,
+            BehaviorResultKind.Rejected,
+            BehaviorRequestTerminalReason.ClaimFailed,
+            new FixedString64Bytes("NoClaimCandidate"));
     }
 
     private uint ReadSimulationTick()

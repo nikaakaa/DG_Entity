@@ -156,10 +156,13 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
                     decision.Detail.ConflictingCell,
                     decision.Detail.PlanId);
                 RejectRequest(input.RequestEntity, tick, decision.Detail);
-                PropagateTerminalToPlanSources(
+                BehaviorPlanSourcePropagator.Propagate(
+                    EntityManager,
                     input.RequestEntity,
                     input.PlanId,
                     tick,
+                    BehaviorTraceStage.PlanArbitration,
+                    BehaviorTraceKind.PlanRejected,
                     BehaviorResultKind.Rejected,
                     BehaviorRequestTerminalReason.PlanRejected,
                     BuildRejectedDetail(decision.Detail));
@@ -185,84 +188,13 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
 
     private void RejectRequest(Entity requestEntity, uint tick, BehaviorPlanArbitrationLoserDetail detail)
     {
-        if (EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = BehaviorResultKind.Rejected,
-            Reason = BehaviorRequestTerminalReason.PlanRejected,
-            Detail = BuildRejectedDetail(detail),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
-    }
-
-    private void PropagateTerminalToPlanSources(
-        Entity requestEntity,
-        BehaviorConsequencePlanId planId,
-        uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
-        FixedString64Bytes detail)
-    {
-        if (!EntityManager.HasBuffer<BehaviorConsequencePlanSource>(requestEntity))
-        {
-            return;
-        }
-
-        var sources = EntityManager.GetBuffer<BehaviorConsequencePlanSource>(requestEntity);
-        var requests = new NativeList<Entity>(Allocator.Temp);
-
-        for (int i = 0; i < sources.Length; i++)
-        {
-            var source = sources[i];
-
-            if (source.Tick == tick && AreSamePlan(source.PlanId, planId))
-            {
-                AddUnique(requests, source.SourceRequestEntity);
-            }
-        }
-
-        for (int i = 0; i < requests.Length; i++)
-        {
-            TerminalRequest(requests[i], tick, resultKind, reason, detail);
-        }
-
-        requests.Dispose();
-    }
-
-    private void TerminalRequest(
-        Entity requestEntity,
-        uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
-        FixedString64Bytes detail)
-    {
-        if (!EntityLifecycle.CanUse(EntityManager, requestEntity)
-            || EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        BehaviorTraceWriter.Append(
+        BehaviorRequestTerminalWriter.TryMark(
             EntityManager,
             requestEntity,
             tick,
-            BehaviorTraceStage.PlanArbitration,
-            BehaviorTraceKind.PlanRejected,
-            reason,
-            detail);
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = resultKind,
-            Reason = reason,
-            Detail = detail,
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
+            BehaviorResultKind.Rejected,
+            BehaviorRequestTerminalReason.PlanRejected,
+            BuildRejectedDetail(detail));
     }
 
     private FixedString64Bytes BuildRejectedDetail(BehaviorPlanArbitrationLoserDetail detail)
@@ -321,19 +253,6 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
     {
         return left.RuntimeId.Value == right.RuntimeId.Value
             && left.LocalSequence == right.LocalSequence;
-    }
-
-    private static void AddUnique(NativeList<Entity> requests, Entity requestEntity)
-    {
-        for (int i = 0; i < requests.Length; i++)
-        {
-            if (requests[i] == requestEntity)
-            {
-                return;
-            }
-        }
-
-        requests.Add(requestEntity);
     }
 
     private struct PlanRecord

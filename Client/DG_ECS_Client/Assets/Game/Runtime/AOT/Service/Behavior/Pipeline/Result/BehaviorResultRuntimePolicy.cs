@@ -19,6 +19,40 @@ public static class BehaviorResultRuntimePolicy
         out BehaviorWaitRequest wait,
         out BehaviorResultCloseReason closeReason)
     {
+        if (result.ReadyTick > currentTick)
+        {
+            runtimeEntity = Entity.Null;
+            wait = default;
+            closeReason = BehaviorResultCloseReason.None;
+            return BehaviorResultDecision.TooEarly;
+        }
+
+        using var query = entityManager.CreateEntityQuery(
+            typeof(BehaviorRuntime),
+            typeof(BehaviorRuntimeId));
+        using var runtimeEntities = query.ToEntityArray(Allocator.Temp);
+
+        return Decide(
+            entityManager,
+            runtimeEntities,
+            resultEntity,
+            result,
+            currentTick,
+            out runtimeEntity,
+            out wait,
+            out closeReason);
+    }
+
+    public static BehaviorResultDecision Decide(
+        EntityManager entityManager,
+        NativeArray<Entity> runtimeEntities,
+        Entity resultEntity,
+        BehaviorResult result,
+        uint currentTick,
+        out Entity runtimeEntity,
+        out BehaviorWaitRequest wait,
+        out BehaviorResultCloseReason closeReason)
+    {
         runtimeEntity = Entity.Null;
         wait = default;
         closeReason = BehaviorResultCloseReason.None;
@@ -27,11 +61,6 @@ public static class BehaviorResultRuntimePolicy
         {
             return BehaviorResultDecision.TooEarly;
         }
-
-        using var query = entityManager.CreateEntityQuery(
-            typeof(BehaviorRuntime),
-            typeof(BehaviorRuntimeId));
-        using var runtimeEntities = query.ToEntityArray(Allocator.Temp);
 
         if (!TryFindRuntime(entityManager, runtimeEntities, result.RequestId.RuntimeId, out runtimeEntity, out var runtime))
         {

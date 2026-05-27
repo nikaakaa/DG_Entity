@@ -26,6 +26,17 @@ public static class BehaviorResolverOutput
             entityManager.AddComponentData(requestEntity, result);
         }
 
+        BehaviorTraceWriter.Append(
+            entityManager,
+            requestEntity,
+            ReadSimulationTick(entityManager),
+            BehaviorTraceStage.Resolver,
+            status == BehaviorResolveStatus.Succeeded ? BehaviorTraceKind.Resolved : BehaviorTraceKind.Failed,
+            status == BehaviorResolveStatus.Succeeded
+                ? BehaviorRequestTerminalReason.None
+                : BehaviorRequestTerminalReason.ResolverFailed,
+            new FixedString64Bytes(status.ToString()));
+
         if (isTerminal != 0)
         {
             SetTerminal(

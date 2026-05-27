@@ -26,6 +26,7 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
             ComponentType.ReadOnly<GridPresenceTag>());
         using var entities = query.ToEntityArray(Allocator.Temp);
         SortEntities(entities);
+        GameplayPortDiagnostics.Log("Bridge run: candidates=" + entities.Length);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -59,6 +60,11 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
 
         var sourceCell = EntityManager.GetComponentData<GridPosition>(source).Value;
         var targetCell = sourceCell + offset;
+        GameplayPortDiagnostics.Log("Bridge probe: source=" + GameplayPortDiagnostics.Format(source)
+            + " sourceTag=" + GameplayPortDiagnostics.Format(sourceTag)
+            + " sourceCell=" + GameplayPortDiagnostics.Format(sourceCell)
+            + " targetCell=" + GameplayPortDiagnostics.Format(targetCell)
+            + " targetTag=" + GameplayPortDiagnostics.Format(targetTag));
 
         for (int i = 0; i < candidates.Length; i++)
         {
@@ -75,6 +81,10 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
             }
 
             new RelationCrud(EntityManager).CreateEdge(source, target).WithEdgeTag<HardEdgeTag>();
+            GameplayPortDiagnostics.Log("Bridge create: source=" + GameplayPortDiagnostics.Format(source)
+                + " target=" + GameplayPortDiagnostics.Format(target)
+                + " sourceTag=" + GameplayPortDiagnostics.Format(sourceTag)
+                + " targetTag=" + GameplayPortDiagnostics.Format(targetTag));
             return;
         }
     }

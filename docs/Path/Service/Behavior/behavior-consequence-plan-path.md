@@ -27,8 +27,10 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequen
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Components/BehaviorPlanComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/BehaviorPlanSourcePropagator.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorConsequencePlanTests.cs
@@ -162,6 +164,13 @@ BehaviorConsequenceGridDisplacementPlanWriter
 
 BehaviorConsequenceFailure
 -> 写 ConsequenceFailed terminal 和 request-owned Trace
+-> 内部委托 BehaviorRequestTerminalWriter.TrySet，复用 EntityLifecycle.CanUse + HasComponent<BehaviorRequestTerminal> 双守卫
+
+BehaviorRequestTerminalWriter
+-> 任何阶段写 BehaviorRequestTerminal 的唯一入口；TrySet 同步追加 Trace，TryMark 仅写 terminal
+
+BehaviorPlanSourcePropagator
+-> Plan Arbitration rejected 与 Commit success / failed 共享的 source 扇出 helper；内部循环调 BehaviorRequestTerminalWriter.TrySet
 ```
 
 模块不能写：
@@ -206,6 +215,8 @@ Plan Arbitration v0：
 -> decide：BehaviorPlanArbitrationDecider 只读快照并输出 BehaviorPlanArbitrationDecision
 -> apply：系统按 decision 写 plan status / arbitrated tag / terminal / source propagation / Trace
 ```
+
+Plan Arbitration apply 阶段写 representative request 的 terminal 通过 `BehaviorRequestTerminalWriter`，写 source request 的 terminal 通过 `BehaviorPlanSourcePropagator.Propagate`。Plan Arbitration 不再保留本地 `PropagateTerminalToPlanSources` / `TerminalRequest` / `AddUnique`；source request 的 trace 现在与 representative request 一致带有 `PlanId`，作为后续 timeline 检索基础。
 
 Decision 阶段的规则仍是：
 

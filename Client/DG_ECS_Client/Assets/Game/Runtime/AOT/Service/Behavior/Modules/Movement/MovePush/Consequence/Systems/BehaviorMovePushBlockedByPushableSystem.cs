@@ -25,49 +25,76 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
         for (int i = 0; i < subjectBodies.Length; i++)
         {
-            var outcome = EntityManager.GetComponentData<BehaviorMovementSolveOutcome>(subjectBodies[i]);
-
             var subjectBody = subjectBodies[i];
+            var outcome = EntityManager.GetComponentData<BehaviorMovementSolveOutcome>(subjectBody);
 
             if (outcome.Tick != tick
                 || outcome.Status != BehaviorMovementSolveOutcomeStatus.BlockedByPushable
-                || outcome.Blocker == Entity.Null
+                || !EntityManager.HasBuffer<BehaviorMovementSolveBlocker>(subjectBody)
                 || !EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody))
             {
                 continue;
             }
 
-            var sources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
-            var currentSources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+            ScheduleForBlockedBody(subjectBody, outcome, tick);
+        }
+    }
 
-            for (int j = 0; j < sources.Length; j++)
+    private void ScheduleForBlockedBody(Entity subjectBody, BehaviorMovementSolveOutcome outcome, uint tick)
+    {
+        var blockerBuffer = EntityManager.GetBuffer<BehaviorMovementSolveBlocker>(subjectBody);
+        var blockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
+
+        for (int i = 0; i < blockerBuffer.Length; i++)
+        {
+            if (blockerBuffer[i].Tick == tick && blockerBuffer[i].Blocker != Entity.Null)
             {
-                var source = sources[j];
+                blockers.Add(blockerBuffer[i]);
+            }
+        }
 
-                if (source.Tick == tick)
-                {
-                    currentSources.Add(source);
-                }
+        if (blockers.Length == 0)
+        {
+            blockers.Dispose();
+            return;
+        }
+
+        var sources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
+        var currentSources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+
+        for (int j = 0; j < sources.Length; j++)
+        {
+            if (sources[j].Tick == tick)
+            {
+                currentSources.Add(sources[j]);
+            }
+        }
+
+        for (int j = 0; j < currentSources.Length; j++)
+        {
+            var source = currentSources[j];
+
+            if (!EntityLifecycle.CanUse(EntityManager, source.RequestEntity)
+                || EntityManager.HasComponent<BehaviorRequestTerminal>(source.RequestEntity))
+            {
+                continue;
             }
 
-            for (int j = 0; j < currentSources.Length; j++)
+            var sourceRequest = EntityManager.GetComponentData<BehaviorRequest>(source.RequestEntity);
+
+            if (!BehaviorMovePushRequestTypes.IsMoveOrPush(sourceRequest.RequestTypeId))
             {
-                var source = currentSources[j];
+                continue;
+            }
 
-                if (!EntityLifecycle.CanUse(EntityManager, source.RequestEntity)
-                    || EntityManager.HasComponent<BehaviorRequestTerminal>(source.RequestEntity))
-                {
-                    continue;
-                }
+            var sourceScheduled = false;
 
-                var sourceRequest = EntityManager.GetComponentData<BehaviorRequest>(source.RequestEntity);
+            for (int b = 0; b < blockers.Length; b++)
+            {
+                var blocker = blockers[b];
+                var pushSubject = NormalizePushSubject(blocker.Blocker, blocker.BlockerBody);
 
-                if (!BehaviorMovePushRequestTypes.IsMoveOrPush(sourceRequest.RequestTypeId))
-                {
-                    continue;
-                }
-
-                if (SchedulePushRequest(source.RequestEntity, sourceRequest, outcome.Blocker, outcome.Direction, tick, outcome.Priority, out var pushRequestEntity))
+                if (SchedulePushRequest(source.RequestEntity, sourceRequest, pushSubject, outcome.Direction, tick, outcome.Priority, out var pushRequestEntity))
                 {
                     BehaviorTraceWriter.Append(
                         EntityManager,
@@ -77,7 +104,7 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
                         BehaviorTraceKind.PushRequestCreated,
                         BehaviorRequestTerminalReason.PushRequestCreated,
                         new FixedString64Bytes("PushRequestCreated"),
-                        outcome.Blocker,
+                        pushSubject,
                         outcome.Direction,
                         relatedRequestEntity: pushRequestEntity);
                     BehaviorTraceWriter.Append(
@@ -88,16 +115,61 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
                         BehaviorTraceKind.PushRequestCreated,
                         BehaviorRequestTerminalReason.PushRequestCreated,
                         new FixedString64Bytes("CreatedBySource"),
-                        outcome.Blocker,
+                        pushSubject,
                         outcome.Direction,
                         relatedRequestEntity: source.RequestEntity,
                         relatedRequestId: sourceRequest.RequestId);
-                    CompletePushCreated(source.RequestEntity, tick);
+                    sourceScheduled = true;
                 }
             }
 
-            currentSources.Dispose();
+            if (sourceScheduled)
+            {
+                CompletePushCreated(source.RequestEntity, tick);
+            }
         }
+
+        currentSources.Dispose();
+        blockers.Dispose();
+    }
+
+    private Entity NormalizePushSubject(Entity blocker, Entity blockerBody)
+    {
+        if (blockerBody == Entity.Null
+            || blockerBody == blocker
+            || !EntityLifecycle.CanUse(EntityManager, blockerBody)
+            || !EntityManager.HasBuffer<BodyMember>(blockerBody))
+        {
+            return blocker;
+        }
+
+        var members = EntityManager.GetBuffer<BodyMember>(blockerBody);
+        var representative = Entity.Null;
+        var representativeKey = ulong.MaxValue;
+
+        for (int i = 0; i < members.Length; i++)
+        {
+            var member = members[i].Member;
+
+            if (!EntityLifecycle.CanUse(EntityManager, member))
+            {
+                continue;
+            }
+
+            var key = EntityManager.HasComponent<StableEntityId>(member)
+                ? EntityManager.GetComponentData<StableEntityId>(member).Value
+                : ulong.MaxValue;
+
+            if (representative == Entity.Null
+                || key < representativeKey
+                || (key == representativeKey && member.Index < representative.Index))
+            {
+                representative = member;
+                representativeKey = key;
+            }
+        }
+
+        return representative != Entity.Null ? representative : blocker;
     }
 
     private bool SchedulePushRequest(
@@ -217,19 +289,13 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
     private void CompletePushCreated(Entity requestEntity, uint tick)
     {
-        if (EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = BehaviorResultKind.Succeeded,
-            Reason = BehaviorRequestTerminalReason.PushRequestCreated,
-            Detail = new FixedString64Bytes("PushRequestCreated"),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
+        BehaviorRequestTerminalWriter.TryMark(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorResultKind.Succeeded,
+            BehaviorRequestTerminalReason.PushRequestCreated,
+            new FixedString64Bytes("PushRequestCreated"));
     }
 
     private ulong ReadStableSortKey(Entity pushSubject, BehaviorRequest sourceRequest)

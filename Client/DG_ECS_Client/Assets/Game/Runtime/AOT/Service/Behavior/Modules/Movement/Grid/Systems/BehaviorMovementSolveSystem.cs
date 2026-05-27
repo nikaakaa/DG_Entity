@@ -117,6 +117,9 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             toCells.Add(fromCell + reduction.Direction);
         }
 
+        var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
+        var seenBlockerBodies = new NativeList<Entity>(Allocator.Temp);
+
         for (int i = 0; i < members.Length; i++)
         {
             if (!TryFindExternalBlockerAt(toCells[i], members, out var blocker))
@@ -124,6 +127,8 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 members.Dispose();
                 fromCells.Dispose();
                 toCells.Dispose();
+                pushableBlockers.Dispose();
+                seenBlockerBodies.Dispose();
                 SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.Invalid, Entity.Null, tick);
                 TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "MissingGridSpatialIndex");
                 return;
@@ -134,26 +139,78 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 continue;
             }
 
-            if (EntityManager.HasComponent<PushableTag>(blocker))
+            if (!EntityManager.HasComponent<PushableTag>(blocker))
             {
-                SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.BlockedByPushable, blocker, tick);
-            }
-            else
-            {
+                members.Dispose();
+                fromCells.Dispose();
+                toCells.Dispose();
+                pushableBlockers.Dispose();
+                seenBlockerBodies.Dispose();
                 SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.BlockedByObstacle, blocker, tick);
                 TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "ExternalGridBlocker");
+                return;
             }
 
-            members.Dispose();
-            fromCells.Dispose();
-            toCells.Dispose();
-            return;
+            var blockerBody = ResolveBlockerBody(blocker);
+
+            if (Contains(seenBlockerBodies, blockerBody))
+            {
+                continue;
+            }
+
+            seenBlockerBodies.Add(blockerBody);
+            pushableBlockers.Add(new BehaviorMovementSolveBlocker
+            {
+                Blocker = blocker,
+                BlockerBody = blockerBody,
+                Cell = toCells[i],
+                Tick = tick
+            });
         }
 
-        SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.CanMove, Entity.Null, tick);
+        if (pushableBlockers.Length > 0)
+        {
+            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.BlockedByPushable, pushableBlockers[0].Blocker, tick);
+            WriteBlockerBuffer(subjectBody, pushableBlockers);
+        }
+        else
+        {
+            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.CanMove, Entity.Null, tick);
+        }
+
         members.Dispose();
         fromCells.Dispose();
         toCells.Dispose();
+        pushableBlockers.Dispose();
+        seenBlockerBodies.Dispose();
+    }
+
+    private Entity ResolveBlockerBody(Entity blocker)
+    {
+        if (EntityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(blocker))
+        {
+            var owner = EntityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(blocker);
+
+            if (owner.Body != Entity.Null && EntityLifecycle.CanUse(EntityManager, owner.Body))
+            {
+                return owner.Body;
+            }
+        }
+
+        return blocker;
+    }
+
+    private void WriteBlockerBuffer(Entity subjectBody, NativeList<BehaviorMovementSolveBlocker> blockers)
+    {
+        var buffer = EntityManager.HasBuffer<BehaviorMovementSolveBlocker>(subjectBody)
+            ? EntityManager.GetBuffer<BehaviorMovementSolveBlocker>(subjectBody)
+            : EntityManager.AddBuffer<BehaviorMovementSolveBlocker>(subjectBody);
+        buffer.Clear();
+
+        for (int i = 0; i < blockers.Length; i++)
+        {
+            buffer.Add(blockers[i]);
+        }
     }
 
     private bool TryCollectMembers(Entity subjectBody, out NativeList<Entity> members)
@@ -222,14 +279,13 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         Entity subjectBody,
         BehaviorMovementReduction reduction,
         BehaviorMovementSolveOutcomeStatus status,
-        Entity blocker,
+        Entity traceTargetBlocker,
         uint tick)
     {
         var outcome = new BehaviorMovementSolveOutcome
         {
             SubjectBody = subjectBody,
             Status = status,
-            Blocker = blocker,
             Direction = reduction.Direction,
             Tick = tick,
             RepresentativeRequestId = reduction.RepresentativeRequestId,
@@ -247,6 +303,12 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             EntityManager.AddComponentData(subjectBody, outcome);
         }
 
+        if (status != BehaviorMovementSolveOutcomeStatus.BlockedByPushable
+            && EntityManager.HasBuffer<BehaviorMovementSolveBlocker>(subjectBody))
+        {
+            EntityManager.GetBuffer<BehaviorMovementSolveBlocker>(subjectBody).Clear();
+        }
+
         BehaviorTraceWriter.Append(
             EntityManager,
             reduction.RepresentativeRequestEntity,
@@ -255,7 +317,7 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             ToTraceKind(status),
             ToTraceReason(status),
             new FixedString64Bytes(status.ToString()),
-            blocker,
+            traceTargetBlocker,
             reduction.Direction);
 
         if (EntityManager.HasComponent<BehaviorMovementSolveOutcomeGenerated>(subjectBody))
@@ -308,28 +370,15 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         BehaviorRequestTerminalReason reason,
         string detail)
     {
-        if (!EntityLifecycle.CanUse(EntityManager, requestEntity)
-            || EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        BehaviorTraceWriter.Append(
+        BehaviorRequestTerminalWriter.TrySet(
             EntityManager,
             requestEntity,
             tick,
             BehaviorTraceStage.MovementSolve,
             resultKind == BehaviorResultKind.Blocked ? BehaviorTraceKind.Blocked : BehaviorTraceKind.Failed,
+            resultKind,
             reason,
             new FixedString64Bytes(detail));
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = resultKind,
-            Reason = reason,
-            Detail = new FixedString64Bytes(detail),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
     }
 
     private uint ReadSimulationTick()

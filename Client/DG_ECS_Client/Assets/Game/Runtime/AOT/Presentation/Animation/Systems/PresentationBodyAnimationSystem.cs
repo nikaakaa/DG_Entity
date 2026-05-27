@@ -3,15 +3,11 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
 
-[UpdateInGroup(typeof(TickEndSystemGroup))]
-[UpdateAfter(typeof(PresentationMaterializationSystem))]
+[UpdateInGroup(typeof(SimulationSystemGroup))]
+[UpdateAfter(typeof(TickEndSystemGroup))]
+[UpdateBefore(typeof(EventCleanupSystem))]
 public partial class PresentationBodyAnimationSystem : SystemBase
 {
-    protected override void OnCreate()
-    {
-        RequireForUpdate<TickPipelineEvent>();
-    }
-
     protected override void OnUpdate()
     {
         if (!SystemAPI.TryGetSingleton<PresentationBodyAnimationTimingConfig>(out var config))

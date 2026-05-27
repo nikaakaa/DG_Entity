@@ -28,6 +28,12 @@ public struct MovePushDebugPlayerControlResult
     public bool CreatedTickRequest => TickRequest != Entity.Null;
 }
 
+public struct MovePushDebugPlayerControlChainTickState
+{
+    public bool IsActive;
+    public float NextFullTickTime;
+}
+
 public enum MovePushDebugPlayerControlFailureReason : byte
 {
     None = 0,
@@ -40,6 +46,10 @@ public enum MovePushDebugPlayerControlFailureReason : byte
 public static class MovePushDebugPlayerControlUtility
 {
     public const string DebugLogPrefix = "[DEBUG-MPPC-7C4D]";
+    public const string ChainTickReasonRunnerInactive = "runner-inactive";
+    public const string ChainTickReasonWaitingForInterval = "waiting-for-chain-tick";
+    public const string ChainTickReasonNoPendingMovePushWork = "no-pending-move-push-work";
+    public const string ChainTickReasonPendingMovePushWork = "pending-move-push-work";
 
     public static bool TryResolveDirection(MovePushDebugPlayerControlInputState input, out RuntimeWorldEditorDirection direction)
     {
@@ -315,31 +325,53 @@ public static class MovePushDebugPlayerControlUtility
         return result;
     }
 
-    public static bool TryCreateFollowUpFullTickRequest(
+    public static void ArmPendingMovePushFullTickRunner(
+        ref MovePushDebugPlayerControlChainTickState state,
+        float nowSeconds,
+        float intervalSeconds)
+    {
+        state.IsActive = true;
+        state.NextFullTickTime = nowSeconds + NormalizeFullTickIntervalSeconds(intervalSeconds);
+    }
+
+    public static bool TryCreatePendingMovePushFullTickRequest(
         EntityManager entityManager,
-        ref int remainingFollowUpFullTicks,
+        ref MovePushDebugPlayerControlChainTickState state,
+        float nowSeconds,
+        float intervalSeconds,
         out Entity tickRequest,
         out string reason)
     {
         tickRequest = Entity.Null;
 
-        if (remainingFollowUpFullTicks <= 0)
+        if (!state.IsActive)
         {
-            reason = "no-follow-up-budget";
+            reason = ChainTickReasonRunnerInactive;
+            return false;
+        }
+
+        if (nowSeconds < state.NextFullTickTime)
+        {
+            reason = ChainTickReasonWaitingForInterval;
             return false;
         }
 
         if (!HasPendingMovePushWork(entityManager))
         {
-            remainingFollowUpFullTicks = 0;
-            reason = "no-pending-move-push-work";
+            state.IsActive = false;
+            reason = ChainTickReasonNoPendingMovePushWork;
             return false;
         }
 
         tickRequest = RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
-        remainingFollowUpFullTicks--;
-        reason = "pending-move-push-work";
+        state.NextFullTickTime = nowSeconds + NormalizeFullTickIntervalSeconds(intervalSeconds);
+        reason = ChainTickReasonPendingMovePushWork;
         return true;
+    }
+
+    public static float NormalizeFullTickIntervalSeconds(float intervalSeconds)
+    {
+        return intervalSeconds > 0f ? intervalSeconds : 0f;
     }
 
     public static bool HasPendingMovePushWork(EntityManager entityManager)
@@ -439,7 +471,8 @@ public static class MovePushDebugPlayerControlUtility
 public sealed class MovePushDebugPlayerControl : MonoBehaviour
 {
     public bool AutoFullTickAfterMove = true;
-    public int AutoFollowUpFullTicksAfterMove = 3;
+    public bool AutoRunPendingMovePushFullTicks = true;
+    public float PendingMovePushFullTickIntervalSeconds = 0.5f;
     public bool LogInputDiagnostics = true;
     public ulong ControlledStableId;
     public KeyCode RightKey = KeyCode.D;
@@ -452,7 +485,7 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
     public KeyCode DownAltKey = KeyCode.DownArrow;
     public string LastResult = "Debug PlayerControl ready";
 
-    private int queuedFollowUpFullTicks;
+    private MovePushDebugPlayerControlChainTickState pendingMovePushTickRunner;
 
     private void Update()
     {
@@ -466,7 +499,7 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
         var input = ReadInput();
         if (!MovePushDebugPlayerControlUtility.TryResolveDirection(input, out var direction))
         {
-            TryRunQueuedFollowUpTick(entityManager);
+            TryRunPendingMovePushFullTick(entityManager, Time.time);
             return;
         }
 
@@ -486,10 +519,14 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
             + " moveRequestCount=" + result.MoveRequestCount
             + " failure=" + result.FailureReason);
 
-        if (result.CreatedTickRequest && AutoFollowUpFullTicksAfterMove > 0)
+        if (result.CreatedTickRequest && AutoRunPendingMovePushFullTicks)
         {
-            queuedFollowUpFullTicks = AutoFollowUpFullTicksAfterMove;
-            Log("Follow-up queue armed: remaining=" + queuedFollowUpFullTicks);
+            MovePushDebugPlayerControlUtility.ArmPendingMovePushFullTickRunner(
+                ref pendingMovePushTickRunner,
+                Time.time,
+                PendingMovePushFullTickIntervalSeconds);
+            Log("Pending Move/Push chain runner armed: next=" + pendingMovePushTickRunner.NextFullTickTime
+                + " interval=" + MovePushDebugPlayerControlUtility.NormalizeFullTickIntervalSeconds(PendingMovePushFullTickIntervalSeconds));
         }
     }
 
@@ -544,32 +581,40 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
         }
     }
 
-    private void TryRunQueuedFollowUpTick(EntityManager entityManager)
+    private void TryRunPendingMovePushFullTick(EntityManager entityManager, float nowSeconds)
     {
-        if (queuedFollowUpFullTicks <= 0)
+        if (!pendingMovePushTickRunner.IsActive)
         {
             return;
         }
 
-        var before = queuedFollowUpFullTicks;
-        var created = MovePushDebugPlayerControlUtility.TryCreateFollowUpFullTickRequest(
+        var beforeNext = pendingMovePushTickRunner.NextFullTickTime;
+        var created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
             entityManager,
-            ref queuedFollowUpFullTicks,
+            ref pendingMovePushTickRunner,
+            nowSeconds,
+            PendingMovePushFullTickIntervalSeconds,
             out var tickRequest,
             out var reason);
 
         if (!created)
         {
-            Log("Follow-up tick skipped: before=" + before
-                + " remaining=" + queuedFollowUpFullTicks
+            if (reason == MovePushDebugPlayerControlUtility.ChainTickReasonWaitingForInterval)
+            {
+                return;
+            }
+
+            Log("Pending Move/Push chain tick skipped: beforeNext=" + beforeNext
+                + " next=" + pendingMovePushTickRunner.NextFullTickTime
+                + " active=" + pendingMovePushTickRunner.IsActive
                 + " reason=" + reason);
             return;
         }
 
-        LastResult = "follow-up full tick";
-        Log("Follow-up tick created: tickRequest=" + FormatEntity(tickRequest)
-            + " before=" + before
-            + " remaining=" + queuedFollowUpFullTicks
+        LastResult = "pending Move/Push chain full tick";
+        Log("Pending Move/Push chain tick created: tickRequest=" + FormatEntity(tickRequest)
+            + " beforeNext=" + beforeNext
+            + " next=" + pendingMovePushTickRunner.NextFullTickTime
             + " reason=" + reason);
     }
 

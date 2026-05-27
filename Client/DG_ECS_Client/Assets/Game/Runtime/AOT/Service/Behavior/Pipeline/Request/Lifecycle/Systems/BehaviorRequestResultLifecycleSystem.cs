@@ -51,14 +51,14 @@ public partial class BehaviorRequestResultLifecycleSystem : SystemBase
 
             if (!EntityManager.HasComponent<BehaviorRequestLifecycleConflict>(requestEntity))
             {
-                EmitResult(request, terminal);
+                EmitResult(requestEntity, request, terminal);
                 terminal.ResultEmitted = 1;
                 EntityManager.SetComponentData(requestEntity, terminal);
             }
         }
     }
 
-    private void EmitResult(BehaviorRequest request, BehaviorRequestTerminal terminal)
+    private void EmitResult(Entity requestEntity, BehaviorRequest request, BehaviorRequestTerminal terminal)
     {
         var currentTick = ReadSimulationTick();
         var resultEntity = EntityManager.CreateEntity();
@@ -71,6 +71,15 @@ public partial class BehaviorRequestResultLifecycleSystem : SystemBase
             CreatedTick = currentTick,
             ReadyTick = request.CreatedTick == currentTick ? currentTick + 1 : currentTick
         });
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            currentTick,
+            BehaviorTraceStage.RequestLifecycle,
+            BehaviorTraceKind.ResultEmitted,
+            terminal.Reason,
+            GetResultReason(terminal),
+            targetEntity: resultEntity);
     }
 
     private bool TryFindBehaviorResult(

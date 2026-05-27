@@ -201,7 +201,8 @@ public static class MovePushDebugPlaytestSetup
         }
 
         playerControl.AutoFullTickAfterMove = true;
-        playerControl.AutoFollowUpFullTicksAfterMove = 3;
+        playerControl.AutoRunPendingMovePushFullTicks = true;
+        playerControl.PendingMovePushFullTickIntervalSeconds = 0.5f;
     }
 
     private static SceneAsset EnsurePresentationSubScene(GameObject nodePrefab)
@@ -256,6 +257,26 @@ public static class MovePushDebugPlaytestSetup
 
         catalog.NodePresentationPrefab = nodePrefab;
         catalog.RelationPresentationPrefab = nodePrefab;
+
+        var timingObject = FindRootObject(scene, "PresentationBodyAnimationTiming");
+
+        if (timingObject == null)
+        {
+            timingObject = new GameObject("PresentationBodyAnimationTiming");
+            SceneManager.MoveGameObjectToScene(timingObject, scene);
+        }
+
+        var timing = timingObject.GetComponent<PresentationBodyAnimationTimingAuthoring>();
+
+        if (timing == null)
+        {
+            timing = timingObject.AddComponent<PresentationBodyAnimationTimingAuthoring>();
+        }
+
+        timing.SecondsPerTick = 0.02f;
+        timing.TranslateDurationTicks = 6;
+        timing.ReboundDurationTicks = 5;
+        timing.ReboundDistanceCells = 0.25f;
     }
 
     private static void EnsurePresentationSubSceneReference(SceneAsset sceneAsset)

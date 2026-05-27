@@ -4,7 +4,6 @@ using Unity.Mathematics;
 
 [UpdateInGroup(typeof(TickEndSystemGroup))]
 [UpdateAfter(typeof(PresentationMaterializationSystem))]
-[UpdateBefore(typeof(PresentationBodyAnimationSystem))]
 public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
 {
     protected override void OnCreate()

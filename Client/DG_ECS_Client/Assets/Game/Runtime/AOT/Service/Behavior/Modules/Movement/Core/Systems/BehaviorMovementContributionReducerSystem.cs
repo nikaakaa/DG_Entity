@@ -237,28 +237,15 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
         string detail,
         BehaviorTraceKind traceKind)
     {
-        if (!EntityLifecycle.CanUse(EntityManager, requestEntity)
-            || EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        BehaviorTraceWriter.Append(
+        BehaviorRequestTerminalWriter.TrySet(
             EntityManager,
             requestEntity,
             tick,
             BehaviorTraceStage.MovementReducer,
             traceKind,
+            resultKind,
             reason,
             new FixedString64Bytes(detail));
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = resultKind,
-            Reason = reason,
-            Detail = new FixedString64Bytes(detail),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
     }
 
     private static bool IsBetterContribution(BehaviorMovementContribution left, BehaviorMovementContribution right)

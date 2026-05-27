@@ -32,6 +32,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequen
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs
@@ -108,7 +109,7 @@ Move 命中 PushBox
 -> 添加 BehaviorRequestReadyTick(当前 tick + 1)
 -> 添加 BehaviorPushRequestInput / BehaviorPushRequestDedupeKey / BehaviorPushCausalitySample
 -> source request 与 downstream PushRequest 互相追加 related Trace
--> 当前 MoveRequest 终止为 Succeeded / PushRequestCreated
+-> 当前 MoveRequest 通过 BehaviorRequestTerminalWriter.TryMark 终止为 Succeeded / PushRequestCreated
 -> 当前 MoveRequest 不写 downstream displacement plan
 -> Presentation bridge 从 BlockedByPushable outcome 投影 source Body Rebound cue
 -> Rebound 只前探回原点，不改变 source GridPosition

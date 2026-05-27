@@ -4,28 +4,32 @@
 记录当前 Movement Contribution Reducer 的边界：它只在 Service / Behavior 的 Consequence Resolve 内归约同 tick movement contribution，不是 GE / GAS Aggregator，也不是独立 Motion 层。
 ## Requirements
 ### Requirement: Movement Contribution Reducer Boundary
-Movement Contribution Reducer SHALL be a typed Service / Behavior / Movement mechanism for reducing current tick `BehaviorMovementContribution` inputs before final grid displacement plans are generated. It SHALL NOT be a GE / GAS Aggregator, generic Channel abstraction, independent Motion layer, EventBus, hidden queue, or authority write path.
+Movement Contribution Reducer SHALL be a typed Service / Behavior mechanism for combining current tick movement contributions before final grid displacement plans are generated. It SHALL NOT introduce a generic Channel abstraction, independent Motion layer, EventBus, hidden queue, authority write path, or GE / Attribute / Tag Aggregator.
 
-#### Scenario: Reducer handles movement contributions only
-- **GIVEN** Move / Push or another approved movement producer emits current tick movement contributions for a resolved body
+#### Scenario: Movement reduction stays inside Behavior Service
+- **GIVEN** current tick behavior requests produce movement contributions
 - **WHEN** Movement Contribution Reducer processes those contributions
-- **THEN** it groups them by movement body and tick
-- **AND** it produces movement reduction data or movement solve inputs only
-- **AND** it does not create a generic aggregation framework for Attribute, Tag, ActiveGameplayEffect, Damage, Relation, Destroy, or unrelated behavior domains
+- **THEN** reduction runs inside the approved Behavior Service stage chain
+- **AND** it does not create a separate Motion stage outside Consequence / Plan boundaries
 
-#### Scenario: Reducer is not GE
+#### Scenario: Movement reduction is not a generic channel
 - **WHEN** Movement Contribution Reducer is implemented
-- **THEN** it does not create `GameplayEffectSpec`
-- **AND** it does not create Attribute modifiers
-- **AND** it does not write authoritative GameplayTag facts
-- **AND** it does not create or update ActiveGameplayEffect facts
+- **THEN** it is named and scoped as Movement-specific behavior
+- **AND** it does not introduce a generic `Channel` abstraction for ability, tag, attribute, movement, and plan conflicts
 
-#### Scenario: Reducer does not write authority facts
+#### Scenario: Movement reduction is not a GE aggregator
+- **WHEN** current Movement code, tests, Path docs, Goal docs, or current OpenSpec specs describe same-tick movement contribution reduction
+- **THEN** they use Reducer / Reduction terminology
+- **AND** they do not call the current movement reducer a Movement Aggregator, Attribute Aggregator, Tag Aggregator, GE Aggregator, or generic Aggregator
+
+#### Scenario: Movement reduction does not write authority facts
 - **GIVEN** Movement Contribution Reducer has produced a reduction result
-- **WHEN** the same tick continues
+- **WHEN** authority facts are inspected
 - **THEN** Reducer has not written `GridPosition`
-- **AND** it has not written Tree, Graph, Body, Destroy, GameplayTag authority facts, or `BehaviorResult`
-- **AND** final authority writes remain owned by approved Commit or concrete authority rule systems
+- **AND** it has not written `TreeChild`
+- **AND** it has not written `GraphEdge`
+- **AND** it has not written `BodyMember`
+- **AND** it has not written `PendingDestroy`
 
 ### Requirement: Movement Module Folder Boundary
 Movement Contribution Reducer SHALL live under the Behavior Modules folder as a Movement behavior family. Shared movement contribution and reduction contracts SHALL live under `Modules/Movement/Core`, grid-body movement solve and plan build implementation SHALL live under `Modules/Movement/Grid`, and concrete Move / Push adapters SHALL live under `Modules/Movement/MovePush`.

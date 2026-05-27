@@ -41,6 +41,15 @@ public partial class BehaviorMoveRequestDeclarationSystem : SystemBase
             EnsureDeclaration(requestEntity, request, tickEvent.SourceId);
             EnsureDirection(requestEntity);
             EnsureResolverContract(requestEntity);
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                requestEntity,
+                ReadSimulationTick(),
+                BehaviorTraceStage.MovePush,
+                BehaviorTraceKind.Declared,
+                detail: new FixedString64Bytes("Move"),
+                targetEntity: request.Target,
+                cell: ReadDirection(requestEntity));
         }
     }
 
@@ -111,6 +120,25 @@ public partial class BehaviorMoveRequestDeclarationSystem : SystemBase
                 return default;
         }
     }
+
+    private int2 ReadDirection(Entity requestEntity)
+    {
+        return EntityManager.HasComponent<BehaviorGridDisplacementInput>(requestEntity)
+            ? EntityManager.GetComponentData<BehaviorGridDisplacementInput>(requestEntity).Direction
+            : default;
+    }
+
+    private uint ReadSimulationTick()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            return 0;
+        }
+
+        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+    }
 }
 
 [UpdateInGroup(typeof(BehaviorRequestDeclarationSystemGroup))]
@@ -153,6 +181,17 @@ public partial class BehaviorPushRequestDeclarationSystem : SystemBase
             EnsureDeclaration(requestEntity, request, tickEvent.SourceId);
             EnsureDirection(requestEntity, input.Direction);
             EnsureResolverContract(requestEntity);
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                requestEntity,
+                ReadSimulationTick(),
+                BehaviorTraceStage.MovePush,
+                BehaviorTraceKind.Declared,
+                detail: new FixedString64Bytes("Push"),
+                targetEntity: request.Target,
+                cell: input.Direction,
+                relatedRequestEntity: input.SourceEntity,
+                relatedRequestId: input.SourceRequestId);
         }
     }
 
@@ -196,5 +235,17 @@ public partial class BehaviorPushRequestDeclarationSystem : SystemBase
         {
             EntityManager.AddComponentData(requestEntity, new BehaviorResolveScope<RigidBodyScopeTag>());
         }
+    }
+
+    private uint ReadSimulationTick()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            return 0;
+        }
+
+        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
     }
 }

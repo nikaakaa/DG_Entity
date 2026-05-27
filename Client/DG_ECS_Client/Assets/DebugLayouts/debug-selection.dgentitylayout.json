@@ -2,51 +2,43 @@
     "Name": "debug-selection",
     "Entries": [
         {
-            "Kind": "Blocker",
+            "Kind": "PushBox",
             "OffsetX": 0,
             "OffsetY": 2,
             "Direction": "Right",
-            "EffectKind": "None",
+            "EffectKind": "TemporaryPushable",
             "PortDirection": "None"
         },
         {
-            "Kind": "Blocker",
-            "OffsetX": 1,
-            "OffsetY": 2,
+            "Kind": "PushBox",
+            "OffsetX": 0,
+            "OffsetY": 4,
             "Direction": "Right",
-            "EffectKind": "None",
+            "EffectKind": "TemporaryPushable",
             "PortDirection": "None"
         },
         {
-            "Kind": "Blocker",
-            "OffsetX": 2,
-            "OffsetY": 2,
+            "Kind": "PushBox",
+            "OffsetX": 0,
+            "OffsetY": 1,
             "Direction": "Right",
-            "EffectKind": "None",
+            "EffectKind": "TemporaryPushable",
             "PortDirection": "None"
         },
         {
-            "Kind": "Blocker",
+            "Kind": "PushBox",
+            "OffsetX": 0,
+            "OffsetY": 3,
+            "Direction": "Right",
+            "EffectKind": "TemporaryPushable",
+            "PortDirection": "None"
+        },
+        {
+            "Kind": "PushBox",
             "OffsetX": 0,
             "OffsetY": 0,
             "Direction": "Right",
-            "EffectKind": "None",
-            "PortDirection": "None"
-        },
-        {
-            "Kind": "Blocker",
-            "OffsetX": 1,
-            "OffsetY": 0,
-            "Direction": "Right",
-            "EffectKind": "None",
-            "PortDirection": "None"
-        },
-        {
-            "Kind": "Blocker",
-            "OffsetX": 2,
-            "OffsetY": 0,
-            "Direction": "Right",
-            "EffectKind": "None",
+            "EffectKind": "TemporaryPushable",
             "PortDirection": "None"
         }
     ]

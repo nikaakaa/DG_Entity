@@ -55,5 +55,6 @@ docs/Goal/Infrastructure/math-utility-goal.md
 当前 Gameplay Service 目标：
 
 ```text
+docs/Goal/Service/Gameplay/gameplay-pipeline-contract-goal.md
 docs/Goal/Service/Gameplay/Effect/gameplay-effect-goal.md
 ```

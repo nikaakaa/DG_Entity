@@ -73,6 +73,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/C
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/BehaviorResultRuntimePolicy.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Systems/BehaviorResultResolveSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultLifecycleSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultRetirementSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Systems/BehaviorTagPolicyCopy.cs
@@ -103,6 +104,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/G
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/BehaviorPlanSourcePropagator.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
@@ -120,11 +122,34 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorCommitTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorPresentationEmissionTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorServiceModularContractTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorTagPolicyTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 ```
 
 当前文件拆分表达物理归属和 DOTS 排序 stage，不等于新增主层。主阶段只有 Runtime / Request、Request Gate / Declaration、Resolver、Claim、Rule / Consequence Resolve、Plan Arbitration、Commit、Result Lifecycle。Request declaration 和 Tag policy 属于 Runtime / Request 内部 stage；Resolver declaration / count reset 属于 Resolver 内部校验；Claim mapping 属于 Claim 内部 candidate build。拆分不改变 `BehaviorVm` tick flag 名称，也不新增并行行为入口。
 
-`BehaviorTraceRecord` 是 request-owned 诊断 buffer。Retirement 的 Deliver 诊断只追加 Trace，不创建 `BehaviorResult`，不恢复 runtime，不写权威事实，也不参与 resolver、claim 或 plan 决策。
+`BehaviorTraceRecord` 是 request-owned 诊断 buffer。Runtime / gate / resolver / claim / lifecycle 可以追加 Trace 解释阶段原因，但 Trace 不是新执行阶段，不创建 `BehaviorResult`，不恢复 runtime，不写权威事实，也不参与 resolver、claim 或 plan 决策。
+
+### Terminal 写入合约
+
+所有阶段写 `BehaviorRequestTerminal` 必须经过 `BehaviorRequestTerminalWriter`，不再允许 system 内联手写 terminal 组件、Trace 与 `EntityLifecycle.CanUse` 守卫。Helper 暴露两个入口：
+
+```text
+BehaviorRequestTerminalWriter.TrySet  // 同步追加 Trace + 写 terminal + 双守卫
+BehaviorRequestTerminalWriter.TryMark // 仅写 terminal + 双守卫（trace 已由调用方独立写）
+```
+
+`Plan Source` 扇出（PlanArb 拒绝、Commit 成功 / 失败）必须通过 `BehaviorPlanSourcePropagator.Propagate`，propagator 内部只调 `TerminalWriter.TrySet`。这样 plan source request 与 representative request 共享同一守卫与 trace 形态，不再各自实现 `PropagateTerminalToPlanSources` / `TerminalRequest` / `AddUnique`。
+
+约束：
+
+```text
+所有 BehaviorRequestTerminal 写入只能通过 BehaviorRequestTerminalWriter
+所有 plan source 扇出必须通过 BehaviorPlanSourcePropagator
+helper 不放业务判断：调用方仍负责 stage filter / generated tick / status 校验
+helper 不消费 trace 上下文外的额外参数：如需更多 trace payload，先扩 BehaviorTraceWriter，再扩 helper 签名
+```
+
+在 Gameplay Pipeline Contract 中，本路径承担 `Input / Runtime`、`Request`、`Gate`、`Resolve`、`Arbitration` 和 `Result` 的行为侧主链路。GE / Effect 仍是并列 Gameplay State，后续只能通过 approved apply request、只读 state view、gate input 或 typed adapter 接入，不能成为 Behavior Runtime 私有事实。
 
 ## 依赖了谁
 
@@ -140,10 +165,14 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorTagPolicyTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Move / Push consequence resolve 读取 GridPosition 与 GridSpatialIndex 查询目标 cell blocker；CurrentGridCell 只在显式 claim mapper 声明时作为当前格资源锁候选。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Behavior / Service 侧复用 Presentation 输入契约，当前通过 BehaviorPresentationNodeEmissionSystem 发出 node presentation view，Presentation 本体不读取 Behavior 内部状态。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Runtime / Request / Resolver / optional Claim 链路把有效 request 交给 Consequence Plan；Plan 只写 plan / effect / terminal，不写权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Runtime / gate / resolver / claim / lifecycle 只写 request-owned Trace 诊断记录，不把 Trace 当执行入口或 ResultLifecycle。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Behavior Runtime / Request / Gate / Resolve / Result 阶段受 Gameplay Pipeline Contract 约束，GE / adapter 不能成为 runtime 私有事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Behavior Runtime 只把 GE 视为并列 Service/Gameplay 权威状态；后续 Behavior 可以申请 apply request 或读取派生视图，但不拥有 active effect 生命周期。
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation 复用 BehaviorPresentation*View 和 Presentation*Cue 输入契约，并消费 BehaviorPresentationNodeEmissionSystem 发出的 node view。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Behavior Runtime / Request / Gate / Resolve / Result 作为当前行为链路落地路径。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 BehaviorRequest、terminal、resolver、claim 和 request-result lifecycle 的阶段契约。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Plan 依赖 BehaviorRequest、BehaviorResolveResult(Succeeded)、resolver output、可选 BehaviorAcceptedClaimIntent 和 request-result lifecycle terminal 契约。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 依赖 BehaviorRequest、Plan Arbitration accepted 标记和 request-result lifecycle；Commit 不需要 BehaviorAcceptedClaimIntent，不直接恢复 runtime 或创建 BehaviorResult。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Contribution Reducer 复用 BehaviorRequest、ready tick gate、declaration、resolver output、terminal 和 request-result lifecycle 契约；Claim 不是默认 movement 合成入口。
@@ -259,9 +288,9 @@ BehaviorGridPositionCommitSystem
 
 ```text
 BehaviorPresentationNodeEmissionSystem
-BehaviorPresentationNodeView
 BehaviorPresentationBodyMotionBridgeSystem
 BehaviorPresentationBodyMotionBridgeEmitted
+BehaviorPresentationNodeView
 ```
 
 `BehaviorClaimResourceKind` 第一版只包含：
@@ -389,7 +418,7 @@ TagWrite
 
 新增 claim mapper 可以在 `BehaviorClaimCandidateBuildSystemGroup` 内先写 `BehaviorClaimCandidate`。没有 `BehaviorClaimCandidate` buffer 表示 request 无需 claim，中心系统只标记 `BehaviorClaimCandidateGenerated`；存在空 candidate buffer 表示 request 声明了 claim 但 mapper 没产出候选，此时写 `ClaimFailed` terminal。长期更准确的接口仍是：`RequestTypeId` 或配置决定本 request 要锁哪些资源；resolver output 只提供候选对象，claim mapping 不应把所有行为都写死成同一组资源锁。
 
-`BehaviorClaimArbitrationSystem` 只决定同资源冲突 winner。winner 获得 `BehaviorAcceptedClaimIntent`，这只是显式资源锁 winner 记录，不是已经发生的事实，也不是所有后续规则的通用前置；loser 进入 `BehaviorRequestTerminal(ArbitrationFailed)`，由 request-result lifecycle 回链。loser detail 当前记录非权威 resource key，方便后续 Trace / Result detail 扩展。
+`BehaviorClaimArbitrationSystem` 只决定同资源冲突 winner。winner 获得 `BehaviorAcceptedClaimIntent`，这只是显式资源锁 winner 记录，不是已经发生的事实，也不是所有后续规则的通用前置；loser 进入 `BehaviorRequestTerminal(ArbitrationFailed)`，由 request-result lifecycle 回链。loser detail 记录非权威 resource key，结构化 Trace 同步记录 winner / loser 诊断。
 
 Claim 不负责判断 movement 是否合法，也不负责多个 movement 来源的融合、抵消或覆盖。Move / Push 默认不需要 `MotionSlot` 或 `CurrentGridCell` claim 才能进入 Consequence；目标格占用、MoveTarget、写 `GridPosition` 冲突由 `BehaviorPlanConflictKey` 进入 Plan Arbitration。后续 Move / Push / Conveyor / Wind / 已批准的 movement 参数或规则来源的同 tick 合成，应作为 Movement 业务族的 typed reducer 接入，不新增泛化 Channel，也不恢复独立 Motion 层。
 
@@ -678,7 +707,7 @@ GE / Effect 已作为 `Service/Gameplay/Effect` 独立路径落地，仍不属�
 ## 下一步
 
 ```text
-1. Trace v0：解释 request / claim / consequence / commit / push-created 的成功或失败原因，不作为权威事实来源。
+1. Trace 后续 UI：当前 Trace v0 已解释 request / claim / consequence / commit / push-created 的成功或失败原因；后续如需完整 timeline，只能做只读 debug view。
 2. 完整 GameplayTag / Effect 消费接入：用 `OwnedGameplayTag` / modifier aggregate 或后续权威 tag fact 替换当前 BehaviorTagPolicyObservedTag 测试视图。
 3. MovementPermission / PushWeight：把 PushableTag 的最小 v1 语义扩展为完整推动权限和力量规则。
 ```
@@ -690,6 +719,7 @@ GE / Effect 已作为 `Service/Gameplay/Effect` 独立路径落地，仍不属�
 ```text
 BehaviorRuntime_StartsInRunningState
 BehaviorResultRuntimePolicyTests
+BehaviorStructuredTraceTests
 BehaviorRuntime_MatchingResultResumesWaitingRuntime
 BehaviorRuntime_DifferentResultIsIgnored
 BehaviorRuntime_FailedResultRecordsLastResultAndResumesWaitingRuntime
@@ -760,6 +790,7 @@ BehaviorConsequencePlan_SameTargetConflictSelectsDeterministicWinner
 BehaviorConsequencePlan_SameTargetCellConflictSelectsStableWinner
 BehaviorConsequencePlan_MoveTargetConflictSelectsDeterministicWinner
 BehaviorConsequencePlan_ArbitrationUsesConflictKeysNotEffectGuessing
+BehaviorConsequencePlan_ArbitrationIgnoresRawMovementContributions
 BehaviorConsequencePlan_SameRequestMultiplePlansRejectsRequest
 BehaviorConsequencePlan_LoserUsesRequestResultLifecycle
 BehaviorConsequencePlan_CommitWritesMultiMemberGridPosition
@@ -827,3 +858,4 @@ PresentationBodyAnimationTests
 21. 修改 GridPosition 后再次推进授权 tick，确认 view 和 presentation transform 更新。
 22. 移除 GridPresenceTag 或让 source PendingDestroy，确认 view 被移除且没有写 GridPosition / TreeChild / GraphEdge / BodyMember / DestroyRequest / BehaviorResult。
 ```
+

@@ -53,7 +53,7 @@ public partial class BehaviorGridPositionCommitSystem : SystemBase
                 || arbitrated.Tick != tick
                 || !CanCommitPlan(requestEntity, plan.PlanId, out var effectCount))
             {
-                FailRequest(requestEntity, tick, "CommitFailed", plan.PlanId);
+                FailRequestWithPlanPropagation(requestEntity, tick, "CommitFailed", plan.PlanId);
                 continue;
             }
 
@@ -66,18 +66,28 @@ public partial class BehaviorGridPositionCommitSystem : SystemBase
                 Tick = tick,
                 EffectCount = effectCount
             });
-            EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-            {
-                ResultKind = BehaviorResultKind.Succeeded,
-                Reason = BehaviorRequestTerminalReason.None,
-                Detail = default,
-                ResultEmitted = 0,
-                TerminalTick = tick
-            });
-            PropagateTerminalToPlanSources(
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                requestEntity,
+                tick,
+                BehaviorTraceStage.Commit,
+                BehaviorTraceKind.Applied,
+                detail: new FixedString64Bytes($"Effects:{effectCount}"),
+                planId: plan.PlanId);
+            BehaviorRequestTerminalWriter.TryMark(
+                EntityManager,
+                requestEntity,
+                tick,
+                BehaviorResultKind.Succeeded,
+                BehaviorRequestTerminalReason.None,
+                default);
+            BehaviorPlanSourcePropagator.Propagate(
+                EntityManager,
                 requestEntity,
                 plan.PlanId,
                 tick,
+                BehaviorTraceStage.Commit,
+                BehaviorTraceKind.Applied,
                 BehaviorResultKind.Succeeded,
                 BehaviorRequestTerminalReason.None,
                 default);
@@ -172,106 +182,46 @@ public partial class BehaviorGridPositionCommitSystem : SystemBase
 
     private void FailRequest(Entity requestEntity, uint tick, string detail)
     {
-        FailRequest(requestEntity, tick, detail, default, propagateSources: false);
+        BehaviorRequestTerminalWriter.TrySet(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.Commit,
+            BehaviorTraceKind.Failed,
+            BehaviorResultKind.Failed,
+            BehaviorRequestTerminalReason.CommitFailed,
+            new FixedString64Bytes(detail));
     }
 
-    private void FailRequest(
+    private void FailRequestWithPlanPropagation(
         Entity requestEntity,
         uint tick,
         string detail,
         BehaviorConsequencePlanId planId)
     {
-        FailRequest(requestEntity, tick, detail, planId, propagateSources: true);
-    }
+        var detailString = new FixedString64Bytes(detail);
 
-    private void FailRequest(
-        Entity requestEntity,
-        uint tick,
-        string detail,
-        BehaviorConsequencePlanId planId,
-        bool propagateSources)
-    {
-        if (EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
+        BehaviorRequestTerminalWriter.TrySet(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.Commit,
+            BehaviorTraceKind.Failed,
+            BehaviorResultKind.Failed,
+            BehaviorRequestTerminalReason.CommitFailed,
+            detailString,
+            planId: planId);
 
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = BehaviorResultKind.Failed,
-            Reason = BehaviorRequestTerminalReason.CommitFailed,
-            Detail = new FixedString64Bytes(detail),
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
-
-        if (propagateSources)
-        {
-            PropagateTerminalToPlanSources(
-                requestEntity,
-                planId,
-                tick,
-                BehaviorResultKind.Failed,
-                BehaviorRequestTerminalReason.CommitFailed,
-                new FixedString64Bytes(detail));
-        }
-    }
-
-    private void PropagateTerminalToPlanSources(
-        Entity requestEntity,
-        BehaviorConsequencePlanId planId,
-        uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
-        FixedString64Bytes detail)
-    {
-        if (!EntityManager.HasBuffer<BehaviorConsequencePlanSource>(requestEntity))
-        {
-            return;
-        }
-
-        var sources = EntityManager.GetBuffer<BehaviorConsequencePlanSource>(requestEntity);
-        var requests = new NativeList<Entity>(Allocator.Temp);
-
-        for (int i = 0; i < sources.Length; i++)
-        {
-            var source = sources[i];
-
-            if (source.Tick == tick && AreSamePlan(source.PlanId, planId))
-            {
-                AddUnique(requests, source.SourceRequestEntity);
-            }
-        }
-
-        for (int i = 0; i < requests.Length; i++)
-        {
-            TerminalRequest(requests[i], tick, resultKind, reason, detail);
-        }
-
-        requests.Dispose();
-    }
-
-    private void TerminalRequest(
-        Entity requestEntity,
-        uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
-        FixedString64Bytes detail)
-    {
-        if (!EntityLifecycle.CanUse(EntityManager, requestEntity)
-            || EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
-        {
-            return;
-        }
-
-        EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-        {
-            ResultKind = resultKind,
-            Reason = reason,
-            Detail = detail,
-            ResultEmitted = 0,
-            TerminalTick = tick
-        });
+        BehaviorPlanSourcePropagator.Propagate(
+            EntityManager,
+            requestEntity,
+            planId,
+            tick,
+            BehaviorTraceStage.Commit,
+            BehaviorTraceKind.Failed,
+            BehaviorResultKind.Failed,
+            BehaviorRequestTerminalReason.CommitFailed,
+            detailString);
     }
 
     private uint ReadSimulationTick()
@@ -296,18 +246,5 @@ public partial class BehaviorGridPositionCommitSystem : SystemBase
     {
         return left.RuntimeId.Value == right.RuntimeId.Value
             && left.LocalSequence == right.LocalSequence;
-    }
-
-    private static void AddUnique(NativeList<Entity> requests, Entity requestEntity)
-    {
-        for (int i = 0; i < requests.Length; i++)
-        {
-            if (requests[i] == requestEntity)
-            {
-                return;
-            }
-        }
-
-        requests.Add(requestEntity);
     }
 }

@@ -216,16 +216,17 @@ PresentationMaterializationSystem
 BehaviorPresentationBodyMotionBridgeSystem
 -> TickEndSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 晚于 PresentationMaterializationSystem，早于 PresentationBodyAnimationSystem
+-> 晚于 PresentationMaterializationSystem
 -> Commit flag 下把 BehaviorCommitApplied + BehaviorGridDisplacementEffect 投影为 PresentationBodyMotionCue(Translate)
 -> BehaviorVm flag 下把 BlockedByObstacle / BlockedByPushable outcome 投影为 PresentationBodyMotionCue(Rebound)
 -> 只写 presentation cue / bridge 去重标记，不写 GridPosition / plan status / BehaviorResult
 
 PresentationBodyAnimationSystem
--> TickEndSystemGroup
--> RequireForUpdate<TickPipelineEvent>
--> 晚于 BehaviorPresentationBodyMotionBridgeSystem
--> 消费 PresentationBodyMotionCue，创建 presentation-only animation root
+-> SimulationSystemGroup
+-> 不写 RequireForUpdate<TickPipelineEvent>
+-> [UpdateAfter(typeof(TickEndSystemGroup))] [UpdateBefore(typeof(EventCleanupSystem))]
+-> 每帧运行：tick 帧消费当帧由 BehaviorPresentationBodyMotionBridgeSystem 写入的 PresentationBodyMotionCue，必须在 EventCleanupSystem 销毁 cue 前完成消费；非 tick 帧只 sample 已存在的 animation root
+-> 用 SystemAPI.Time.DeltaTime 累计 ElapsedSeconds，把 cue tick window × SecondsPerTick 的 duration 在 render frame 上播放出来
 -> 播放期间只写 presentation entity transform / ownership，完成后释放 ownership
 
 BehaviorResultResolveSystem

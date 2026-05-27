@@ -194,11 +194,22 @@ public partial class BehaviorClaimArbitrationSystem : SystemBase
             });
         }
 
+        var acceptedCount = accepted.Length;
+        var firstAccepted = acceptedCount > 0 ? accepted[0] : default;
         EntityManager.AddComponentData(requestEntity, new BehaviorClaimArbitrated
         {
             Tick = tick,
             Accepted = 1
         });
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.ClaimArbitration,
+            BehaviorTraceKind.Winner,
+            detail: new FixedString64Bytes($"Accepted:{acceptedCount}"),
+            targetEntity: acceptedCount > 0 ? firstAccepted.ResourceEntity : Entity.Null,
+            cell: acceptedCount > 0 ? firstAccepted.ResourceCell : default);
     }
 
     private void RejectRequest(Entity requestEntity, uint tick, BehaviorClaimCandidate rejectedCandidate)
@@ -210,16 +221,25 @@ public partial class BehaviorClaimArbitrationSystem : SystemBase
 
         if (!EntityManager.HasComponent<BehaviorRequestTerminal>(requestEntity))
         {
-            EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
-            {
-                ResultKind = BehaviorResultKind.Rejected,
-                Reason = BehaviorRequestTerminalReason.ArbitrationFailed,
-                Detail = BuildRejectedDetail(rejectedCandidate),
-                ResultEmitted = 0,
-                TerminalTick = tick
-            });
+            BehaviorRequestTerminalWriter.TryMark(
+                EntityManager,
+                requestEntity,
+                tick,
+                BehaviorResultKind.Rejected,
+                BehaviorRequestTerminalReason.ArbitrationFailed,
+                BuildRejectedDetail(rejectedCandidate));
         }
 
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            tick,
+            BehaviorTraceStage.ClaimArbitration,
+            BehaviorTraceKind.Loser,
+            BehaviorRequestTerminalReason.ArbitrationFailed,
+            BuildRejectedDetail(rejectedCandidate),
+            rejectedCandidate.ResourceEntity,
+            rejectedCandidate.ResourceCell);
         EntityManager.AddComponentData(requestEntity, new BehaviorClaimArbitrated
         {
             Tick = tick,

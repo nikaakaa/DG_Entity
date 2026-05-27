@@ -11,7 +11,7 @@ Debug PlayerControl 是 Editor / Development Build only 的最小玩家式输入
 在没有正式 tile / GE / MovementPermission 前控制一个或多个被标记的调试 Actor
 创建标准 BehaviorRequest(Move) + MoveDirection
 可选在创建 MoveRequest 后自动创建 Full Tick 的 TickDriverRequest
-可选在 Move / Push 请求仍 pending 时，在后续 Unity update 继续创建少量 Full Tick 的 TickDriverRequest
+可选在 Move / Push 请求仍 pending 时，按配置节拍继续创建 Full Tick 的 TickDriverRequest
 通过多个 PlayerControllerBodySource 标记可响应 WASD 的 Actor；ControlledStableId 仅作为可选过滤条件
 ```
 
@@ -43,7 +43,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Debug PlayerControl 遵守 Runtime Debug Utility 的 tick primitive 边界，不直接写 tick facts。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Debug PlayerControl 读取 Runtime World Editor 创建 / 更新的 `PlayerControllerBodySource`，并复用 `RuntimeWorldEditorUtility.CreateMoveRequest / CreateFullTickRequest`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Debug PlayerControl 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：`AutoFullTickAfterMove` 和 follow-up tick 只创建 `TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)`，不直接写 `SimulationTick` 或 `TickPipelineEvent`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：`AutoFullTickAfterMove` 和 pending Move / Push 链路 Full Tick runner 只创建 `TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)`，不直接写 `SimulationTick` 或 `TickPipelineEvent`。
 
 ## 被谁依赖
 
@@ -59,8 +59,10 @@ Update
 -> 读取所有可用 PlayerControllerBodySource.SourceEntity
 -> 为每个可用 Actor 调用 RuntimeWorldEditorUtility.CreateMoveRequest
 -> 可选 RuntimeWorldEditorUtility.CreateFullTickRequest
--> 若 AutoFollowUpFullTicksAfterMove > 0，在后续 Update 检查 pending Move / Push request
--> pending 时再创建 Full Tick 的 TickDriverRequest，直到无 pending request 或追帧预算用完
+-> 若 AutoRunPendingMovePushFullTicks 开启，则启动 pending Move / Push 链路 runner
+-> 后续无方向输入的 Update 到达 PendingMovePushFullTickIntervalSeconds 节拍时检查 pending Move / Push request
+-> pending 时再创建 Full Tick 的 TickDriverRequest，并安排下一次节拍
+-> 没有未终结 Move / Push request 时停止链路 runner；不使用固定次数作为停止条件
 -> 新 Full Tick 仍由 TickPipeline / Resolver / Movement / Plan / Commit 消费，PlayerControl 不直接写 GridPosition
 ```
 
@@ -96,14 +98,15 @@ BehaviorMovePushTests
 ```text
 1. 运行 `DG Entity/Debug/Setup Move Push Playtest`。
 2. Play `BootStrap` 进入 `MovePushDebug`。
-3. 确认 `MovePushDebugConsole` 上有 `MovePushDebugPlayerControl`，`AutoFullTickAfterMove` 打开，`AutoFollowUpFullTicksAfterMove = 3`。
+3. 确认 `MovePushDebugConsole` 上有 `MovePushDebugPlayerControl`，`AutoFullTickAfterMove` 打开，`AutoRunPendingMovePushFullTicks` 打开，`PendingMovePushFullTickIntervalSeconds = 0.5`。
 4. 用 Runtime World Editor 放置 `Actor(0,0)`，再放置 `Actor(0,2)`。
 5. 分别选中两个 Actor 点 `Set Player`；重复点同一个 Actor 时不应新增重复 source，点第二个 Actor 时不应覆盖第一个 source。
 6. 按 `D` 或右方向键，确认日志显示 `moveRequestCount=2`，两个 Actor 各自创建一个标准 MoveRequest；AutoFullTickAfterMove 只创建一个 Full Tick 的 TickDriverRequest。
 7. 空格验证时，等 Full Tick 跑完后确认两个 Actor 都按标准 Commit 移动一格。
 8. 放置 `PushBox` 在其中一个 Actor 前方，再按 `D`，确认该 Actor 的 MoveRequest terminal 为 `PushRequestCreated`，并出现 PushRequest；另一个 Actor 仍按自己的 MoveRequest 走标准链路。
-9. 等后续 1-3 个 Unity update 或手动点 Full Tick，确认 PushBox 移动；Actor 按当前 v1 语义不做 PushBackfill。
-10. 用 `Wall` 替代 PushBox，确认对应 MoveRequest blocked。
-11. 删除或失效所有 PlayerControllerBodySource 后按方向键，确认不创建 Move request。
-12. 全程确认没有 GE、没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit。
+9. 等待约 0.5 秒，确认 pending Move / Push 链路 runner 自动创建下一次 Full Tick，PushBox 移动；Actor 按当前 v1 语义不做 PushBackfill。
+10. 如果仍有未终结 Move / Push 请求，确认 runner 继续按约 0.5 秒节拍创建 Full Tick；没有 pending 请求后停止继续创建。
+11. 用 `Wall` 替代 PushBox，确认对应 MoveRequest blocked。
+12. 删除或失效所有 PlayerControllerBodySource 后按方向键，确认不创建 Move request。
+13. 全程确认没有 GE、没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit。
 ```

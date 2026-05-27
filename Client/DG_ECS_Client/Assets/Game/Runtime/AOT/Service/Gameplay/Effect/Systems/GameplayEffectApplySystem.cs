@@ -16,12 +16,14 @@ public partial class GameplayEffectApplySystem : SystemBase
 
         if ((tickEvent.Flags & TickPipelineFlags.ActiveGameplay) == 0)
         {
+            GameplayPortDiagnostics.Log("ApplySystem skip: flags=" + tickEvent.Flags + " (no ActiveGameplay)");
             return;
         }
 
         var tick = SystemAPI.GetSingleton<SimulationTick>().Value;
         var query = EntityManager.CreateEntityQuery(typeof(GameplayEffectApplyRequest));
         var requestEntities = query.ToEntityArray(Allocator.Temp);
+        GameplayPortDiagnostics.Log("ApplySystem run: tick=" + tick + " requests=" + requestEntities.Length);
         SortApplyRequests(requestEntities);
 
         for (int i = 0; i < requestEntities.Length; i++)
@@ -35,12 +37,21 @@ public partial class GameplayEffectApplySystem : SystemBase
     private void ConsumeRequest(Entity requestEntity, uint tick)
     {
         var request = EntityManager.GetComponentData<GameplayEffectApplyRequest>(requestEntity);
+        var hasSpec = GameplayEffectStaticSpecRegistry.TryGet(request.SpecId, out var spec);
+        var targetUsable = EntityLifecycle.CanUse(EntityManager, request.Target);
+        GameplayPortDiagnostics.Log("ApplySystem consume: request=" + GameplayPortDiagnostics.Format(requestEntity)
+            + " spec=" + GameplayPortDiagnostics.Format(request.SpecId)
+            + " target=" + GameplayPortDiagnostics.Format(request.Target)
+            + " hasSpec=" + hasSpec
+            + " targetUsable=" + targetUsable);
 
-        if (GameplayEffectStaticSpecRegistry.TryGet(request.SpecId, out var spec)
-            && EntityLifecycle.CanUse(EntityManager, request.Target))
+        if (hasSpec && targetUsable)
         {
             CreateActiveEffect(request, spec, tick);
             MarkTargetDirty(request.Target);
+            GameplayPortDiagnostics.Log("ApplySystem applied: request=" + GameplayPortDiagnostics.Format(requestEntity)
+                + " target=" + GameplayPortDiagnostics.Format(request.Target)
+                + " grantedTags=" + (spec.GrantedTags == null ? 0 : spec.GrantedTags.Length));
         }
 
         EntityManager.DestroyEntity(requestEntity);

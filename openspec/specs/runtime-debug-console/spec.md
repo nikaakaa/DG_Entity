@@ -103,12 +103,14 @@ Runtime debug tools SHALL provide an Editor / Development Build only PlayerContr
 - **THEN** it creates `TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)`
 - **AND** it does not directly write `SimulationTick` or `TickPipelineEvent`
 
-#### Scenario: Auto follow-up ticks keep ready push test usable
-- **GIVEN** Debug PlayerControl is configured with follow-up full ticks after move
+#### Scenario: Paced chain runner keeps pending Move Push work moving
+- **GIVEN** Debug PlayerControl is configured to auto run pending Move / Push chain ticks
 - **AND** a Move request produces downstream Move / Push work that is still pending
 - **WHEN** later Unity updates run without another movement key press
-- **THEN** Debug PlayerControl may create another `TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)`
-- **AND** it stops creating follow-up requests after the configured budget or when no non-terminal Move / Push request remains
+- **THEN** Debug PlayerControl creates another `TickDriverRequest(ActiveGameplay | BehaviorVm | Commit | AdvanceSimulation)` only after the configured chain tick interval has elapsed
+- **AND** it continues creating chain tick requests at that interval while non-terminal Move / Push requests remain
+- **AND** it does not stop because of a fixed follow-up count
+- **AND** it stops creating chain tick requests when no non-terminal Move / Push request remains
 - **AND** it does not directly write movement results, `SimulationTick`, or `TickPipelineEvent`
 
 #### Scenario: Non actor targets are ignored
@@ -121,10 +123,16 @@ Runtime debug tools SHALL provide an Editor / Development Build only PlayerContr
 Move / Push debug scene setup SHALL attach Debug PlayerControl to the same debug scene object that hosts Runtime World Editor, without creating a new formal gameplay object or tile path.
 
 #### Scenario: Setup attaches debug PlayerControl
-- **WHEN** the Move / Push playtest setup menu configures the debug scene
-- **THEN** the debug object has `RuntimeWorldEditor`
+- **WHEN** the debug setup menu configures `MovePushDebug`
+- **THEN** the same debug object has `RuntimeWorldEditor`
 - **AND** the same debug object has `MovePushDebugPlayerControl`
-- **AND** missing script components left by old UI deletion are cleaned from the debug object
+
+#### Scenario: Setup uses observable chain tick pace
+- **WHEN** the debug setup menu configures `MovePushDebug`
+- **THEN** Debug PlayerControl is configured to auto tick after move
+- **AND** Debug PlayerControl is configured to auto run pending Move / Push chain ticks
+- **AND** its chain Full Tick interval is `0.5s`
+- **AND** it is not configured to stop chain Full Tick requests after a fixed follow-up count
 
 ### Requirement: Runtime Debug Utility Primitives
 Runtime debug primitives SHALL be available as static Editor / Development Build utility helpers instead of a standalone scene UI.
@@ -139,3 +147,4 @@ Runtime debug primitives SHALL be available as static Editor / Development Build
 - **WHEN** the Move / Push playtest setup menu configures the debug scene
 - **THEN** the scene does not retain `RuntimeDebugImGuiConsoleAuthoring`, `RuntimeDebugImGuiConsole`, or `MovePushDebugPlaytestConsole`
 - **AND** missing script components left by old UI deletion are cleaned from the debug object
+

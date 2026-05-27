@@ -37,6 +37,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequen
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Systems/BehaviorMovementContributionReducerSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
@@ -147,6 +148,8 @@ Reducer：
 每个 body 每 tick 最多产出一个 v0 reduction
 neutralized / unresolved 会让所有 source request terminal
 ```
+
+Reducer 与 Solve 的 source request terminal 写入只通过 `BehaviorRequestTerminalWriter.TrySet` 进行，trace stage 分别保留为 `MovementReducer` 与 `MovementSolve`，trace kind 由失败语义决定（`Neutralized` / `Unresolved` / `Blocked` / `Failed`）。Movement 模块不再保留本地 `TerminalRequest` 双守卫与 trace 拼装。
 
 Solve：
 

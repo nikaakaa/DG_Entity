@@ -330,7 +330,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   AutoFullTickAfterMove: 1
-  AutoFollowUpFullTicksAfterMove: 3
+  AutoRunPendingMovePushFullTicks: 1
+  PendingMovePushFullTickIntervalSeconds: 0.5
   LogInputDiagnostics: 1
   ControlledStableId: 0
   RightKey: 100
