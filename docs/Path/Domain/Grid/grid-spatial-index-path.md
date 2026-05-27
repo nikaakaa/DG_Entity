@@ -4,7 +4,7 @@
 
 Grid 是 Domain 层的 2D 离散空间模块。
 
-当前已经实现基础 Grid 事实组件与第一版 `GridSpatialIndexBuildSystem`。GridSpatialIndex 从 `GridPosition + GridPresenceTag` 批量重建 cell / chunk 查询视图，并提供同 cell occupant、blocker、summary 和 chunk occupant 查询。
+当前已经实现基础 Grid 事实组件与 `GridSpatialIndexBuildSystem`。GridSpatialIndex 从 `GridPosition + GridPresenceTag` 收集 job-ready build input，再由纯数据 builder 批量重建 cell / chunk 查询视图，并提供同 cell occupant、blocker、summary 和 chunk occupant 查询。
 
 GridSpatialIndex 是可丢弃、可重建的派生快照，不是权威空间事实。权威位置仍只在 entity 的 `GridPosition` 上，Commit 或具体规则系统才允许写运动结果。
 
@@ -46,6 +46,8 @@ GridChunkKey
 GridChunkAddress
 GridOccupantRecord
 GridCellSummary
+GridSpatialIndexBuildInput
+GridSpatialIndexBuildResult
 GridSpatialIndexState
 GridSpatialIndexKeys
 ```
@@ -63,7 +65,18 @@ GridSpatialIndexBuildSystem
 -> TickPipelineEvent.Flags 包含 ActiveGameplay / Commit / Cleanup 时全量 rebuild
 ```
 
-第一版保留最小实现：全量 rebuild，内部使用：
+当前保留全量 rebuild，但已经拆出 job-ready 数据边界：
+
+```text
+ECS fact collect
+-> GridSpatialIndexBuildInput[]
+-> GridSpatialIndexBuilder.Build
+-> publish GridSpatialIndexState
+```
+
+本阶段不是 Burst / IJobChunk 迁移；只是把计算段从 `EntityManager` 访问中拆出来，方便后续独立 job 化。
+
+索引容器仍是：
 
 ```text
 NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord>
@@ -81,12 +94,15 @@ TickPipelineEvent 授权
 -> 跳过缺少 StableEntityId 的 queryable entity
 -> 缺少 GridLayer 时使用 layer 0
 -> 读取 GridBlockerTag 生成 blocker flag
--> 计算 cell key / chunk key / local cell
--> 写入 cell occupants、chunk occupants 和 cell summary
+-> 收集 GridSpatialIndexBuildInput
+-> GridSpatialIndexBuilder 计算 cell key / chunk key / local cell
+-> builder 写入 cell occupants、chunk occupants 和 cell summary
 -> 更新 GridSpatialIndexState.Version / OccupantCount / CellCount
 ```
 
-Build system 不写 `GridPosition`，不处理 move / push / rebound / plan arbitration / commit，也不创建 `BehaviorResult` 或 transient event。
+Build system 只负责 ECS fact collect 与 state publish。`GridSpatialIndexBuilder` 不访问 `EntityManager`，不读取或写入 `GridPosition` / `GridPresenceTag` / `GridBlockerTag` / `GridLayer` / `StableEntityId` 等 ECS 事实组件。
+
+Build system 和 builder 都不写 `GridPosition`，不处理 move / push / rebound / plan arbitration / commit，也不创建 `BehaviorResult` 或 transient event。
 
 ## 查询 API
 
@@ -216,8 +232,12 @@ GridSpatialIndex_GetEntitiesInChunkReturnsChunkOccupants
 GridSpatialIndex_HasAnyBlockerUsesCellSummary
 GridSpatialIndex_CellSummaryCountsOccupantsAndBlockers
 GridSpatialIndex_RebuildProducesTickSnapshot
+GridSpatialIndex_SmallThenLargeRebuildKeepsAllRecords
+GridSpatialIndex_EmptyRebuildClearsPreviousRecords
 GridSpatialIndex_DoesNotWriteGridPosition
 GridSpatialIndex_WaitsWithoutAuthorizedTickPipelineEvent
+GridSpatialIndexBuilder_BuildsCellChunkAndSummaryFromInputs
+GridSpatialIndexBuilder_BlockerSummaryDoesNotRequireEnumeratingOccupants
 BehaviorConsequencePlan_ExternalBlockerMarksBlockedTerminal
 BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement
 ```

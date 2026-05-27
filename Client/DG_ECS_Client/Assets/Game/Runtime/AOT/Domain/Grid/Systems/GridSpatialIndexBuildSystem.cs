@@ -8,13 +8,15 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
     private NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord> cellOccupants;
     private NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord> chunkOccupants;
     private NativeParallelHashMap<GridCellKey, GridCellSummary> cellSummaries;
+    private NativeList<GridSpatialIndexBuildInput> buildInputs;
     private EntityQuery stateQuery;
 
     protected override void OnCreate()
     {
         stateQuery = GetEntityQuery(typeof(GridSpatialIndexState));
         EnsureStateEntity();
-        ResetContainers(1);
+        CreateContainers(1);
+        buildInputs = new NativeList<GridSpatialIndexBuildInput>(1, Allocator.Persistent);
         RequireForUpdate<TickPipelineEvent>();
     }
 
@@ -74,14 +76,31 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
             ? state.ChunkSize
             : GridSpatialIndexKeys.DefaultChunkSize;
 
+        CollectInputs();
+        EnsureContainerCapacity(math.max(1, buildInputs.Length));
+
+        var result = GridSpatialIndexBuilder.Build(
+            buildInputs.AsArray(),
+            chunkSize,
+            cellOccupants,
+            chunkOccupants,
+            cellSummaries);
+
+        state.ChunkSize = chunkSize;
+        state.Version++;
+        state.OccupantCount = result.OccupantCount;
+        state.CellCount = result.CellCount;
+        EntityManager.SetComponentData(stateEntity, state);
+    }
+
+    private void CollectInputs()
+    {
+        buildInputs.Clear();
+
         using var query = EntityManager.CreateEntityQuery(
             typeof(GridPosition),
             typeof(GridPresenceTag));
         using var entities = query.ToEntityArray(Allocator.Temp);
-        ResetContainers(math.max(1, entities.Length));
-
-        var occupantCount = 0;
-        var cellCount = 0;
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -93,30 +112,15 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
                 continue;
             }
 
-            var cell = GridSpatialIndexKeys.ToCellKey(EntityManager.GetComponentData<GridPosition>(entity).Value);
-            var address = GridSpatialIndexKeys.ToChunkAddress(cell.Value, chunkSize);
-            var record = new GridOccupantRecord
+            buildInputs.Add(new GridSpatialIndexBuildInput
             {
                 Entity = entity,
-                Cell = cell,
-                Chunk = address.Chunk,
-                LocalCell = address.LocalCell,
+                Cell = EntityManager.GetComponentData<GridPosition>(entity).Value,
                 Layer = ReadLayer(entity),
                 StableEntityId = EntityManager.GetComponentData<StableEntityId>(entity).Value,
                 IsBlocker = EntityManager.HasComponent<GridBlockerTag>(entity) ? (byte)1 : (byte)0
-            };
-
-            cellOccupants.Add(cell, record);
-            chunkOccupants.Add(address.Chunk, record);
-            AddSummary(record, ref cellCount);
-            occupantCount++;
+            });
         }
-
-        state.ChunkSize = chunkSize;
-        state.Version++;
-        state.OccupantCount = occupantCount;
-        state.CellCount = cellCount;
-        EntityManager.SetComponentData(stateEntity, state);
     }
 
     private int ReadLayer(Entity entity)
@@ -127,27 +131,6 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         }
 
         return EntityManager.GetComponentData<GridLayer>(entity).Value;
-    }
-
-    private void AddSummary(GridOccupantRecord record, ref int cellCount)
-    {
-        if (!cellSummaries.TryGetValue(record.Cell, out var summary))
-        {
-            summary = new GridCellSummary
-            {
-                Cell = record.Cell
-            };
-            cellCount++;
-        }
-
-        summary.OccupantCount++;
-
-        if (record.IsBlocker != 0)
-        {
-            summary.BlockerCount++;
-        }
-
-        cellSummaries[record.Cell] = summary;
     }
 
     private void EnsureStateEntity()
@@ -164,15 +147,47 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         });
     }
 
-    private void ResetContainers(int capacity)
+    private void CreateContainers(int capacity)
     {
-        DisposeContainers();
         cellOccupants = new NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord>(capacity, Allocator.Persistent);
         chunkOccupants = new NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord>(capacity, Allocator.Persistent);
         cellSummaries = new NativeParallelHashMap<GridCellKey, GridCellSummary>(capacity, Allocator.Persistent);
     }
 
+    private void EnsureContainerCapacity(int capacity)
+    {
+        if (!cellOccupants.IsCreated || !chunkOccupants.IsCreated || !cellSummaries.IsCreated)
+        {
+            CreateContainers(capacity);
+            return;
+        }
+
+        cellOccupants.Clear();
+        chunkOccupants.Clear();
+        cellSummaries.Clear();
+
+        if (cellOccupants.Capacity >= capacity
+            && chunkOccupants.Capacity >= capacity
+            && cellSummaries.Capacity >= capacity)
+        {
+            return;
+        }
+
+        DisposeIndexContainers();
+        CreateContainers(capacity);
+    }
+
     private void DisposeContainers()
+    {
+        DisposeIndexContainers();
+
+        if (buildInputs.IsCreated)
+        {
+            buildInputs.Dispose();
+        }
+    }
+
+    private void DisposeIndexContainers()
     {
         if (cellOccupants.IsCreated)
         {
@@ -188,6 +203,71 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         {
             cellSummaries.Dispose();
         }
+    }
+}
+
+public static class GridSpatialIndexBuilder
+{
+    public static GridSpatialIndexBuildResult Build(
+        NativeArray<GridSpatialIndexBuildInput> inputs,
+        int chunkSize,
+        NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord> cellOccupants,
+        NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord> chunkOccupants,
+        NativeParallelHashMap<GridCellKey, GridCellSummary> cellSummaries)
+    {
+        cellOccupants.Clear();
+        chunkOccupants.Clear();
+        cellSummaries.Clear();
+
+        var result = new GridSpatialIndexBuildResult();
+
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            var input = inputs[i];
+            var cell = GridSpatialIndexKeys.ToCellKey(input.Cell);
+            var address = GridSpatialIndexKeys.ToChunkAddress(input.Cell, chunkSize);
+            var record = new GridOccupantRecord
+            {
+                Entity = input.Entity,
+                Cell = cell,
+                Chunk = address.Chunk,
+                LocalCell = address.LocalCell,
+                Layer = input.Layer,
+                StableEntityId = input.StableEntityId,
+                IsBlocker = input.IsBlocker
+            };
+
+            cellOccupants.Add(cell, record);
+            chunkOccupants.Add(address.Chunk, record);
+            AddSummary(record, cellSummaries, ref result);
+            result.OccupantCount++;
+        }
+
+        return result;
+    }
+
+    private static void AddSummary(
+        GridOccupantRecord record,
+        NativeParallelHashMap<GridCellKey, GridCellSummary> cellSummaries,
+        ref GridSpatialIndexBuildResult result)
+    {
+        if (!cellSummaries.TryGetValue(record.Cell, out var summary))
+        {
+            summary = new GridCellSummary
+            {
+                Cell = record.Cell
+            };
+            result.CellCount++;
+        }
+
+        summary.OccupantCount++;
+
+        if (record.IsBlocker != 0)
+        {
+            summary.BlockerCount++;
+        }
+
+        cellSummaries[record.Cell] = summary;
     }
 }
 

@@ -59,11 +59,26 @@ public struct GridOccupantRecord
     public byte IsBlocker;
 }
 
+public struct GridSpatialIndexBuildInput
+{
+    public Entity Entity;
+    public int2 Cell;
+    public int Layer;
+    public ulong StableEntityId;
+    public byte IsBlocker;
+}
+
 public struct GridCellSummary
 {
     public GridCellKey Cell;
     public int OccupantCount;
     public int BlockerCount;
+}
+
+public struct GridSpatialIndexBuildResult
+{
+    public int OccupantCount;
+    public int CellCount;
 }
 
 public struct GridSpatialIndexState : IComponentData

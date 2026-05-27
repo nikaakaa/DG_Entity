@@ -38,6 +38,71 @@ public sealed class GridSpatialIndexTests
     }
 
     [Test]
+    public void GridSpatialIndexBuilder_BuildsCellChunkAndSummaryFromInputs()
+    {
+        var inputs = new NativeArray<GridSpatialIndexBuildInput>(2, Allocator.Temp);
+        using var cellOccupants = new NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord>(2, Allocator.Temp);
+        using var chunkOccupants = new NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord>(2, Allocator.Temp);
+        using var cellSummaries = new NativeParallelHashMap<GridCellKey, GridCellSummary>(2, Allocator.Temp);
+
+        var first = new Entity { Index = 1, Version = 1 };
+        var second = new Entity { Index = 2, Version = 1 };
+        inputs[0] = new GridSpatialIndexBuildInput
+        {
+            Entity = first,
+            Cell = new int2(1, 1),
+            Layer = 2,
+            StableEntityId = 20
+        };
+        inputs[1] = new GridSpatialIndexBuildInput
+        {
+            Entity = second,
+            Cell = new int2(40, 1),
+            Layer = 1,
+            StableEntityId = 10,
+            IsBlocker = 1
+        };
+
+        var result = GridSpatialIndexBuilder.Build(inputs, 32, cellOccupants, chunkOccupants, cellSummaries);
+
+        Assert.That(result.OccupantCount, Is.EqualTo(2));
+        Assert.That(result.CellCount, Is.EqualTo(2));
+        Assert.That(cellOccupants.TryGetFirstValue(GridSpatialIndexKeys.ToCellKey(new int2(1, 1)), out var cellRecord, out _), Is.True);
+        Assert.That(cellRecord.Entity, Is.EqualTo(first));
+        Assert.That(cellRecord.LocalCell, Is.EqualTo(new int2(1, 1)));
+        Assert.That(chunkOccupants.TryGetFirstValue(new GridChunkKey { Value = new int2(1, 0) }, out var chunkRecord, out _), Is.True);
+        Assert.That(chunkRecord.Entity, Is.EqualTo(second));
+        Assert.That(cellSummaries.TryGetValue(GridSpatialIndexKeys.ToCellKey(new int2(40, 1)), out var summary), Is.True);
+        Assert.That(summary.OccupantCount, Is.EqualTo(1));
+        Assert.That(summary.BlockerCount, Is.EqualTo(1));
+        inputs.Dispose();
+    }
+
+    [Test]
+    public void GridSpatialIndexBuilder_BlockerSummaryDoesNotRequireEnumeratingOccupants()
+    {
+        var inputs = new NativeArray<GridSpatialIndexBuildInput>(1, Allocator.Temp);
+        using var cellOccupants = new NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord>(1, Allocator.Temp);
+        using var chunkOccupants = new NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord>(1, Allocator.Temp);
+        using var cellSummaries = new NativeParallelHashMap<GridCellKey, GridCellSummary>(1, Allocator.Temp);
+
+        inputs[0] = new GridSpatialIndexBuildInput
+        {
+            Entity = new Entity { Index = 1, Version = 1 },
+            Cell = new int2(3, 3),
+            StableEntityId = 1,
+            IsBlocker = 1
+        };
+
+        GridSpatialIndexBuilder.Build(inputs, 32, cellOccupants, chunkOccupants, cellSummaries);
+
+        Assert.That(cellSummaries.TryGetValue(GridSpatialIndexKeys.ToCellKey(new int2(3, 3)), out var summary), Is.True);
+        Assert.That(summary.BlockerCount, Is.EqualTo(1));
+        Assert.That(summary.OccupantCount, Is.EqualTo(1));
+        inputs.Dispose();
+    }
+
+    [Test]
     public void GridSpatialIndex_DoesNotIncludeNonPresenceEntity()
     {
         var entity = CreateGridEntity(new int2(1, 1), stableId: 1, presence: false);
@@ -208,6 +273,46 @@ public sealed class GridSpatialIndexTests
         using var rebuiltNewCell = gridSpatialIndexSystem.GetEntitiesAt(new int2(2, 2), Allocator.Temp);
         Assert.That(Contains(rebuiltOldCell, entity), Is.False);
         Assert.That(Contains(rebuiltNewCell, entity), Is.True);
+    }
+
+    [Test]
+    public void GridSpatialIndex_SmallThenLargeRebuildKeepsAllRecords()
+    {
+        CreateGridEntity(new int2(1, 1), stableId: 1);
+        UpdateIndex();
+
+        for (int i = 0; i < 8; i++)
+        {
+            CreateGridEntity(new int2(i + 10, 1), stableId: (ulong)(i + 10));
+        }
+
+        UpdateIndex();
+
+        for (int i = 0; i < 8; i++)
+        {
+            using var records = gridSpatialIndexSystem.GetEntitiesAt(new int2(i + 10, 1), Allocator.Temp);
+            Assert.That(records.Length, Is.EqualTo(1));
+        }
+
+        var state = GetSingleton<GridSpatialIndexState>();
+        Assert.That(state.OccupantCount, Is.EqualTo(9));
+        Assert.That(state.CellCount, Is.EqualTo(9));
+    }
+
+    [Test]
+    public void GridSpatialIndex_EmptyRebuildClearsPreviousRecords()
+    {
+        var entity = CreateGridEntity(new int2(8, 8), stableId: 1);
+
+        UpdateIndex();
+        entityManager.RemoveComponent<GridPresenceTag>(entity);
+        UpdateIndex();
+
+        using var records = gridSpatialIndexSystem.GetEntitiesAt(new int2(8, 8), Allocator.Temp);
+        var state = GetSingleton<GridSpatialIndexState>();
+        Assert.That(records.Length, Is.EqualTo(0));
+        Assert.That(state.OccupantCount, Is.EqualTo(0));
+        Assert.That(state.CellCount, Is.EqualTo(0));
     }
 
     [Test]
