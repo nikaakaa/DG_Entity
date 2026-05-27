@@ -3,7 +3,7 @@ using Unity.Entities;
 
 [UpdateInGroup(typeof(TickServiceSystemGroup))]
 [UpdateAfter(typeof(BehaviorRequestResultLifecycleSystem))]
-public partial class BehaviorRequestResultCleanupSystem : SystemBase
+public partial class BehaviorRequestResultRetirementSystem : SystemBase
 {
     protected override void OnCreate()
     {
@@ -19,7 +19,7 @@ public partial class BehaviorRequestResultCleanupSystem : SystemBase
             return;
         }
 
-        CloseOrphanResults();
+        RetireOrphanResults();
         CleanupConsumedRequests();
         CleanupConsumedResults();
         CleanupClosedResults();
@@ -69,7 +69,7 @@ public partial class BehaviorRequestResultCleanupSystem : SystemBase
         }
     }
 
-    private void CloseOrphanResults()
+    private void RetireOrphanResults()
     {
         var currentTick = ReadSimulationTick();
         using var query = EntityManager.CreateEntityQuery(typeof(BehaviorResult));
@@ -86,18 +86,27 @@ public partial class BehaviorRequestResultCleanupSystem : SystemBase
             }
 
             var result = EntityManager.GetComponentData<BehaviorResult>(resultEntity);
+            var decision = BehaviorResultRuntimePolicy.Decide(
+                EntityManager,
+                resultEntity,
+                result,
+                currentTick,
+                out _,
+                out _,
+                out var closeReason);
 
-            if (result.ReadyTick > currentTick
-                || HasMatchingWaitingRuntime(result.RequestId))
+            if (decision == BehaviorResultDecision.TooEarly)
             {
                 continue;
             }
 
-            EntityManager.AddComponentData(resultEntity, new BehaviorResultClosed
+            if (decision == BehaviorResultDecision.Deliver)
             {
-                Reason = GetCloseReason(result.RequestId),
-                Tick = currentTick
-            });
+                AppendDeliverDiagnosis(result, currentTick);
+                continue;
+            }
+
+            MarkResultClosed(resultEntity, closeReason, currentTick);
         }
     }
 
@@ -131,72 +140,55 @@ public partial class BehaviorRequestResultCleanupSystem : SystemBase
         return false;
     }
 
-    private bool HasMatchingWaitingRuntime(BehaviorRequestId requestId)
+    private void MarkResultClosed(Entity resultEntity, BehaviorResultCloseReason reason, uint currentTick)
     {
-        using var query = EntityManager.CreateEntityQuery(
-            typeof(BehaviorRuntime),
-            typeof(BehaviorRuntimeId));
-        using var runtimeEntities = query.ToEntityArray(Allocator.Temp);
-
-        for (int i = 0; i < runtimeEntities.Length; i++)
+        if (EntityManager.HasComponent<BehaviorResultClosed>(resultEntity)
+            || EntityManager.HasComponent<BehaviorResultConsumed>(resultEntity))
         {
-            var candidateId = EntityManager.GetComponentData<BehaviorRuntimeId>(runtimeEntities[i]);
-
-            if (candidateId.Value != requestId.RuntimeId.Value)
-            {
-                continue;
-            }
-
-            var runtime = EntityManager.GetComponentData<BehaviorRuntime>(runtimeEntities[i]);
-
-            if (runtime.State != BehaviorRuntimeState.WaitingForRequest
-                || !EntityManager.HasComponent<BehaviorWaitRequest>(runtimeEntities[i]))
-            {
-                return false;
-            }
-
-            var wait = EntityManager.GetComponentData<BehaviorWaitRequest>(runtimeEntities[i]);
-            return AreSameRequest(wait.RequestId, requestId);
+            return;
         }
 
-        return false;
+        EntityManager.AddComponentData(resultEntity, new BehaviorResultClosed
+        {
+            Reason = reason,
+            Tick = currentTick
+        });
     }
 
-    private BehaviorResultCloseReason GetCloseReason(BehaviorRequestId requestId)
+    private void AppendDeliverDiagnosis(BehaviorResult result, uint currentTick)
     {
-        using var query = EntityManager.CreateEntityQuery(
-            typeof(BehaviorRuntime),
-            typeof(BehaviorRuntimeId));
-        using var runtimeEntities = query.ToEntityArray(Allocator.Temp);
-
-        for (int i = 0; i < runtimeEntities.Length; i++)
+        if (!TryFindRequestEntity(result.RequestId, out var requestEntity))
         {
-            var candidateId = EntityManager.GetComponentData<BehaviorRuntimeId>(runtimeEntities[i]);
-
-            if (candidateId.Value != requestId.RuntimeId.Value)
-            {
-                continue;
-            }
-
-            var runtime = EntityManager.GetComponentData<BehaviorRuntime>(runtimeEntities[i]);
-
-            if (runtime.State == BehaviorRuntimeState.Finished
-                || runtime.State == BehaviorRuntimeState.Failed
-                || runtime.State == BehaviorRuntimeState.Interrupted)
-            {
-                return BehaviorResultCloseReason.RuntimeTerminal;
-            }
-
-            if (runtime.State == BehaviorRuntimeState.WaitingForRequest
-                && EntityManager.HasComponent<BehaviorWaitRequest>(runtimeEntities[i]))
-            {
-                return BehaviorResultCloseReason.RequestMismatch;
-            }
-
-            return BehaviorResultCloseReason.RuntimeNotWaiting;
+            return;
         }
 
-        return BehaviorResultCloseReason.RuntimeMissing;
+        BehaviorTraceWriter.Append(
+            EntityManager,
+            requestEntity,
+            currentTick,
+            BehaviorTraceStage.RequestLifecycle,
+            BehaviorTraceKind.Failed,
+            detail: new FixedString64Bytes("RetireDeliverDiagnosis"));
+    }
+
+    private bool TryFindRequestEntity(BehaviorRequestId requestId, out Entity requestEntity)
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(BehaviorRequest));
+        using var requestEntities = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < requestEntities.Length; i++)
+        {
+            requestEntity = requestEntities[i];
+            var request = EntityManager.GetComponentData<BehaviorRequest>(requestEntity);
+
+            if (AreSameRequest(request.RequestId, requestId))
+            {
+                return true;
+            }
+        }
+
+        requestEntity = Entity.Null;
+        return false;
     }
 
     private static bool AreSameRequest(BehaviorRequestId left, BehaviorRequestId right)

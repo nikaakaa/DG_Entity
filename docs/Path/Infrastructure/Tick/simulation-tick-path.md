@@ -217,12 +217,12 @@ BehaviorResultResolveSystem
 -> 只消费 ReadyTick 已到且未带 BehaviorResultConsumed / BehaviorResultClosed 的 result
 -> 不写 Domain 权威事实，不消费 Cleanup-only 管线
 
-BehaviorRequestResultLifecycleSystem / BehaviorRequestResultCleanupSystem
+BehaviorRequestResultLifecycleSystem / BehaviorRequestResultRetirementSystem
 -> TickServiceSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> lifecycle 仅当 Flags 包含 BehaviorVm 时把 terminal request 转为最终 BehaviorResult
 -> lifecycle 在同 tick 新 request 的最终 result 上写下一 tick ReadyTick，避免同 tick 递归恢复 runtime
--> cleanup 仅当 Flags 包含 Cleanup 时关闭 orphan / stale ready result，并移除已 consumed / closed 的 request / result
+-> retirement 仅当 Flags 包含 Cleanup 时通过 BehaviorResultRuntimePolicy 关闭 orphan / stale ready result，并移除已 consumed / closed 的 request / result
 -> 不写 Domain 权威事实，不创建 transient event
 
 BehaviorStartRequestSystem / BehaviorControlRequestSystem / BehaviorProgramRuntimeAdvanceSystem
@@ -354,6 +354,7 @@ BehaviorRequestLifecycle_CleansOnlyAfterResultIsConsumed
 BehaviorRequestLifecycle_CleanupClosesOrphanReadyResult
 BehaviorRequestLifecycle_CleanupKeepsResultForMatchingWaitingRuntime
 BehaviorRequestLifecycle_CleanupKeepsNotReadyOrphanResult
+BehaviorRequestLifecycle_RetirementClosesTerminalRuntimeResult
 BehaviorRequestLifecycle_WaitsWithoutBehaviorVmFlag
 BehaviorPropagationResolver_WaitsWithoutBehaviorVmFlag
 GridSpatialIndex_WaitsWithoutAuthorizedTickPipelineEvent

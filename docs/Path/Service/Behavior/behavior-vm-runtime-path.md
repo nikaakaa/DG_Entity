@@ -56,6 +56,8 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/C
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Components/BehaviorProgramComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Wait/Components/BehaviorWaitComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Components/BehaviorRequestComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Components/BehaviorResultComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Components/BehaviorRequestLifecycleComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Components/BehaviorTagPolicyComponents.cs
@@ -69,9 +71,10 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/B
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Control/Systems/BehaviorStartRequestSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Control/Systems/BehaviorControlRequestSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/BehaviorResultRuntimePolicy.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Systems/BehaviorResultResolveSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultLifecycleSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultCleanupSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultRetirementSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Systems/BehaviorTagPolicyCopy.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Systems/BehaviorRequestTagGateSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Policy/Systems/BehaviorRuntimeInterruptPolicySystem.cs
@@ -104,6 +107,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Syst
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRuntimeKernelTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorResultRuntimePolicyTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorProgramRuntimeFoundationTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRequestLifecycleTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorPropagationResolverTests.cs
@@ -117,6 +121,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorTagPolicyTests.cs
 ```
 
 当前文件拆分表达物理归属和 DOTS 排序 stage，不等于新增主层。主阶段只有 Runtime / Request、Request Gate / Declaration、Resolver、Claim、Rule / Consequence Resolve、Plan Arbitration、Commit、Result Lifecycle。Request declaration 和 Tag policy 属于 Runtime / Request 内部 stage；Resolver declaration / count reset 属于 Resolver 内部校验；Claim mapping 属于 Claim 内部 candidate build。拆分不改变 `BehaviorVm` tick flag 名称，也不新增并行行为入口。
+
+`BehaviorTraceRecord` 是 request-owned 诊断 buffer。Retirement 的 Deliver 诊断只追加 Trace，不创建 `BehaviorResult`，不恢复 runtime，不写权威事实，也不参与 resolver、claim 或 plan 决策。
 
 ## 依赖了谁
 
@@ -148,6 +154,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorTagPolicyTests.cs
 BehaviorRuntime
 BehaviorRuntimeState
 BehaviorRuntimeId
+BehaviorResultRuntimePolicy
+BehaviorResultDecision
 BehaviorDefinitionRef
 BehaviorStackFrame
 BehaviorRequestSequence
@@ -600,9 +608,13 @@ BehaviorRequest + BehaviorRequestTerminal
 -> BehaviorResult
 -> BehaviorResultResolveSystem
 -> waiting runtime 恢复或失败
+-> BehaviorRequestResultRetirementSystem
+-> consumed / closed request-result entity 收尾销毁
 ```
 
 同 tick 新 request 立刻失败时，lifecycle 会把 ReadyTick 推到下一次可处理的 BehaviorVm tick，避免 request -> result -> resume -> request 的同 tick 递归闭环。
+
+`BehaviorResultRuntimePolicy.Decide` 单点判断 Result / Runtime 关系：`TooEarly` 表示 ReadyTick 未到，`Deliver` 表示 runtime 正在等待同一个 request，`Close(reason)` 表示 RuntimeMissing / RuntimeTerminal / RuntimeNotWaiting / RequestMismatch。`BehaviorResultResolveSystem` 在 BehaviorVm 时机调用该决策表决定消费或关闭 result；`BehaviorRequestResultRetirementSystem` 在 Cleanup 时机调用同一决策表关闭孤儿 result，并继续直接销毁 consumed / closed entity，不接 DeferredDestroy。
 
 ## 设计边界
 
@@ -670,6 +682,7 @@ GE / Effect 当前只是未来模块 seam，不属于 GA Runtime、Resolver、Cl
 
 ```text
 BehaviorRuntime_StartsInRunningState
+BehaviorResultRuntimePolicyTests
 BehaviorRuntime_MatchingResultResumesWaitingRuntime
 BehaviorRuntime_DifferentResultIsIgnored
 BehaviorRuntime_FailedResultRecordsLastResultAndResumesWaitingRuntime
@@ -703,6 +716,7 @@ BehaviorProgramRuntime_InterruptSetsInterrupted
 BehaviorRequestLifecycle_TerminalFailureEmitsFinalResult
 BehaviorRequestLifecycle_ClaimFailedEmitsFinalResult
 BehaviorRequestLifecycle_CleansOnlyAfterResultIsConsumed
+BehaviorRequestLifecycle_RetirementClosesTerminalRuntimeResult
 BehaviorRequestLifecycle_DoesNotWriteWorldFactsDirectly
 BehaviorPropagationResolver_TargetScopedBody_ResolvesRigidBody
 BehaviorPropagationResolver_IncidentEdgeScopedBody_UsesSelectedHardEdgeFilter
@@ -805,4 +819,3 @@ PresentationMaterialization_ConsumesEmittedNodeView
 21. 修改 GridPosition 后再次推进授权 tick，确认 view 和 presentation transform 更新。
 22. 移除 GridPresenceTag 或让 source PendingDestroy，确认 view 被移除且没有写 GridPosition / TreeChild / GraphEdge / BodyMember / DestroyRequest / BehaviorResult。
 ```
-

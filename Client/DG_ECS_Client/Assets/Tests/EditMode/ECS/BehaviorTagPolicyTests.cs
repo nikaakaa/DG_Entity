@@ -239,7 +239,7 @@ public sealed class BehaviorTagPolicyTests
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorClaimCandidateBuildSystemGroup>());
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorClaimArbitrationSystem>());
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>());
-        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultCleanupSystem>());
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultRetirementSystem>());
         serviceGroup.SortSystems();
         return serviceGroup;
     }

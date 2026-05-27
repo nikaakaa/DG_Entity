@@ -251,7 +251,7 @@ public sealed class BehaviorServiceModularContractTests
         serviceGroup.AddSystemToUpdateList(claimMappingGroup);
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorClaimArbitrationSystem>());
         serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>());
-        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultCleanupSystem>());
+        serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultRetirementSystem>());
         serviceGroup.SortSystems();
         return serviceGroup;
     }

@@ -29,11 +29,6 @@ public partial class BehaviorResultResolveSystem : SystemBase
             return;
         }
 
-        using var runtimeQuery = EntityManager.CreateEntityQuery(
-            typeof(BehaviorRuntime),
-            typeof(BehaviorRuntimeId));
-        using var runtimeEntities = runtimeQuery.ToEntityArray(Allocator.Temp);
-
         for (int i = 0; i < resultEntities.Length; i++)
         {
             var resultEntity = resultEntities[i];
@@ -44,37 +39,27 @@ public partial class BehaviorResultResolveSystem : SystemBase
                 continue;
             }
 
-            if (!TryFindRuntime(runtimeEntities, result.RequestId.RuntimeId, out var runtimeEntity, out var runtime))
+            var decision = BehaviorResultRuntimePolicy.Decide(
+                EntityManager,
+                resultEntity,
+                result,
+                currentTick,
+                out var runtimeEntity,
+                out var wait,
+                out var closeReason);
+
+            if (decision == BehaviorResultDecision.TooEarly)
             {
-                MarkResultClosed(resultEntity, BehaviorResultCloseReason.RuntimeMissing, currentTick);
                 continue;
             }
 
-            if (runtime.State != BehaviorRuntimeState.WaitingForRequest)
+            if (decision == BehaviorResultDecision.Close)
             {
-                MarkResultClosed(
-                    resultEntity,
-                    IsTerminalState(runtime.State)
-                        ? BehaviorResultCloseReason.RuntimeTerminal
-                        : BehaviorResultCloseReason.RuntimeNotWaiting,
-                    currentTick);
+                MarkResultClosed(resultEntity, closeReason, currentTick);
                 continue;
             }
 
-            if (!EntityManager.HasComponent<BehaviorWaitRequest>(runtimeEntity))
-            {
-                MarkResultClosed(resultEntity, BehaviorResultCloseReason.RuntimeNotWaiting, currentTick);
-                continue;
-            }
-
-            var wait = EntityManager.GetComponentData<BehaviorWaitRequest>(runtimeEntity);
-
-            if (!AreSameRequest(wait.RequestId, result.RequestId))
-            {
-                MarkResultClosed(resultEntity, BehaviorResultCloseReason.RequestMismatch, currentTick);
-                continue;
-            }
-
+            var runtime = EntityManager.GetComponentData<BehaviorRuntime>(runtimeEntity);
             ResolveResult(runtimeEntity, ref runtime, wait, result, currentTick);
             EntityManager.SetComponentData(runtimeEntity, runtime);
             MarkResultConsumed(resultEntity, currentTick);
@@ -120,34 +105,10 @@ public partial class BehaviorResultResolveSystem : SystemBase
         EntityManager.AddComponentData(runtimeEntity, lastResult);
     }
 
-    private bool TryFindRuntime(
-        NativeArray<Entity> runtimeEntities,
-        BehaviorRuntimeId runtimeId,
-        out Entity runtimeEntity,
-        out BehaviorRuntime runtime)
-    {
-        for (int i = 0; i < runtimeEntities.Length; i++)
-        {
-            runtimeEntity = runtimeEntities[i];
-            var candidateId = EntityManager.GetComponentData<BehaviorRuntimeId>(runtimeEntity);
-
-            if (candidateId.Value == runtimeId.Value)
-            {
-                runtime = EntityManager.GetComponentData<BehaviorRuntime>(runtimeEntity);
-                return true;
-            }
-        }
-
-        runtimeEntity = Entity.Null;
-        runtime = default;
-        return false;
-    }
-
     private bool IsResultAvailable(Entity resultEntity, BehaviorResult result, uint currentTick)
     {
         return !EntityManager.HasComponent<BehaviorResultConsumed>(resultEntity)
-            && !EntityManager.HasComponent<BehaviorResultClosed>(resultEntity)
-            && result.ReadyTick <= currentTick;
+            && !EntityManager.HasComponent<BehaviorResultClosed>(resultEntity);
     }
 
     private void MarkResultConsumed(Entity resultEntity, uint currentTick)
@@ -176,19 +137,6 @@ public partial class BehaviorResultResolveSystem : SystemBase
             Reason = reason,
             Tick = currentTick
         });
-    }
-
-    private static bool IsTerminalState(BehaviorRuntimeState state)
-    {
-        return state == BehaviorRuntimeState.Finished
-            || state == BehaviorRuntimeState.Failed
-            || state == BehaviorRuntimeState.Interrupted;
-    }
-
-    private static bool AreSameRequest(BehaviorRequestId left, BehaviorRequestId right)
-    {
-        return left.RuntimeId.Value == right.RuntimeId.Value
-            && left.LocalSequence == right.LocalSequence;
     }
 
     private void SetWaitTick(Entity runtimeEntity, uint resumeTick)

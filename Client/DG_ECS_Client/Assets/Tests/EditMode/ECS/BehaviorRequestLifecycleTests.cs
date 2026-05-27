@@ -11,7 +11,7 @@ public sealed class BehaviorRequestLifecycleTests
     private EntityManager entityManager;
     private BehaviorRequestResultLifecycleSystem lifecycleSystem;
     private BehaviorResultResolveSystem resultSystem;
-    private BehaviorRequestResultCleanupSystem cleanupSystem;
+    private BehaviorRequestResultRetirementSystem retirementSystem;
 
     [SetUp]
     public void SetUp()
@@ -20,7 +20,7 @@ public sealed class BehaviorRequestLifecycleTests
         entityManager = world.EntityManager;
         lifecycleSystem = world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>();
         resultSystem = world.CreateSystemManaged<BehaviorResultResolveSystem>();
-        cleanupSystem = world.CreateSystemManaged<BehaviorRequestResultCleanupSystem>();
+        retirementSystem = world.CreateSystemManaged<BehaviorRequestResultRetirementSystem>();
     }
 
     [TearDown]
@@ -121,7 +121,7 @@ public sealed class BehaviorRequestLifecycleTests
         SetTick(2, TickPipelineFlags.BehaviorVm | TickPipelineFlags.Cleanup);
 
         lifecycleSystem.Update();
-        cleanupSystem.Update();
+        retirementSystem.Update();
 
         Assert.That(entityManager.Exists(request), Is.True);
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(1));
@@ -131,7 +131,7 @@ public sealed class BehaviorRequestLifecycleTests
         Assert.That(entityManager.HasComponent<BehaviorResultConsumed>(GetSingleEntity<BehaviorResult>()), Is.True);
         Assert.That(entityManager.GetComponentData<BehaviorRuntime>(runtime).State, Is.EqualTo(BehaviorRuntimeState.Running));
 
-        cleanupSystem.Update();
+        retirementSystem.Update();
 
         Assert.That(entityManager.Exists(request), Is.False);
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
@@ -146,7 +146,7 @@ public sealed class BehaviorRequestLifecycleTests
         SetTick(2, TickPipelineFlags.BehaviorVm | TickPipelineFlags.Cleanup);
 
         resultSystem.Update();
-        cleanupSystem.Update();
+        retirementSystem.Update();
         resultSystem.Update();
 
         Assert.That(entityManager.GetComponentData<BehaviorRuntime>(runtime).State, Is.EqualTo(BehaviorRuntimeState.Running));
@@ -160,7 +160,7 @@ public sealed class BehaviorRequestLifecycleTests
         CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 1, readyTick: 1);
         SetTick(2, TickPipelineFlags.Cleanup);
 
-        cleanupSystem.Update();
+        retirementSystem.Update();
 
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
@@ -173,7 +173,7 @@ public sealed class BehaviorRequestLifecycleTests
         CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 1, readyTick: 1);
         SetTick(2, TickPipelineFlags.Cleanup);
 
-        cleanupSystem.Update();
+        retirementSystem.Update();
 
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(1));
         Assert.That(Count<BehaviorResultClosed>(), Is.EqualTo(0));
@@ -186,10 +186,36 @@ public sealed class BehaviorRequestLifecycleTests
         CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 2, readyTick: 3);
         SetTick(2, TickPipelineFlags.Cleanup);
 
-        cleanupSystem.Update();
+        retirementSystem.Update();
 
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(1));
         Assert.That(Count<BehaviorResultClosed>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void BehaviorRequestLifecycle_RetirementClosesTerminalRuntimeResult()
+    {
+        var requestId = CreateRequestId(53);
+        CreateRuntime(requestId, BehaviorRuntimeState.Failed);
+        CreateResult(requestId, BehaviorResultKind.Failed, createdTick: 1, readyTick: 1);
+        SetTick(2, TickPipelineFlags.Cleanup);
+        var resultEntity = GetSingleEntity<BehaviorResult>();
+        var result = entityManager.GetComponentData<BehaviorResult>(resultEntity);
+
+        var decision = BehaviorResultRuntimePolicy.Decide(
+            entityManager,
+            resultEntity,
+            result,
+            2,
+            out _,
+            out _,
+            out var closeReason);
+
+        Assert.That(decision, Is.EqualTo(BehaviorResultDecision.Close));
+        Assert.That(closeReason, Is.EqualTo(BehaviorResultCloseReason.RuntimeTerminal));
+        retirementSystem.Update();
+
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -231,7 +257,7 @@ public sealed class BehaviorRequestLifecycleTests
 
         lifecycleSystem.Update();
         resultSystem.Update();
-        cleanupSystem.Update();
+        retirementSystem.Update();
 
         Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(gridPosition));
         Assert.That(entityManager.GetComponentData<TreeChild>(target).Parent, Is.EqualTo(parent));
@@ -264,7 +290,7 @@ public sealed class BehaviorRequestLifecycleTests
         entityManager.SetComponentData(request, terminal);
         SetTick(2, TickPipelineFlags.Cleanup);
 
-        cleanupSystem.Update();
+        retirementSystem.Update();
 
         Assert.That(entityManager.Exists(request), Is.False);
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
@@ -337,20 +363,30 @@ public sealed class BehaviorRequestLifecycleTests
 
     private Entity CreateWaitingRuntime(BehaviorRequestId requestId)
     {
+        return CreateRuntime(requestId, BehaviorRuntimeState.WaitingForRequest);
+    }
+
+    private Entity CreateRuntime(BehaviorRequestId requestId, BehaviorRuntimeState state)
+    {
         var runtime = entityManager.CreateEntity();
         entityManager.AddComponentData(runtime, new BehaviorRuntime
         {
             Owner = Entity.Null,
             Anchor = Entity.Null,
-            State = BehaviorRuntimeState.WaitingForRequest
+            State = state
         });
         entityManager.AddComponentData(runtime, requestId.RuntimeId);
-        entityManager.AddComponentData(runtime, new BehaviorWaitRequest
+
+        if (state == BehaviorRuntimeState.WaitingForRequest)
         {
-            RequestId = requestId,
-            ResultContinuationDelayTicks = 0,
-            RequestCreatedTick = 1
-        });
+            entityManager.AddComponentData(runtime, new BehaviorWaitRequest
+            {
+                RequestId = requestId,
+                ResultContinuationDelayTicks = 0,
+                RequestCreatedTick = 1
+            });
+        }
+
         return runtime;
     }
 
