@@ -6,48 +6,48 @@
             "OffsetX": 0,
             "OffsetY": 0,
             "Direction": "Right",
-            "EffectKind": "TemporaryPushable",
-            "PortDirection": "None"
-        },
-        {
-            "Kind": "PushBox",
-            "OffsetX": 1,
-            "OffsetY": 0,
-            "Direction": "Right",
-            "EffectKind": "TemporaryPushable",
-            "PortDirection": "None"
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Right"
         },
         {
             "Kind": "PushBox",
             "OffsetX": 2,
             "OffsetY": 0,
             "Direction": "Right",
-            "EffectKind": "TemporaryPushable",
-            "PortDirection": "None"
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Right"
+        },
+        {
+            "Kind": "PushBox",
+            "OffsetX": 1,
+            "OffsetY": 0,
+            "Direction": "Right",
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Right"
         },
         {
             "Kind": "PushBox",
             "OffsetX": 2,
             "OffsetY": 1,
             "Direction": "Right",
-            "EffectKind": "TemporaryPushable",
-            "PortDirection": "None"
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Down"
         },
         {
             "Kind": "PushBox",
             "OffsetX": 2,
             "OffsetY": 2,
             "Direction": "Right",
-            "EffectKind": "TemporaryPushable",
-            "PortDirection": "None"
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Right"
         },
         {
             "Kind": "PushBox",
             "OffsetX": 1,
             "OffsetY": 2,
             "Direction": "Right",
-            "EffectKind": "TemporaryPushable",
-            "PortDirection": "None"
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Right"
         },
         {
             "Kind": "PushBox",
@@ -62,8 +62,8 @@
             "OffsetX": 0,
             "OffsetY": 2,
             "Direction": "Right",
-            "EffectKind": "TemporaryPushable",
-            "PortDirection": "None"
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Right"
         }
     ]
 }

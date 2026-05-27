@@ -94,6 +94,25 @@ RuntimeWorldEditorUtility.ApplyPortGameplayEffect
 -> 不写 OwnedGameplayTag / GraphCreateRequest / GraphEdge / BodyMember / GridPosition / BehaviorRequest
 ```
 
+Port 单源：Runtime World Editor 把 `OwnedGameplayTag` 视为 port 唯一权威。`TrySnapshot` 通过 `GameplayTagViewQuery` 把所有 4 个 port tag 读成 `RuntimeWorldEditorPortDirectionFlags`（位掩码），写入 `snapshot.PortDirections`；`PortDirection` 字段仅作为 flags 的 first 方向兼容只读视图，不再读 `RuntimeWorldEditorEntityMetadata.PortDirection`。Save layout 因此记录的是 entity 当前真实的全部 GE port 状态。
+
+`SaveLayout` 在序列化前调 `selection.RemoveMissing(entityManager)` 强制按当前 World 重建所有 selection snapshot，避免 selection 在加入后世界状态变化（例如 Apply Port GE 后 OwnedGameplayTag 才出现）导致 layout 写出过期 snapshot。
+
+`SaveLayout` / `TryLoadLayout` 通过 `Newtonsoft.Json` 序列化与反序列化，支持 `RuntimeWorldEditorLayoutEntry.PortDirections : List<string>` 多 port，并兼容旧版只有 `PortDirection` 字符串的 layout（加载时若 `PortDirections` 为空且 `PortDirection` 非空则降级填充单 port flag）。
+
+Layout Place port：
+
+```text
+RuntimeWorldEditorUtility.PlaceLayout / CopySelectionTo
+-> CreateEntity 写 metadata.RuntimeEffectKind=None
+-> 当 entry / source.EffectKind 为 TemporaryPort 时调 SetRuntimeEffect(TemporaryPort, direction)
+-> SetRuntimeEffect 写 metadata.PortDirection 作为 layout 输入缓冲
+-> SetRuntimeEffect 调 ApplyPortGameplayEffect 走标准 GameplayEffectApplyRequest 路径
+-> 不直接写 OwnedGameplayTag / ActiveGameplayEffect / GraphEdge
+```
+
+`metadata.PortDirection` 仅作为 layout / Copy 的一次性输入缓冲，不参与 inspection 与 save 的 port 真相判断。
+
 Tick buttons：
 
 ```text
@@ -126,6 +145,11 @@ BehaviorPresentationEmissionTests
 PresentationSystemTests
 ApplyPortGameplayEffect_CreatesGeApplyRequestAndActiveGameplayTickOnly
 Inspection_ReadsOwnedPortTagsAndHardEdgesWithoutWritingFacts
+LayoutPortDirectionPlacesApplyRequestWithoutGraphAuthority
+LayoutPortRoundTrip_RebuildsApplyRequestFromOwnedPortTag
+LayoutMultiPortRoundTrip_PreservesAllPortDirections
+LayoutLegacyPortDirectionFieldStillLoadsAsSinglePort
+SaveLayout_RefreshesStaleSnapshotsBeforeSerialization
 ```
 
 ## 手动端到端验证

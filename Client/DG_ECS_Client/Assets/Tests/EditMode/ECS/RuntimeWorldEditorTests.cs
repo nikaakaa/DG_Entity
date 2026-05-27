@@ -169,9 +169,7 @@ public sealed class RuntimeWorldEditorTests
         entityManager.AddComponentData(actor, new RuntimeWorldEditorEntityMetadata
         {
             Kind = RuntimeWorldEditorEntityKind.Actor,
-            Direction = RuntimeWorldEditorDirection.Right,
-            RuntimeEffectKind = RuntimeWorldEditorRuntimeEffectKind.None,
-            PortDirection = RuntimeWorldEditorDirection.None
+            Direction = RuntimeWorldEditorDirection.Right
         });
 
         Assert.That(RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, actor), Is.False);
@@ -299,7 +297,7 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void LayoutPortDirectionMetadataDoesNotCreateGeOrGraphAuthority()
+    public void LayoutPortDirectionPlacesApplyRequestWithoutGraphAuthority()
     {
         var document = new RuntimeWorldEditorLayoutDocument
         {
@@ -309,8 +307,7 @@ public sealed class RuntimeWorldEditorTests
                 new RuntimeWorldEditorLayoutEntry
                 {
                     Kind = "Actor",
-                    EffectKind = "TemporaryPort",
-                    PortDirection = "Right"
+                    ActiveSpecIds = new System.Collections.Generic.List<ulong> { GameplayPortEffectSpecIds.Right.Value }
                 }
             }
         };
@@ -319,12 +316,215 @@ public sealed class RuntimeWorldEditorTests
         var actor = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, int2.zero);
         var metadata = entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(actor);
 
-        Assert.That(metadata.RuntimeEffectKind, Is.EqualTo(RuntimeWorldEditorRuntimeEffectKind.TemporaryPort));
-        Assert.That(metadata.PortDirection, Is.EqualTo(RuntimeWorldEditorDirection.Right));
-        Assert.That(entityManager.HasBuffer<OwnedGameplayTag>(actor), Is.False);
-        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(0));
+        Assert.That(metadata.Kind, Is.EqualTo(RuntimeWorldEditorEntityKind.Actor));
+
+        var requestEntity = FindGameplayEffectApplyRequestFor(actor, GameplayPortEffectSpecIds.Right);
+        Assert.That(requestEntity, Is.Not.EqualTo(Entity.Null));
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        using var tickQuery = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(tickQuery.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+    }
+
+    [Test]
+    public void LayoutPortRoundTrip_RebuildsApplyRequestFromActiveGameplayEffect()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        CreateActiveGameplayEffect(actor, GameplayPortEffectSpecIds.Up);
+
+        var selection = new RuntimeWorldEditorSelectionSet();
+        Assert.That(RuntimeWorldEditorUtility.TrySnapshot(entityManager, actor, out var snapshot), Is.True);
+        Assert.That(snapshot.ActiveSpecIds, Is.Not.Null);
+        Assert.That(snapshot.ActiveSpecIds.Count, Is.EqualTo(1));
+        Assert.That(snapshot.ActiveSpecIds[0].Value, Is.EqualTo(GameplayPortEffectSpecIds.Up.Value));
+        selection.Add(snapshot);
+        var document = selection.ToLayoutDocument("port-roundtrip");
+
+        Assert.That(document.Entries.Count, Is.EqualTo(1));
+        Assert.That(document.Entries[0].ActiveSpecIds, Is.EquivalentTo(new[] { GameplayPortEffectSpecIds.Up.Value }));
+
+        entityManager.DestroyEntity(actor);
+        var beforeApply = Count<GameplayEffectApplyRequest>();
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(5, 5));
+        var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(5, 5));
+
+        Assert.That(placed, Is.Not.EqualTo(Entity.Null));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, GameplayPortEffectSpecIds.Up), Is.Not.EqualTo(Entity.Null));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(beforeApply + 1));
+    }
+
+    [Test]
+    public void LayoutMultiPortRoundTrip_PreservesAllActiveSpecIds()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        CreateActiveGameplayEffect(actor, GameplayPortEffectSpecIds.Right);
+        CreateActiveGameplayEffect(actor, GameplayPortEffectSpecIds.Up);
+
+        var selection = new RuntimeWorldEditorSelectionSet();
+        Assert.That(RuntimeWorldEditorUtility.TrySnapshot(entityManager, actor, out var snapshot), Is.True);
+        var snapshotSpecIdValues = new System.Collections.Generic.List<ulong>();
+        for (var i = 0; i < snapshot.ActiveSpecIds.Count; i++)
+        {
+            snapshotSpecIdValues.Add(snapshot.ActiveSpecIds[i].Value);
+        }
+        Assert.That(snapshotSpecIdValues, Is.EquivalentTo(new[] { GameplayPortEffectSpecIds.Right.Value, GameplayPortEffectSpecIds.Up.Value }));
+        selection.Add(snapshot);
+        var document = selection.ToLayoutDocument("multi-port");
+
+        Assert.That(document.Entries.Count, Is.EqualTo(1));
+        Assert.That(document.Entries[0].ActiveSpecIds, Is.EquivalentTo(new[] { GameplayPortEffectSpecIds.Right.Value, GameplayPortEffectSpecIds.Up.Value }));
+
+        entityManager.DestroyEntity(actor);
+        var beforeApply = Count<GameplayEffectApplyRequest>();
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(5, 5));
+        var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(5, 5));
+
+        Assert.That(placed, Is.Not.EqualTo(Entity.Null));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, GameplayPortEffectSpecIds.Right), Is.Not.EqualTo(Entity.Null));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, GameplayPortEffectSpecIds.Up), Is.Not.EqualTo(Entity.Null));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(beforeApply + 2));
+    }
+
+    [Test]
+    public void LayoutLegacyPortDirectionFieldStillLoadsAsSinglePort()
+    {
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "legacy-port",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    Kind = "Actor",
+                    EffectKind = "TemporaryPort",
+                    PortDirection = "Down",
+                    PortDirections = null,
+                    ActiveSpecIds = null
+                }
+            }
+        };
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(2, 3));
+        var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(2, 3));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, GameplayPortEffectSpecIds.Down), Is.Not.EqualTo(Entity.Null));
+    }
+
+    [Test]
+    public void LayoutLegacyPortDirectionsListLoadsAsMultiPort()
+    {
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "legacy-multi-port",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    Kind = "Actor",
+                    EffectKind = "TemporaryPort",
+                    PortDirections = new System.Collections.Generic.List<string> { "Right", "Up" },
+                    ActiveSpecIds = null
+                }
+            }
+        };
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(7, 8));
+        var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(7, 8));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, GameplayPortEffectSpecIds.Right), Is.Not.EqualTo(Entity.Null));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, GameplayPortEffectSpecIds.Up), Is.Not.EqualTo(Entity.Null));
+    }
+
+    [Test]
+    public void LayoutNonPortGameplayEffectSpecIdRoundTrip()
+    {
+        var testSpecId = new GameplayEffectSpecId { Value = 999001UL };
+        GameplayEffectStaticSpecRegistry.Register(new GameplayEffectSpec
+        {
+            Id = testSpecId,
+            DurationTicks = 0,
+            Priority = 0,
+            GrantedTags = null,
+            Modifiers = null
+        });
+
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "non-port",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    Kind = "Actor",
+                    ActiveSpecIds = new System.Collections.Generic.List<ulong> { testSpecId.Value }
+                }
+            }
+        };
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(3, 3));
+        var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(3, 3));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, testSpecId), Is.Not.EqualTo(Entity.Null));
+    }
+
+    [Test]
+    public void LayoutSkipsUnregisteredSpecId()
+    {
+        var unregistered = new GameplayEffectSpecId { Value = 999999UL };
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "unregistered",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    Kind = "Actor",
+                    ActiveSpecIds = new System.Collections.Generic.List<ulong> { unregistered.Value }
+                }
+            }
+        };
+
+        var beforeApply = Count<GameplayEffectApplyRequest>();
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(4, 4));
+        var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(4, 4));
+
+        Assert.That(placed, Is.Not.EqualTo(Entity.Null));
+        Assert.That(FindGameplayEffectApplyRequestFor(placed, unregistered), Is.EqualTo(Entity.Null));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(beforeApply));
+    }
+
+    private void CreateActiveGameplayEffect(Entity target, GameplayEffectSpecId specId)
+    {
+        var active = entityManager.CreateEntity();
+        entityManager.AddComponentData(active, new ActiveGameplayEffect
+        {
+            ActiveEffectId = unchecked((ulong)active.Index),
+            SpecId = specId,
+            Source = target,
+            Instigator = target,
+            Target = target,
+            StartTick = 0u,
+            ExpireTick = 0u,
+            State = ActiveGameplayEffectState.Active
+        });
+    }
+
+    private Entity FindGameplayEffectApplyRequestFor(Entity target, GameplayEffectSpecId specId)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(GameplayEffectApplyRequest));
+        using var entities = query.ToEntityArray(Unity.Collections.Allocator.Temp);
+
+        for (var i = 0; i < entities.Length; i++)
+        {
+            var apply = entityManager.GetComponentData<GameplayEffectApplyRequest>(entities[i]);
+
+            if (apply.Target == target && apply.SpecId.Value == specId.Value)
+            {
+                return entities[i];
+            }
+        }
+
+        return Entity.Null;
     }
 
     [Test]
@@ -452,7 +652,7 @@ public sealed class RuntimeWorldEditorTests
             System.IO.Directory.Delete(directory, true);
         }
 
-        var saved = RuntimeWorldEditorUtility.SaveLayout(selection, directory, "sample layout", out var path, out var reason);
+        var saved = RuntimeWorldEditorUtility.SaveLayout(entityManager, selection, directory, "sample layout", out var path, out var reason);
         var loaded = RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var loadReason);
         var placed = RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(8, 9));
 
@@ -461,6 +661,33 @@ public sealed class RuntimeWorldEditorTests
         Assert.That(placed, Is.EqualTo(2));
         Assert.That(RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(8, 9)), Is.Not.EqualTo(Entity.Null));
         Assert.That(RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(9, 9)), Is.Not.EqualTo(Entity.Null));
+    }
+
+    [Test]
+    public void SaveLayout_RefreshesStaleSnapshotsBeforeSerialization()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+
+        var selection = new RuntimeWorldEditorSelectionSet();
+        Assert.That(RuntimeWorldEditorUtility.TrySnapshot(entityManager, actor, out var staleSnapshot), Is.True);
+        Assert.That(staleSnapshot.ActiveSpecIds, Is.Not.Null);
+        Assert.That(staleSnapshot.ActiveSpecIds.Count, Is.EqualTo(0));
+        selection.Add(staleSnapshot);
+
+        CreateActiveGameplayEffect(actor, GameplayPortEffectSpecIds.Down);
+
+        var directory = System.IO.Path.Combine(Application.temporaryCachePath, "runtime-world-editor-tests-refresh");
+        if (System.IO.Directory.Exists(directory))
+        {
+            System.IO.Directory.Delete(directory, true);
+        }
+
+        var saved = RuntimeWorldEditorUtility.SaveLayout(entityManager, selection, directory, "refresh", out var path, out var reason);
+        Assert.That(saved, Is.True, reason);
+
+        Assert.That(RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var loadReason), Is.True, loadReason);
+        Assert.That(document.Entries.Count, Is.EqualTo(1));
+        Assert.That(document.Entries[0].ActiveSpecIds, Is.EquivalentTo(new[] { GameplayPortEffectSpecIds.Down.Value }));
     }
 
     [Test]

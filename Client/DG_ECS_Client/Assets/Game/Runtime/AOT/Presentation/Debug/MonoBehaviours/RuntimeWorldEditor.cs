@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Newtonsoft.Json;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -57,21 +58,10 @@ public enum RuntimeWorldEditorDirection : byte
     Up = 4
 }
 
-public enum RuntimeWorldEditorRuntimeEffectKind : byte
-{
-    None = 0,
-    TemporaryAutoMove = 1,
-    TemporaryPushable = 2,
-    TemporaryPort = 3,
-    TemporaryImmobile = 4
-}
-
 public struct RuntimeWorldEditorEntityMetadata : IComponentData
 {
     public RuntimeWorldEditorEntityKind Kind;
     public RuntimeWorldEditorDirection Direction;
-    public RuntimeWorldEditorRuntimeEffectKind RuntimeEffectKind;
-    public RuntimeWorldEditorDirection PortDirection;
 }
 
 public struct RuntimeWorldEditorBoxSelection
@@ -92,10 +82,7 @@ public struct RuntimeWorldEditorEntitySnapshot
     public byte HasPushable;
     public byte HasRuntimeDebugFixture;
     public byte HasRigidBodyMemberOwner;
-    public byte HasAutoMove;
-    public byte HasPort;
-    public byte HasImmobile;
-    public RuntimeWorldEditorDirection PortDirection;
+    public List<GameplayEffectSpecId> ActiveSpecIds;
 }
 
 public struct RuntimeWorldEditorGhostCell
@@ -177,8 +164,11 @@ public sealed class RuntimeWorldEditorLayoutEntry
     public int OffsetX;
     public int OffsetY;
     public string Direction = "";
+    public List<ulong> ActiveSpecIds = new List<ulong>();
+
     public string EffectKind = "";
     public string PortDirection = "";
+    public List<string> PortDirections = new List<string>();
 }
 
 public sealed class RuntimeWorldEditorSelectionSet
@@ -278,14 +268,25 @@ public sealed class RuntimeWorldEditorSelectionSet
         for (var i = 0; i < values.Count; i++)
         {
             var snapshot = values[i];
+            var activeSpecIds = new List<ulong>();
+
+            if (snapshot.ActiveSpecIds != null)
+            {
+                for (var j = 0; j < snapshot.ActiveSpecIds.Count; j++)
+                {
+                    activeSpecIds.Add(snapshot.ActiveSpecIds[j].Value);
+                }
+
+                activeSpecIds.Sort();
+            }
+
             document.Entries.Add(new RuntimeWorldEditorLayoutEntry
             {
                 Kind = snapshot.Kind.ToString(),
                 OffsetX = snapshot.Cell.x - anchor.x,
                 OffsetY = snapshot.Cell.y - anchor.y,
                 Direction = snapshot.Direction.ToString(),
-                EffectKind = RuntimeWorldEditorUtility.ResolveRuntimeEffectKind(snapshot).ToString(),
-                PortDirection = snapshot.PortDirection.ToString()
+                ActiveSpecIds = activeSpecIds
             });
         }
 
@@ -521,13 +522,51 @@ public static class RuntimeWorldEditorUtility
             var metadata = entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(entity);
             snapshot.Kind = metadata.Kind;
             snapshot.Direction = metadata.Direction;
-            snapshot.HasAutoMove = metadata.RuntimeEffectKind == RuntimeWorldEditorRuntimeEffectKind.TemporaryAutoMove ? (byte)1 : (byte)0;
-            snapshot.HasPort = metadata.RuntimeEffectKind == RuntimeWorldEditorRuntimeEffectKind.TemporaryPort ? (byte)1 : (byte)0;
-            snapshot.HasImmobile = metadata.RuntimeEffectKind == RuntimeWorldEditorRuntimeEffectKind.TemporaryImmobile ? (byte)1 : (byte)0;
-            snapshot.PortDirection = metadata.PortDirection;
         }
 
+        snapshot.ActiveSpecIds = ResolveActiveSpecIds(entityManager, entity);
+
         return true;
+    }
+
+    private static List<GameplayEffectSpecId> ResolveActiveSpecIds(EntityManager entityManager, Entity entity)
+    {
+        var list = new List<GameplayEffectSpecId>();
+        using var query = entityManager.CreateEntityQuery(typeof(ActiveGameplayEffect));
+        using var actives = query.ToEntityArray(Allocator.Temp);
+        var seen = new HashSet<ulong>();
+
+        for (var i = 0; i < actives.Length; i++)
+        {
+            var active = entityManager.GetComponentData<ActiveGameplayEffect>(actives[i]);
+
+            if (active.Target != entity || active.State != ActiveGameplayEffectState.Active)
+            {
+                continue;
+            }
+
+            if (seen.Add(active.SpecId.Value))
+            {
+                list.Add(active.SpecId);
+            }
+        }
+
+        list.Sort((left, right) => left.Value.CompareTo(right.Value));
+        return list;
+    }
+
+    private static bool TryEnsurePortSpecRegistered(GameplayEffectSpecId specId)
+    {
+        if (specId.Value == GameplayPortEffectSpecIds.Right.Value
+            || specId.Value == GameplayPortEffectSpecIds.Down.Value
+            || specId.Value == GameplayPortEffectSpecIds.Left.Value
+            || specId.Value == GameplayPortEffectSpecIds.Up.Value)
+        {
+            PortEffectSpecRegistration.Register();
+            return true;
+        }
+
+        return false;
     }
 
     public static int SelectRectangle(EntityManager entityManager, RuntimeWorldEditorSelectionSet selection, int2 a, int2 b, bool append)
@@ -575,9 +614,7 @@ public static class RuntimeWorldEditorUtility
         entityManager.AddComponentData(entity, new RuntimeWorldEditorEntityMetadata
         {
             Kind = kind,
-            Direction = direction,
-            RuntimeEffectKind = RuntimeWorldEditorRuntimeEffectKind.None,
-            PortDirection = RuntimeWorldEditorDirection.None
+            Direction = direction
         });
         entityManager.AddComponentData(entity, new GridBlockerTag());
 
@@ -654,13 +691,7 @@ public static class RuntimeWorldEditorUtility
             var source = snapshots[i];
             var targetCell = targetAnchor + source.Cell - anchor;
             var entity = CreateEntity(entityManager, source.Kind, targetCell, source.Direction);
-            var effect = ResolveRuntimeEffectKind(source);
-
-            if (effect != RuntimeWorldEditorRuntimeEffectKind.None)
-            {
-                SetRuntimeEffect(entityManager, entity, effect, source.PortDirection);
-            }
-
+            ApplyActiveSpecIds(entityManager, entity, source.ActiveSpecIds, "copy");
             created++;
         }
 
@@ -939,10 +970,12 @@ public static class RuntimeWorldEditorUtility
         return inspection;
     }
 
-    public static bool SaveLayout(RuntimeWorldEditorSelectionSet selection, string directory, string name, out string path, out string reason)
+    public static bool SaveLayout(EntityManager entityManager, RuntimeWorldEditorSelectionSet selection, string directory, string name, out string path, out string reason)
     {
         path = "";
         reason = "";
+
+        selection.RemoveMissing(entityManager);
 
         if (selection.Count == 0)
         {
@@ -960,7 +993,8 @@ public static class RuntimeWorldEditorUtility
 
         Directory.CreateDirectory(directory);
         path = Path.Combine(directory, normalized + LayoutExtension);
-        File.WriteAllText(path, JsonUtility.ToJson(selection.ToLayoutDocument(normalized), true));
+        var json = JsonConvert.SerializeObject(selection.ToLayoutDocument(normalized), Formatting.Indented);
+        File.WriteAllText(path, json);
         return true;
     }
 
@@ -969,26 +1003,39 @@ public static class RuntimeWorldEditorUtility
         document = null;
         reason = "";
 
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
-            reason = "file missing";
+            reason = "missing file";
             return false;
         }
 
         try
         {
-            document = JsonUtility.FromJson<RuntimeWorldEditorLayoutDocument>(File.ReadAllText(path));
+            document = JsonConvert.DeserializeObject<RuntimeWorldEditorLayoutDocument>(File.ReadAllText(path));
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            reason = ex.Message;
+            reason = "parse failed: " + exception.Message;
             return false;
         }
 
-        if (document == null || document.Entries == null)
+        if (document == null)
         {
-            reason = "invalid document";
+            reason = "invalid json";
             return false;
+        }
+
+        if (document.Entries == null)
+        {
+            document.Entries = new List<RuntimeWorldEditorLayoutEntry>();
+        }
+
+        for (var i = 0; i < document.Entries.Count; i++)
+        {
+            if (document.Entries[i].PortDirections == null)
+            {
+                document.Entries[i].PortDirections = new List<string>();
+            }
         }
 
         return true;
@@ -1021,13 +1068,7 @@ public static class RuntimeWorldEditorUtility
             var kind = ParseEntityKind(entry.Kind);
             var direction = ParseEnum(entry.Direction, RuntimeWorldEditorDirection.Right);
             var entity = CreateEntity(entityManager, kind, anchor + new int2(entry.OffsetX, entry.OffsetY), direction);
-            var effect = ParseEnum(entry.EffectKind, RuntimeWorldEditorRuntimeEffectKind.None);
-
-            if (effect != RuntimeWorldEditorRuntimeEffectKind.None)
-            {
-                SetRuntimeEffect(entityManager, entity, effect, ParseEnum(entry.PortDirection, RuntimeWorldEditorDirection.None));
-            }
-
+            ApplyActiveSpecIds(entityManager, entity, ResolveActiveSpecIdsFromEntry(entry), "layout");
             count++;
         }
 
@@ -1064,29 +1105,107 @@ public static class RuntimeWorldEditorUtility
         return cells;
     }
 
-    public static RuntimeWorldEditorRuntimeEffectKind ResolveRuntimeEffectKind(RuntimeWorldEditorEntitySnapshot snapshot)
+    public static List<GameplayEffectSpecId> ResolveActiveSpecIdsFromEntry(RuntimeWorldEditorLayoutEntry entry)
     {
-        if (snapshot.HasAutoMove != 0)
+        var list = new List<GameplayEffectSpecId>();
+
+        if (entry == null)
         {
-            return RuntimeWorldEditorRuntimeEffectKind.TemporaryAutoMove;
+            return list;
         }
 
-        if (snapshot.HasPort != 0)
+        if (entry.ActiveSpecIds != null && entry.ActiveSpecIds.Count > 0)
         {
-            return RuntimeWorldEditorRuntimeEffectKind.TemporaryPort;
+            for (var i = 0; i < entry.ActiveSpecIds.Count; i++)
+            {
+                list.Add(new GameplayEffectSpecId { Value = entry.ActiveSpecIds[i] });
+            }
+
+            return list;
         }
 
-        if (snapshot.HasImmobile != 0)
+        if (string.Equals(entry.EffectKind, "TemporaryPort", StringComparison.OrdinalIgnoreCase))
         {
-            return RuntimeWorldEditorRuntimeEffectKind.TemporaryImmobile;
+            AppendLegacyPortDirectionAsSpecId(entry.PortDirection, list);
+
+            if (entry.PortDirections != null)
+            {
+                for (var i = 0; i < entry.PortDirections.Count; i++)
+                {
+                    AppendLegacyPortDirectionAsSpecId(entry.PortDirections[i], list);
+                }
+            }
         }
 
-        if (snapshot.HasPushable != 0 && snapshot.Kind == RuntimeWorldEditorEntityKind.PushBox)
+        return list;
+    }
+
+    private static void AppendLegacyPortDirectionAsSpecId(string direction, List<GameplayEffectSpecId> output)
+    {
+        if (string.IsNullOrEmpty(direction))
         {
-            return RuntimeWorldEditorRuntimeEffectKind.TemporaryPushable;
+            return;
         }
 
-        return RuntimeWorldEditorRuntimeEffectKind.None;
+        var parsed = ParseEnum(direction, RuntimeWorldEditorDirection.None);
+        var specId = LegacyPortDirectionToSpecId(parsed);
+
+        if (specId.Value == 0UL)
+        {
+            return;
+        }
+
+        for (var i = 0; i < output.Count; i++)
+        {
+            if (output[i].Value == specId.Value)
+            {
+                return;
+            }
+        }
+
+        output.Add(specId);
+    }
+
+    private static GameplayEffectSpecId LegacyPortDirectionToSpecId(RuntimeWorldEditorDirection direction)
+    {
+        switch (direction)
+        {
+            case RuntimeWorldEditorDirection.Right:
+                return GameplayPortEffectSpecIds.Right;
+            case RuntimeWorldEditorDirection.Down:
+                return GameplayPortEffectSpecIds.Down;
+            case RuntimeWorldEditorDirection.Left:
+                return GameplayPortEffectSpecIds.Left;
+            case RuntimeWorldEditorDirection.Up:
+                return GameplayPortEffectSpecIds.Up;
+            default:
+                return new GameplayEffectSpecId { Value = 0UL };
+        }
+    }
+
+    public static void ApplyActiveSpecIds(EntityManager entityManager, Entity entity, IReadOnlyList<GameplayEffectSpecId> specIds, string label)
+    {
+        if (specIds == null || specIds.Count == 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < specIds.Count; i++)
+        {
+            var specId = specIds[i];
+            TryEnsurePortSpecRegistered(specId);
+
+            if (!GameplayEffectStaticSpecRegistry.TryGet(specId, out _))
+            {
+                GameplayPortDiagnostics.Log("layout apply skipped: spec=" + GameplayPortDiagnostics.Format(specId)
+                    + " target=" + GameplayPortDiagnostics.Format(entity)
+                    + " reason=unregistered label=" + (label ?? "")
+                    + "/" + specId.Value);
+                continue;
+            }
+
+            ApplyGameplayEffect(entityManager, entity, specId, (label ?? "") + "/" + specId.Value);
+        }
     }
 
     public static Color ColorForSlot(RuntimeWorldEditorSlot slot, float alpha)
@@ -1149,29 +1268,6 @@ public static class RuntimeWorldEditorUtility
         return entityManager.Exists(entity)
             && entityManager.HasComponent<RuntimeDebugFixtureTag>(entity)
             && entityManager.HasComponent<GridPosition>(entity);
-    }
-
-    private static void SetRuntimeEffect(EntityManager entityManager, Entity entity, RuntimeWorldEditorRuntimeEffectKind effectKind, RuntimeWorldEditorDirection direction)
-    {
-        var metadata = entityManager.HasComponent<RuntimeWorldEditorEntityMetadata>(entity)
-            ? entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(entity)
-            : new RuntimeWorldEditorEntityMetadata { Kind = ResolveKind(entityManager, entity) };
-        metadata.RuntimeEffectKind = effectKind;
-        metadata.PortDirection = effectKind == RuntimeWorldEditorRuntimeEffectKind.TemporaryPort ? direction : RuntimeWorldEditorDirection.None;
-
-        if (entityManager.HasComponent<RuntimeWorldEditorEntityMetadata>(entity))
-        {
-            entityManager.SetComponentData(entity, metadata);
-        }
-        else
-        {
-            entityManager.AddComponentData(entity, metadata);
-        }
-
-        if (effectKind == RuntimeWorldEditorRuntimeEffectKind.TemporaryPushable && !entityManager.HasComponent<PushableTag>(entity))
-        {
-            entityManager.AddComponentData(entity, new PushableTag());
-        }
     }
 
     private static void AddOrUpdateNodeView(EntityManager entityManager, Entity source)
@@ -1959,7 +2055,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
 
         if (GUILayout.Button("Save", GUILayout.Width(80f)))
         {
-            if (RuntimeWorldEditorUtility.SaveLayout(state.Selection, RuntimeWorldEditorUtility.LayoutDirectory(), saveName, out var path, out var reason))
+            if (RuntimeWorldEditorUtility.SaveLayout(entityManager, state.Selection, RuntimeWorldEditorUtility.LayoutDirectory(), saveName, out var path, out var reason))
             {
                 state.LastResult = "saved " + path;
             }

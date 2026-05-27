@@ -1,0 +1,29 @@
+{
+    "Name": "rr",
+    "Entries": [
+        {
+            "Kind": "PushBox",
+            "OffsetX": 2,
+            "OffsetY": 0,
+            "Direction": "Right",
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Left"
+        },
+        {
+            "Kind": "PushBox",
+            "OffsetX": 1,
+            "OffsetY": 0,
+            "Direction": "Right",
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Left"
+        },
+        {
+            "Kind": "PushBox",
+            "OffsetX": 0,
+            "OffsetY": 0,
+            "Direction": "Right",
+            "EffectKind": "TemporaryPort",
+            "PortDirection": "Left"
+        }
+    ]
+}
