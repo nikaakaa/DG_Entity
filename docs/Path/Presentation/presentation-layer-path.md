@@ -11,6 +11,7 @@ Presentation Layer 是 ECS 实体表现 materialization 层。它只消费 prese
 把 presentation cue 当作瞬时表现输入
 通过烘焙 prefab catalog 统一选择 node / relation 表现 prefab
 让 Runtime World Editor 的 debug node view 走同一套 materialization 链路
+为后续 presentation-only 插值复用通用 RuntimeEasing 数学采样
 ```
 
 它不解决：
@@ -23,6 +24,7 @@ Presentation Layer 是 ECS 实体表现 materialization 层。它只消费 prese
 不新增 EventBus
 不创建 GameObject proxy
 不保留 MovePushDebugPlaytestConsole 作为表现旁路
+不让 RuntimeEasing 改变当前 materialization 跳格行为
 ```
 
 ## 当前代码路径
@@ -46,6 +48,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：BehaviorPresentationNodeEmissionSystem 与 PresentationMaterializationSystem 需要在明确 tick / presentation 更新位置运行。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Presentation cue 应复用 TransientEventTag / TransientEventWriter / EventCleanupSystem，不新增 EventBus。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\math-utility-path.md：Presentation 后续插值可以复用 RuntimeEasing 进行 presentation-only 数值采样，但当前 materialization 仍保持跳格行为。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior / Service 侧复用 Presentation 输入契约，并通过 node emission 发出 `BehaviorPresentationNodeView`。
 
 ## 被谁依赖
@@ -66,9 +69,12 @@ GridPosition + GridPresenceTag + StableEntityId
 
 `PresentationMaterializationSystem` materialize node view 后会检查已有 `PresentationSource + PresentationNodeState`。如果 source 不存在、进入 PendingDestroy、不可用，或已经没有任何可用 `BehaviorPresentationNodeView` 指向该 source，它会销毁对应 node presentation，避免 Cleanup-only 删除后留下可见但不可选的 stale presentation。
 
+`RuntimeEasing` 当前只是可复用数学函数库。Presentation 还没有插值 state 或插值 system，所以 `PresentationMaterializationSystem` 仍然直接把 `GridPosition(x, y)` 映射到 `LocalTransform(x, 0, y)`。
+
 ## 测试清单
 
 ```text
+RuntimeEasingTests
 PresentationSystemTests
 BehaviorPresentationEmissionTests
 RuntimeWorldEditorTests

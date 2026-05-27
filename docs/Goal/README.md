@@ -46,6 +46,12 @@ docs/Goal/Domain/Relation/relation-graph-goal.md
 docs/Goal/Domain/Relation/body-goal.md
 ```
 
+当前 Infrastructure 目标：
+
+```text
+docs/Goal/Infrastructure/math-utility-goal.md
+```
+
 当前 Gameplay Service 目标：
 
 ```text
