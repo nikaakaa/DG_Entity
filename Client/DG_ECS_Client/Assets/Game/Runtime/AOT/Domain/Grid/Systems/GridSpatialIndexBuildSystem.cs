@@ -1,5 +1,7 @@
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 [UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
@@ -81,12 +83,18 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         CollectInputs();
         EnsureContainerCapacity(math.max(1, buildInputs.Length));
 
-        var result = GridSpatialIndexBuilder.Build(
-            buildInputs.AsArray(),
-            chunkSize,
-            cellOccupants,
-            chunkOccupants,
-            cellSummaries);
+        using var resultArray = new NativeArray<GridSpatialIndexBuildResult>(1, Allocator.TempJob);
+        new GridSpatialIndexBuildJob
+        {
+            Inputs = buildInputs.AsArray(),
+            ChunkSize = chunkSize,
+            CellOccupants = cellOccupants,
+            ChunkOccupants = chunkOccupants,
+            CellSummaries = cellSummaries,
+            Result = resultArray
+        }.Run();
+
+        var result = resultArray[0];
 
         state.ChunkSize = chunkSize;
         state.Version++;
@@ -270,6 +278,27 @@ public static class GridSpatialIndexBuilder
         }
 
         cellSummaries[record.Cell] = summary;
+    }
+}
+
+[BurstCompile]
+public struct GridSpatialIndexBuildJob : IJob
+{
+    [ReadOnly] public NativeArray<GridSpatialIndexBuildInput> Inputs;
+    public int ChunkSize;
+    public NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord> CellOccupants;
+    public NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord> ChunkOccupants;
+    public NativeParallelHashMap<GridCellKey, GridCellSummary> CellSummaries;
+    public NativeArray<GridSpatialIndexBuildResult> Result;
+
+    public void Execute()
+    {
+        Result[0] = GridSpatialIndexBuilder.Build(
+            Inputs,
+            ChunkSize,
+            CellOccupants,
+            ChunkOccupants,
+            CellSummaries);
     }
 }
 

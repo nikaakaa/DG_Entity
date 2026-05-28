@@ -86,25 +86,49 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
     {
         var requestEntity = outcome.RepresentativeRequestEntity;
         var request = EntityManager.GetComponentData<BehaviorRequest>(requestEntity);
-        var fromCells = new NativeList<int2>(Allocator.Temp);
-        var toCells = new NativeList<int2>(Allocator.Temp);
+        var memberInputs = new NativeList<BehaviorMovementPlanDraftMemberInput>(Allocator.Temp);
+        var effects = new NativeList<BehaviorMovementPlanDraftEffect>(Allocator.Temp);
+        var sources = new NativeList<BehaviorMovementPlanDraftSource>(Allocator.Temp);
 
         for (int i = 0; i < members.Length; i++)
         {
             var member = members[i];
+            var isAvailable = EntityLifecycle.CanUse(EntityManager, member);
+            var hasGridPosition = isAvailable && EntityManager.HasComponent<GridPosition>(member);
+            var fromCell = hasGridPosition
+                ? EntityManager.GetComponentData<GridPosition>(member).Value
+                : default;
 
-            if (!EntityLifecycle.CanUse(EntityManager, member)
-                || !EntityManager.HasComponent<GridPosition>(member))
+            memberInputs.Add(new BehaviorMovementPlanDraftMemberInput
             {
-                fromCells.Dispose();
-                toCells.Dispose();
-                FailRequest(requestEntity, tick, "MissingMemberGridPosition");
-                return false;
-            }
+                Member = member,
+                FromCell = fromCell,
+                ToCell = fromCell + outcome.Direction,
+                IsAvailable = isAvailable ? (byte)1 : (byte)0,
+                HasGridPosition = hasGridPosition ? (byte)1 : (byte)0
+            });
+        }
 
-            var fromCell = EntityManager.GetComponentData<GridPosition>(member).Value;
-            fromCells.Add(fromCell);
-            toCells.Add(fromCell + outcome.Direction);
+        CollectPlanSources(outcome.SubjectBody, requestEntity, request.RequestId, tick, sources);
+        var result = BehaviorMovementPlanDraftBuilder.Build(
+            new BehaviorMovementPlanDraftInput
+            {
+                Outcome = outcome,
+                PlanRequestId = request.RequestId,
+                PlanRequestEntity = requestEntity,
+                Tick = tick
+            },
+            memberInputs.AsArray(),
+            sources,
+            effects);
+
+        if (result.Status == BehaviorMovementPlanDraftStatus.MissingMemberGridPosition)
+        {
+            memberInputs.Dispose();
+            effects.Dispose();
+            sources.Dispose();
+            FailRequest(requestEntity, tick, "MissingMemberGridPosition");
+            return false;
         }
 
         var planId = BehaviorConsequenceGridDisplacementPlanWriter.CreatePlan(
@@ -115,16 +139,17 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
             outcome.StableSortKey,
             tick);
 
-        for (int i = 0; i < members.Length; i++)
+        for (int i = 0; i < effects.Length; i++)
         {
+            var effect = effects[i];
             BehaviorConsequenceGridDisplacementPlanWriter.AddGridDisplacementEffect(
                 EntityManager,
                 requestEntity,
                 planId,
                 request.RequestId,
-                members[i],
-                fromCells[i],
-                toCells[i]);
+                effect.Target,
+                effect.FromCell,
+                effect.ToCell);
         }
 
         BehaviorTraceWriter.Append(
@@ -134,12 +159,13 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
             BehaviorTraceStage.PlanBuild,
             BehaviorTraceKind.PlanProposed,
             detail: new FixedString64Bytes("GridDisplacement"),
-            targetEntity: members[0],
-            cell: toCells[0],
+            targetEntity: effects[0].Target,
+            cell: effects[0].ToCell,
             planId: planId);
-        AddPlanSources(outcome.SubjectBody, requestEntity, planId, request.RequestId, tick);
-        fromCells.Dispose();
-        toCells.Dispose();
+        ApplyPlanSources(requestEntity, outcome.SubjectBody, planId, request.RequestId, tick, sources);
+        memberInputs.Dispose();
+        effects.Dispose();
+        sources.Dispose();
         return true;
     }
 
@@ -153,48 +179,63 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
             new FixedString64Bytes(detail));
     }
 
-    private void AddPlanSources(
+    private void CollectPlanSources(
         Entity subjectBody,
         Entity representativeRequestEntity,
-        BehaviorConsequencePlanId planId,
         BehaviorRequestId planRequestId,
-        uint tick)
+        uint tick,
+        NativeList<BehaviorMovementPlanDraftSource> sources)
     {
         if (!EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody))
         {
             return;
         }
 
-        if (!EntityManager.HasBuffer<BehaviorConsequencePlanSource>(representativeRequestEntity))
-        {
-            EntityManager.AddBuffer<BehaviorConsequencePlanSource>(representativeRequestEntity);
-        }
+        var reductionSources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
 
-        var sources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
-
-        for (int i = 0; i < sources.Length; i++)
+        for (int i = 0; i < reductionSources.Length; i++)
         {
-            var source = sources[i];
+            var source = reductionSources[i];
 
             if (source.Tick != tick)
             {
                 continue;
             }
 
+            sources.Add(new BehaviorMovementPlanDraftSource
+            {
+                SourceRequestId = source.RequestId,
+                SourceRequestEntity = source.RequestEntity,
+                SourceRole = source.RequestEntity == representativeRequestEntity
+                    ? BehaviorConsequencePlanSourceRole.Representative
+                    : BehaviorConsequencePlanSourceRole.Associated
+            });
+        }
+    }
+
+    private void ApplyPlanSources(
+        Entity representativeRequestEntity,
+        Entity subjectBody,
+        BehaviorConsequencePlanId planId,
+        BehaviorRequestId planRequestId,
+        uint tick,
+        NativeList<BehaviorMovementPlanDraftSource> sources)
+    {
+        for (int i = 0; i < sources.Length; i++)
+        {
+            var source = sources[i];
             BehaviorConsequenceGridDisplacementPlanWriter.AddSource(
                 EntityManager,
                 representativeRequestEntity,
                 planId,
                 planRequestId,
-                source.RequestId,
-                source.RequestEntity,
+                source.SourceRequestId,
+                source.SourceRequestEntity,
                 tick,
-                source.RequestEntity == representativeRequestEntity
-                    ? BehaviorConsequencePlanSourceRole.Representative
-                    : BehaviorConsequencePlanSourceRole.Associated);
+                source.SourceRole);
             BehaviorTraceWriter.Append(
                 EntityManager,
-                source.RequestEntity,
+                source.SourceRequestEntity,
                 tick,
                 BehaviorTraceStage.PlanBuild,
                 BehaviorTraceKind.SourceAssociated,
@@ -237,5 +278,47 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
         }
 
         return false;
+    }
+}
+
+public static class BehaviorMovementPlanDraftBuilder
+{
+    public static BehaviorMovementPlanDraftResult Build(
+        BehaviorMovementPlanDraftInput input,
+        NativeArray<BehaviorMovementPlanDraftMemberInput> members,
+        NativeList<BehaviorMovementPlanDraftSource> sources,
+        NativeList<BehaviorMovementPlanDraftEffect> effects)
+    {
+        effects.Clear();
+
+        for (int i = 0; i < members.Length; i++)
+        {
+            var member = members[i];
+
+            if (member.IsAvailable == 0 || member.HasGridPosition == 0)
+            {
+                return new BehaviorMovementPlanDraftResult
+                {
+                    Status = BehaviorMovementPlanDraftStatus.MissingMemberGridPosition
+                };
+            }
+        }
+
+        for (int i = 0; i < members.Length; i++)
+        {
+            var member = members[i];
+
+            effects.Add(new BehaviorMovementPlanDraftEffect
+            {
+                Target = member.Member,
+                FromCell = member.FromCell,
+                ToCell = member.ToCell
+            });
+        }
+
+        return new BehaviorMovementPlanDraftResult
+        {
+            Status = BehaviorMovementPlanDraftStatus.Created
+        };
     }
 }

@@ -97,6 +97,17 @@ Relation Update -> BodySource grant request / release / resolution、Relation Pr
 Presentation Read -> BehaviorPresentationNodeEmissionSystem、PresentationMaterializationSystem
 ```
 
+DOTS / Burst-friendly hot path 改造只允许在既有 stage 内部拆 collect / decide / apply：
+
+```text
+GridSpatialIndexBuildSystem 仍属于 TickPipeline 授权的 GridSpatialIndex rebuild 路径
+BehaviorMovementContributionReducerSystem 仍属于 BehaviorConsequenceReduceSystemGroup
+BehaviorMovementSolveSystem 仍属于 BehaviorConsequenceRuleSystemGroup
+BehaviorMovementPlanBuildSystem 仍属于 BehaviorConsequencePlanBuildSystemGroup
+```
+
+decider / job 只消费 collect 阶段采样出的 unmanaged input；ECS buffer / component / terminal / Trace 写入仍停留在原 system 的 apply 阶段。本改造不新增 Gameplay pipeline stage、Motion layer、EventBus、singleton authority snapshot 或 alternate Commit path。
+
 ## 允许链路
 
 ```text
@@ -157,6 +168,10 @@ BehaviorConsequencePlan_ResolveAndArbitrationDoNotWriteAuthorityFacts
 BehaviorCommit_DoesNotWriteUnrelatedAuthorityFacts
 PresentationCue_DisplacementCueDoesNotWriteDomainFacts
 PresentationMaterialization_DoesNotReadTreeGraphOrBodyDirectly
+GridSpatialIndexBuildJob_MatchesBuilderOutput
+MovementReductionDecider_ReducesSameDirectionAndSelectsRepresentative
+MovementSolveDecider_UsesSampledBlockerSemantics
+BehaviorMovementPlanDraftBuilder_CreatesEffectsAndSourcesWithoutWritingEcs
 ```
 
 ## 手动端到端验证

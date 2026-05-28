@@ -44,6 +44,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/DG_ECS_Client.EditMode.Tests.asmdef
 ## 当前约束
 
 ```text
+DG_ECS_Client.ECS asmdef 显式引用 Unity.Burst。
 DG_ECS_Client.ECS asmdef 显式引用 Unity.Collections。
 DG_ECS_Client.ECS asmdef 显式引用 Unity.Entities。
 DG_ECS_Client.ECS asmdef 显式引用 Unity.Mathematics。

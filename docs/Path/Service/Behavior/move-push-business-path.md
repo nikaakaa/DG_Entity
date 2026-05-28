@@ -189,6 +189,15 @@ BehaviorConsequenceDownstreamRequestSystemGroup
 
 `BehaviorMovePushMovementContributionSystem` 必须读取当前 tick 的 `BehaviorConsequenceReady`。Move / Push 不直接把具体系统挂到 `BehaviorConsequenceResolveSystemGroup` 根组，也不自建 request gate / event queue。
 
+DOTS hot path 改造后，Move / Push 仍只负责两个具体业务点：
+
+```text
+MovePush declaration / producer -> 写 BehaviorGridDisplacementInput 与 BehaviorMovementContribution
+MovePush blocked-by-pushable handler -> 根据 Movement Core 的 BlockedByPushable outcome 创建 ready tick PushRequest
+```
+
+Movement contribution 的 reduction、blocker solve、plan draft 由 Movement Core / Grid 的 collect-decide-apply 边界处理。MovePush 不直接访问这些 decider 的内部 snapshot，也不新增 Motion path、EventBus 或 private Commit。
+
 同 Body 同 tick 多 movement source：
 
 ```text
@@ -273,6 +282,9 @@ SameBodySameTickSameDirectionContributionsCreateOnePlanAndCommitCompletesSources
 SameBodyOpposingContributionsNeutralizeWithoutPlan
 SameBodyPerpendicularContributionsAreUnresolvedWithoutDiagonalWinner
 MovementCorePushableOutcomeDoesNotCreatePushRequestUntilMovePushHandlerRuns
+MovementReductionDecider_ReducesSameDirectionAndSelectsRepresentative
+MovementSolveDecider_UsesSampledBlockerSemantics
+BehaviorMovementPlanDraftBuilder_CreatesEffectsAndSourcesWithoutWritingEcs
 PresentationBodyAnimationTests
 RequestCoreFolderDoesNotContainMovePushSpecificImplementation
 MovementCoreFolderDoesNotContainMovePushSpecificImplementation

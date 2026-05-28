@@ -66,82 +66,113 @@ public partial class BehaviorMovementSolveSystem : SystemBase
 
     private void SolveReduction(Entity subjectBody, BehaviorMovementReduction reduction, uint tick)
     {
-        if (reduction.Status == BehaviorMovementReductionStatus.Neutralized)
+        using var members = new NativeList<Entity>(Allocator.Temp);
+        using var memberSnapshots = new NativeList<BehaviorMovementSolveMemberSnapshot>(Allocator.Temp);
+        using var blockerSnapshots = new NativeList<BehaviorMovementSolveBlockerSnapshot>(Allocator.Temp);
+        using var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
+        var input = CollectSolveInput(subjectBody, reduction, tick, members, memberSnapshots, blockerSnapshots);
+        var decision = BehaviorMovementSolveDecider.Decide(
+            input,
+            memberSnapshots.AsArray(),
+            blockerSnapshots.AsArray(),
+            tick,
+            pushableBlockers);
+
+        if (decision.Status == BehaviorMovementSolveOutcomeStatus.BlockedByPushable)
         {
-            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.Neutralized, Entity.Null, tick);
-            return;
+            WriteBlockerBuffer(subjectBody, pushableBlockers);
         }
 
-        if (reduction.Status == BehaviorMovementReductionStatus.Unresolved)
+        SetOutcome(subjectBody, reduction, decision.Status, decision.TraceTargetBlocker, tick);
+
+        if (decision.TerminalDetail != BehaviorMovementSolveTerminalDetail.None)
         {
-            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.Unresolved, Entity.Null, tick);
-            return;
+            TerminalSources(
+                subjectBody,
+                tick,
+                ToTerminalResultKind(decision.Status),
+                ToTraceReason(decision.Status),
+                ToTerminalDetail(decision.TerminalDetail));
         }
+    }
+
+    private BehaviorMovementSolveInput CollectSolveInput(
+        Entity subjectBody,
+        BehaviorMovementReduction reduction,
+        uint tick,
+        NativeList<Entity> members,
+        NativeList<BehaviorMovementSolveMemberSnapshot> memberSnapshots,
+        NativeList<BehaviorMovementSolveBlockerSnapshot> blockerSnapshots)
+    {
+        var input = new BehaviorMovementSolveInput
+        {
+            SubjectBody = subjectBody,
+            Reduction = reduction,
+            CanTranslate = 1,
+            HasGridSpatialIndex = 1
+        };
 
         if (reduction.Status != BehaviorMovementReductionStatus.Resolved
             || math.all(reduction.Direction == int2.zero)
             || reduction.Strength <= 0)
         {
-            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.Invalid, Entity.Null, tick);
-            TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "InvalidMovementReduction");
-            return;
+            return input;
         }
 
-        if (!TryCollectMembers(subjectBody, out var members))
+        if (!TryCollectMembers(subjectBody, members))
         {
-            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.Invalid, Entity.Null, tick);
-            TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "MissingResolvedBody");
-            return;
+            return input;
         }
 
+        input.HasResolvedBody = 1;
         var movementQuery = new MovementCapabilityQuery(EntityManager);
+        input.CanTranslate = movementQuery.CanTranslate(subjectBody) ? (byte)1 : (byte)0;
 
-        if (!movementQuery.CanTranslate(subjectBody))
+        if (input.CanTranslate == 0)
         {
-            members.Dispose();
-            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.BlockedByObstacle, Entity.Null, tick);
-            TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "TranslationLocked");
-            return;
+            return input;
         }
-
-        var fromCells = new NativeList<int2>(Allocator.Temp);
-        var toCells = new NativeList<int2>(Allocator.Temp);
 
         for (int i = 0; i < members.Length; i++)
         {
             var member = members[i];
+            var isAvailable = EntityLifecycle.CanUse(EntityManager, member);
+            var hasGridPosition = isAvailable && EntityManager.HasComponent<GridPosition>(member);
+            var fromCell = hasGridPosition
+                ? EntityManager.GetComponentData<GridPosition>(member).Value
+                : default;
 
-            if (!EntityLifecycle.CanUse(EntityManager, member)
-                || !EntityManager.HasComponent<GridPosition>(member))
+            memberSnapshots.Add(new BehaviorMovementSolveMemberSnapshot
             {
-                members.Dispose();
-                fromCells.Dispose();
-                toCells.Dispose();
-                SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.Invalid, Entity.Null, tick);
-                TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "MissingMemberGridPosition");
-                return;
-            }
-
-            var fromCell = EntityManager.GetComponentData<GridPosition>(member).Value;
-            fromCells.Add(fromCell);
-            toCells.Add(fromCell + reduction.Direction);
+                Member = member,
+                FromCell = fromCell,
+                ToCell = fromCell + reduction.Direction,
+                IsAvailable = isAvailable ? (byte)1 : (byte)0,
+                HasGridPosition = hasGridPosition ? (byte)1 : (byte)0
+            });
         }
 
-        var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
-        var seenBlockerBodies = new NativeList<Entity>(Allocator.Temp);
-
-        for (int i = 0; i < members.Length; i++)
+        if (HasMissingMemberGridPosition(memberSnapshots))
         {
-            if (!TryFindExternalBlockerAt(toCells[i], members, out var blocker))
+            return input;
+        }
+
+        var spatialIndex = World.GetExistingSystemManaged<GridSpatialIndexBuildSystem>();
+
+        if (spatialIndex == null)
+        {
+            input.HasGridSpatialIndex = 0;
+            return input;
+        }
+
+        for (int i = 0; i < memberSnapshots.Length; i++)
+        {
+            var member = memberSnapshots[i];
+
+            if (!TryFindExternalBlockerAt(spatialIndex, member.ToCell, members, out var blocker))
             {
-                members.Dispose();
-                fromCells.Dispose();
-                toCells.Dispose();
-                pushableBlockers.Dispose();
-                seenBlockerBodies.Dispose();
-                SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.Invalid, Entity.Null, tick);
-                TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "MissingGridSpatialIndex");
-                return;
+                input.HasGridSpatialIndex = 0;
+                return input;
             }
 
             if (blocker == Entity.Null)
@@ -150,49 +181,16 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             }
 
             var blockerBody = ResolveBlockerBody(blocker);
-
-            if (!movementQuery.CanBePushed(blocker, blockerBody))
-            {
-                members.Dispose();
-                fromCells.Dispose();
-                toCells.Dispose();
-                pushableBlockers.Dispose();
-                seenBlockerBodies.Dispose();
-                SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.BlockedByObstacle, blocker, tick);
-                TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "ExternalGridBlocker");
-                return;
-            }
-
-            if (Contains(seenBlockerBodies, blockerBody))
-            {
-                continue;
-            }
-
-            seenBlockerBodies.Add(blockerBody);
-            pushableBlockers.Add(new BehaviorMovementSolveBlocker
+            blockerSnapshots.Add(new BehaviorMovementSolveBlockerSnapshot
             {
                 Blocker = blocker,
                 BlockerBody = blockerBody,
-                Cell = toCells[i],
-                Tick = tick
+                Cell = member.ToCell,
+                CanBePushed = movementQuery.CanBePushed(blocker, blockerBody) ? (byte)1 : (byte)0
             });
         }
 
-        if (pushableBlockers.Length > 0)
-        {
-            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.BlockedByPushable, pushableBlockers[0].Blocker, tick);
-            WriteBlockerBuffer(subjectBody, pushableBlockers);
-        }
-        else
-        {
-            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.CanMove, Entity.Null, tick);
-        }
-
-        members.Dispose();
-        fromCells.Dispose();
-        toCells.Dispose();
-        pushableBlockers.Dispose();
-        seenBlockerBodies.Dispose();
+        return input;
     }
 
     private Entity ResolveBlockerBody(Entity blocker)
@@ -223,15 +221,11 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
     }
 
-    private bool TryCollectMembers(Entity subjectBody, out NativeList<Entity> members)
+    private bool TryCollectMembers(Entity subjectBody, NativeList<Entity> members)
     {
-        members = new NativeList<Entity>(Allocator.Temp);
-
         if (!EntityLifecycle.CanUse(EntityManager, subjectBody)
             || !EntityManager.HasBuffer<BodyMember>(subjectBody))
         {
-            members.Dispose();
-            members = default;
             return false;
         }
 
@@ -247,15 +241,16 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             return true;
         }
 
-        members.Dispose();
-        members = default;
         return false;
     }
 
-    private bool TryFindExternalBlockerAt(int2 cell, NativeList<Entity> members, out Entity blocker)
+    private bool TryFindExternalBlockerAt(
+        GridSpatialIndexBuildSystem spatialIndex,
+        int2 cell,
+        NativeList<Entity> members,
+        out Entity blocker)
     {
         blocker = Entity.Null;
-        var spatialIndex = World.GetExistingSystemManaged<GridSpatialIndexBuildSystem>();
 
         if (spatialIndex == null)
         {
@@ -283,6 +278,19 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
 
         return true;
+    }
+
+    private static bool HasMissingMemberGridPosition(NativeList<BehaviorMovementSolveMemberSnapshot> members)
+    {
+        for (int i = 0; i < members.Length; i++)
+        {
+            if (members[i].IsAvailable == 0 || members[i].HasGridPosition == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void SetOutcome(
@@ -437,6 +445,40 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
     }
 
+    private static BehaviorResultKind ToTerminalResultKind(BehaviorMovementSolveOutcomeStatus status)
+    {
+        switch (status)
+        {
+            case BehaviorMovementSolveOutcomeStatus.BlockedByObstacle:
+            case BehaviorMovementSolveOutcomeStatus.BlockedByPushable:
+            case BehaviorMovementSolveOutcomeStatus.Neutralized:
+                return BehaviorResultKind.Blocked;
+            default:
+                return BehaviorResultKind.Failed;
+        }
+    }
+
+    private static string ToTerminalDetail(BehaviorMovementSolveTerminalDetail detail)
+    {
+        switch (detail)
+        {
+            case BehaviorMovementSolveTerminalDetail.InvalidMovementReduction:
+                return "InvalidMovementReduction";
+            case BehaviorMovementSolveTerminalDetail.MissingResolvedBody:
+                return "MissingResolvedBody";
+            case BehaviorMovementSolveTerminalDetail.TranslationLocked:
+                return "TranslationLocked";
+            case BehaviorMovementSolveTerminalDetail.MissingMemberGridPosition:
+                return "MissingMemberGridPosition";
+            case BehaviorMovementSolveTerminalDetail.MissingGridSpatialIndex:
+                return "MissingGridSpatialIndex";
+            case BehaviorMovementSolveTerminalDetail.ExternalGridBlocker:
+                return "ExternalGridBlocker";
+            default:
+                return string.Empty;
+        }
+    }
+
     private static void AddUnique(NativeList<Entity> members, Entity member)
     {
         if (!Contains(members, member))
@@ -450,6 +492,131 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         for (int i = 0; i < members.Length; i++)
         {
             if (members[i] == member)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+public static class BehaviorMovementSolveDecider
+{
+    public static BehaviorMovementSolveDecision Decide(
+        BehaviorMovementSolveInput input,
+        NativeArray<BehaviorMovementSolveMemberSnapshot> members,
+        NativeArray<BehaviorMovementSolveBlockerSnapshot> blockers,
+        uint tick,
+        NativeList<BehaviorMovementSolveBlocker> pushableBlockers)
+    {
+        pushableBlockers.Clear();
+        var reduction = input.Reduction;
+
+        if (reduction.Status == BehaviorMovementReductionStatus.Neutralized)
+        {
+            return Decision(BehaviorMovementSolveOutcomeStatus.Neutralized);
+        }
+
+        if (reduction.Status == BehaviorMovementReductionStatus.Unresolved)
+        {
+            return Decision(BehaviorMovementSolveOutcomeStatus.Unresolved);
+        }
+
+        if (reduction.Status != BehaviorMovementReductionStatus.Resolved
+            || math.all(reduction.Direction == int2.zero)
+            || reduction.Strength <= 0)
+        {
+            return Decision(
+                BehaviorMovementSolveOutcomeStatus.Invalid,
+                BehaviorMovementSolveTerminalDetail.InvalidMovementReduction);
+        }
+
+        if (input.HasResolvedBody == 0)
+        {
+            return Decision(
+                BehaviorMovementSolveOutcomeStatus.Invalid,
+                BehaviorMovementSolveTerminalDetail.MissingResolvedBody);
+        }
+
+        if (input.CanTranslate == 0)
+        {
+            return Decision(
+                BehaviorMovementSolveOutcomeStatus.BlockedByObstacle,
+                BehaviorMovementSolveTerminalDetail.TranslationLocked);
+        }
+
+        for (int i = 0; i < members.Length; i++)
+        {
+            if (members[i].IsAvailable == 0 || members[i].HasGridPosition == 0)
+            {
+                return Decision(
+                    BehaviorMovementSolveOutcomeStatus.Invalid,
+                    BehaviorMovementSolveTerminalDetail.MissingMemberGridPosition);
+            }
+        }
+
+        if (input.HasGridSpatialIndex == 0)
+        {
+            return Decision(
+                BehaviorMovementSolveOutcomeStatus.Invalid,
+                BehaviorMovementSolveTerminalDetail.MissingGridSpatialIndex);
+        }
+
+        for (int i = 0; i < blockers.Length; i++)
+        {
+            var blocker = blockers[i];
+
+            if (blocker.Blocker == Entity.Null)
+            {
+                continue;
+            }
+
+            if (blocker.CanBePushed == 0)
+            {
+                return Decision(
+                    BehaviorMovementSolveOutcomeStatus.BlockedByObstacle,
+                    BehaviorMovementSolveTerminalDetail.ExternalGridBlocker,
+                    blocker.Blocker);
+            }
+
+            if (ContainsBlockerBody(pushableBlockers, blocker.BlockerBody))
+            {
+                continue;
+            }
+
+            pushableBlockers.Add(new BehaviorMovementSolveBlocker
+            {
+                Blocker = blocker.Blocker,
+                BlockerBody = blocker.BlockerBody,
+                Cell = blocker.Cell,
+                Tick = tick
+            });
+        }
+
+        return pushableBlockers.Length > 0
+            ? Decision(BehaviorMovementSolveOutcomeStatus.BlockedByPushable, traceTargetBlocker: pushableBlockers[0].Blocker)
+            : Decision(BehaviorMovementSolveOutcomeStatus.CanMove);
+    }
+
+    private static BehaviorMovementSolveDecision Decision(
+        BehaviorMovementSolveOutcomeStatus status,
+        BehaviorMovementSolveTerminalDetail terminalDetail = BehaviorMovementSolveTerminalDetail.None,
+        Entity traceTargetBlocker = default)
+    {
+        return new BehaviorMovementSolveDecision
+        {
+            Status = status,
+            TerminalDetail = terminalDetail,
+            TraceTargetBlocker = traceTargetBlocker
+        };
+    }
+
+    private static bool ContainsBlockerBody(NativeList<BehaviorMovementSolveBlocker> blockers, Entity body)
+    {
+        for (int i = 0; i < blockers.Length; i++)
+        {
+            if (blockers[i].BlockerBody == body)
             {
                 return true;
             }

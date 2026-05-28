@@ -1,6 +1,8 @@
 using NUnit.Framework;
+using System;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 public sealed class GridSpatialIndexTests
@@ -76,6 +78,68 @@ public sealed class GridSpatialIndexTests
         Assert.That(summary.OccupantCount, Is.EqualTo(1));
         Assert.That(summary.BlockerCount, Is.EqualTo(1));
         inputs.Dispose();
+    }
+
+    [Test]
+    public void GridSpatialIndexBuildJob_MatchesBuilderOutput()
+    {
+        var inputs = new NativeArray<GridSpatialIndexBuildInput>(2, Allocator.TempJob);
+        using var builderCellOccupants = new NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord>(2, Allocator.TempJob);
+        using var builderChunkOccupants = new NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord>(2, Allocator.TempJob);
+        using var builderCellSummaries = new NativeParallelHashMap<GridCellKey, GridCellSummary>(2, Allocator.TempJob);
+        using var jobCellOccupants = new NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord>(2, Allocator.TempJob);
+        using var jobChunkOccupants = new NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord>(2, Allocator.TempJob);
+        using var jobCellSummaries = new NativeParallelHashMap<GridCellKey, GridCellSummary>(2, Allocator.TempJob);
+        using var jobResult = new NativeArray<GridSpatialIndexBuildResult>(1, Allocator.TempJob);
+
+        inputs[0] = new GridSpatialIndexBuildInput
+        {
+            Entity = new Entity { Index = 10, Version = 1 },
+            Cell = new int2(-1, -33),
+            Layer = 1,
+            StableEntityId = 30,
+            IsBlocker = 1
+        };
+        inputs[1] = new GridSpatialIndexBuildInput
+        {
+            Entity = new Entity { Index = 11, Version = 1 },
+            Cell = new int2(33, 2),
+            Layer = 0,
+            StableEntityId = 20
+        };
+
+        var builderResult = GridSpatialIndexBuilder.Build(
+            inputs,
+            32,
+            builderCellOccupants,
+            builderChunkOccupants,
+            builderCellSummaries);
+        new GridSpatialIndexBuildJob
+        {
+            Inputs = inputs,
+            ChunkSize = 32,
+            CellOccupants = jobCellOccupants,
+            ChunkOccupants = jobChunkOccupants,
+            CellSummaries = jobCellSummaries,
+            Result = jobResult
+        }.Run();
+
+        Assert.That(jobResult[0].OccupantCount, Is.EqualTo(builderResult.OccupantCount));
+        Assert.That(jobResult[0].CellCount, Is.EqualTo(builderResult.CellCount));
+        Assert.That(jobCellSummaries.TryGetValue(GridSpatialIndexKeys.ToCellKey(new int2(-1, -33)), out var jobSummary), Is.True);
+        Assert.That(builderCellSummaries.TryGetValue(GridSpatialIndexKeys.ToCellKey(new int2(-1, -33)), out var builderSummary), Is.True);
+        Assert.That(jobSummary.BlockerCount, Is.EqualTo(builderSummary.BlockerCount));
+        Assert.That(jobChunkOccupants.TryGetFirstValue(new GridChunkKey { Value = new int2(-1, -2) }, out var jobChunkRecord, out _), Is.True);
+        Assert.That(builderChunkOccupants.TryGetFirstValue(new GridChunkKey { Value = new int2(-1, -2) }, out var builderChunkRecord, out _), Is.True);
+        Assert.That(jobChunkRecord.Entity, Is.EqualTo(builderChunkRecord.Entity));
+        Assert.That(jobChunkRecord.LocalCell, Is.EqualTo(builderChunkRecord.LocalCell));
+        inputs.Dispose();
+    }
+
+    [Test]
+    public void GridSpatialIndexBuildJob_IsBurstCompileMarked()
+    {
+        Assert.That(HasAttribute<GridSpatialIndexBuildJob>("BurstCompileAttribute"), Is.True);
     }
 
     [Test]
@@ -431,5 +495,20 @@ public sealed class GridSpatialIndexTests
         using var query = entityManager.CreateEntityQuery(typeof(T));
         using var entities = query.ToEntityArray(Allocator.Temp);
         return entities.Length;
+    }
+
+    private static bool HasAttribute<T>(string attributeName)
+    {
+        var attributes = Attribute.GetCustomAttributes(typeof(T));
+
+        for (int i = 0; i < attributes.Length; i++)
+        {
+            if (attributes[i].GetType().Name == attributeName)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

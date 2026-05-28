@@ -71,11 +71,11 @@ GridSpatialIndexBuildSystem
 ```text
 ECS fact collect
 -> GridSpatialIndexBuildInput[]
--> GridSpatialIndexBuilder.Build
+-> GridSpatialIndexBuildJob / GridSpatialIndexBuilder.Build
 -> publish GridSpatialIndexState
 ```
 
-本阶段不是 Burst / IJobChunk 迁移；只是把计算段从 `EntityManager` 访问中拆出来，方便后续独立 job 化。
+`GridSpatialIndexBuildJob` 是 `[BurstCompile] IJob` 入口，同步 `Run()` 在当前 rebuild 阶段内执行；本阶段不是全量 `IJobChunk` / 并行调度迁移，不新增 scheduler 或 tick stage。
 
 索引容器仍是：
 
@@ -96,12 +96,12 @@ TickPipelineEvent 授权
 -> 缺少 GridLayer 时使用 layer 0
 -> 读取 GridBlockerTag 生成 blocker flag
 -> 收集 GridSpatialIndexBuildInput
--> GridSpatialIndexBuilder 计算 cell key / chunk key / local cell
+-> GridSpatialIndexBuildJob 调用 GridSpatialIndexBuilder 计算 cell key / chunk key / local cell
 -> builder 写入 cell occupants、chunk occupants 和 cell summary
 -> 更新 GridSpatialIndexState.Version / OccupantCount / CellCount
 ```
 
-Build system 只负责 ECS fact collect 与 state publish。`GridSpatialIndexBuilder` 不访问 `EntityManager`，不读取或写入 `GridPosition` / `GridPresenceTag` / `GridBlockerTag` / `GridLayer` / `StableEntityId` 等 ECS 事实组件。
+Build system 只负责 ECS fact collect 与 state publish。`GridSpatialIndexBuildJob` / `GridSpatialIndexBuilder` 只消费 unmanaged input 与 Native 容器，不访问 `EntityManager`，不读取或写入 `GridPosition` / `GridPresenceTag` / `GridBlockerTag` / `GridLayer` / `StableEntityId` 等 ECS 事实组件。
 
 Build system 和 builder 都不写 `GridPosition`，不处理 move / push / rebound / plan arbitration / commit，也不创建 `BehaviorResult` 或 transient event。
 
@@ -238,6 +238,8 @@ GridSpatialIndex_EmptyRebuildClearsPreviousRecords
 GridSpatialIndex_DoesNotWriteGridPosition
 GridSpatialIndex_WaitsWithoutAuthorizedTickPipelineEvent
 GridSpatialIndexBuilder_BuildsCellChunkAndSummaryFromInputs
+GridSpatialIndexBuildJob_MatchesBuilderOutput
+GridSpatialIndexBuildJob_IsBurstCompileMarked
 GridSpatialIndexBuilder_BlockerSummaryDoesNotRequireEnumeratingOccupants
 BehaviorConsequencePlan_ExternalBlockerMarksBlockedTerminal
 BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement

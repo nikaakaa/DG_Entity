@@ -33,11 +33,7 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
             }
 
             var contributions = EntityManager.GetBuffer<BehaviorMovementContribution>(subjectBody);
-            var right = 0;
-            var up = 0;
-            BehaviorMovementContribution representative = default;
-            var hasRepresentative = false;
-            var currentSources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+            var inputs = new NativeList<BehaviorMovementReductionInput>(Allocator.Temp);
 
             for (int j = 0; j < contributions.Length; j++)
             {
@@ -48,25 +44,28 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
                     continue;
                 }
 
-                if (!hasRepresentative || IsBetterContribution(contribution, representative))
-                {
-                    representative = contribution;
-                    hasRepresentative = true;
-                }
-
-                right += contribution.Direction.x * contribution.Strength;
-                up += contribution.Direction.y * contribution.Strength;
-                currentSources.Add(new BehaviorMovementReductionSource
+                inputs.Add(new BehaviorMovementReductionInput
                 {
                     RequestId = contribution.RequestId,
                     RequestEntity = contribution.SourceRequestEntity,
-                    SubjectBody = subjectBody,
-                    Tick = tick
+                    Direction = contribution.Direction,
+                    Strength = contribution.Strength,
+                    Tick = contribution.Tick,
+                    Priority = contribution.Priority,
+                    StableSortKey = contribution.StableSortKey
                 });
             }
 
-            if (!hasRepresentative)
+            var currentSources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+
+            if (!BehaviorMovementReductionDecider.TryDecide(
+                    inputs.AsArray(),
+                    subjectBody,
+                    tick,
+                    out var reduction,
+                    currentSources))
             {
+                inputs.Dispose();
                 currentSources.Dispose();
                 continue;
             }
@@ -79,8 +78,8 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
                 sources.Add(currentSources[j]);
             }
 
+            inputs.Dispose();
             currentSources.Dispose();
-            var reduction = BuildReduction(subjectBody, tick, right, up, representative);
             EnsureReductionBuffer(subjectBody).Add(reduction);
             BehaviorTraceWriter.Append(
                 EntityManager,
@@ -118,50 +117,6 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
         }
 
         return EntityManager.GetComponentData<BehaviorMovementReductionGenerated>(subjectBody).Tick != tick;
-    }
-
-    private BehaviorMovementReduction BuildReduction(
-        Entity subjectBody,
-        uint tick,
-        int right,
-        int up,
-        BehaviorMovementContribution representative)
-    {
-        var direction = int2.zero;
-        var strength = 0;
-        var status = BehaviorMovementReductionStatus.Resolved;
-
-        if (right == 0 && up == 0)
-        {
-            status = BehaviorMovementReductionStatus.Neutralized;
-        }
-        else if (right != 0 && up != 0)
-        {
-            status = BehaviorMovementReductionStatus.Unresolved;
-        }
-        else if (right != 0)
-        {
-            direction = new int2(math.sign(right), 0);
-            strength = math.abs(right);
-        }
-        else
-        {
-            direction = new int2(0, math.sign(up));
-            strength = math.abs(up);
-        }
-
-        return new BehaviorMovementReduction
-        {
-            SubjectBody = subjectBody,
-            Direction = direction,
-            Strength = strength,
-            Status = status,
-            Tick = tick,
-            RepresentativeRequestId = representative.RequestId,
-            RepresentativeRequestEntity = representative.SourceRequestEntity,
-            Priority = representative.Priority,
-            StableSortKey = representative.StableSortKey
-        };
     }
 
     private DynamicBuffer<BehaviorMovementReduction> EnsureReductionBuffer(Entity subjectBody)
@@ -248,7 +203,115 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
             new FixedString64Bytes(detail));
     }
 
-    private static bool IsBetterContribution(BehaviorMovementContribution left, BehaviorMovementContribution right)
+    private uint ReadSimulationTick()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            return 0;
+        }
+
+        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+    }
+}
+
+public static class BehaviorMovementReductionDecider
+{
+    public static bool TryDecide(
+        NativeArray<BehaviorMovementReductionInput> inputs,
+        Entity subjectBody,
+        uint tick,
+        out BehaviorMovementReduction reduction,
+        NativeList<BehaviorMovementReductionSource> sources)
+    {
+        sources.Clear();
+        var right = 0;
+        var up = 0;
+        BehaviorMovementReductionInput representative = default;
+        var hasRepresentative = false;
+
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            var input = inputs[i];
+
+            if (input.Tick != tick)
+            {
+                continue;
+            }
+
+            if (!hasRepresentative || IsBetterInput(input, representative))
+            {
+                representative = input;
+                hasRepresentative = true;
+            }
+
+            right += input.Direction.x * input.Strength;
+            up += input.Direction.y * input.Strength;
+            sources.Add(new BehaviorMovementReductionSource
+            {
+                RequestId = input.RequestId,
+                RequestEntity = input.RequestEntity,
+                SubjectBody = subjectBody,
+                Tick = tick
+            });
+        }
+
+        if (!hasRepresentative)
+        {
+            reduction = default;
+            return false;
+        }
+
+        reduction = BuildReduction(subjectBody, tick, right, up, representative);
+        return true;
+    }
+
+    private static BehaviorMovementReduction BuildReduction(
+        Entity subjectBody,
+        uint tick,
+        int right,
+        int up,
+        BehaviorMovementReductionInput representative)
+    {
+        var direction = int2.zero;
+        var strength = 0;
+        var status = BehaviorMovementReductionStatus.Resolved;
+
+        if (right == 0 && up == 0)
+        {
+            status = BehaviorMovementReductionStatus.Neutralized;
+        }
+        else if (right != 0 && up != 0)
+        {
+            status = BehaviorMovementReductionStatus.Unresolved;
+        }
+        else if (right != 0)
+        {
+            direction = new int2(math.sign(right), 0);
+            strength = math.abs(right);
+        }
+        else
+        {
+            direction = new int2(0, math.sign(up));
+            strength = math.abs(up);
+        }
+
+        return new BehaviorMovementReduction
+        {
+            SubjectBody = subjectBody,
+            Direction = direction,
+            Strength = strength,
+            Status = status,
+            Tick = tick,
+            RepresentativeRequestId = representative.RequestId,
+            RepresentativeRequestEntity = representative.RequestEntity,
+            Priority = representative.Priority,
+            StableSortKey = representative.StableSortKey
+        };
+    }
+
+    private static bool IsBetterInput(BehaviorMovementReductionInput left, BehaviorMovementReductionInput right)
     {
         if (left.Priority != right.Priority)
         {
@@ -266,17 +329,5 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
         }
 
         return left.RequestId.LocalSequence < right.RequestId.LocalSequence;
-    }
-
-    private uint ReadSimulationTick()
-    {
-        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
-
-        if (query.IsEmptyIgnoreFilter)
-        {
-            return 0;
-        }
-
-        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
     }
 }

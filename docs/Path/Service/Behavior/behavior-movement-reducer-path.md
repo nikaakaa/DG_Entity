@@ -88,6 +88,16 @@ BehaviorMovementReductionSource
 BehaviorMovementReductionGenerated
 BehaviorMovementSolveOutcome
 BehaviorMovementSolveOutcomeGenerated
+BehaviorMovementReductionInput
+BehaviorMovementSolveInput
+BehaviorMovementSolveMemberSnapshot
+BehaviorMovementSolveBlockerSnapshot
+BehaviorMovementSolveDecision
+BehaviorMovementPlanDraftInput
+BehaviorMovementPlanDraftMemberInput
+BehaviorMovementPlanDraftEffect
+BehaviorMovementPlanDraftSource
+BehaviorMovementPlanDraftResult
 BehaviorConsequenceReady
 BehaviorConsequencePlanSource
 BehaviorConsequencePlanSourceRole
@@ -147,38 +157,34 @@ BehaviorRequest + BehaviorResolveResult(Succeeded) + BehaviorConsequenceReady(�
 Reducer：
 
 ```text
-同 tick contribution 按 SubjectBody 聚合
-同向 cardinal contribution 合成 strength
-反向 contribution 抵消
-垂直轴同时存在时 unresolved
-每个 body 每 tick 最多产出一个 v0 reduction
-neutralized / unresolved 会让所有 source request terminal
+Collect：从 BehaviorMovementContribution buffer 采样当前 tick contribution，形成 BehaviorMovementReductionInput[]
+Decide：BehaviorMovementReductionDecider 只读 input snapshot，合成 direction / strength / representative request / source association
+Apply：写 BehaviorMovementReduction、BehaviorMovementReductionSource、terminal 与 Trace
 ```
 
-Reducer 与 Solve 的 source request terminal 写入只通过 `BehaviorRequestTerminalWriter.TrySet` 进行，trace stage 分别保留为 `MovementReducer` 与 `MovementSolve`，trace kind 由失败语义决定（`Neutralized` / `Unresolved` / `Blocked` / `Failed`）。Movement 模块不再保留本地 `TerminalRequest` 双守卫与 trace 拼装。
+Decide 语义仍是：同向 cardinal contribution 合成 strength；反向 contribution 抵消；垂直轴同时存在时 unresolved；每个 body 每 tick 最多产出一个 v0 reduction；neutralized / unresolved 会让所有 source request terminal。`BehaviorMovementReductionDecider` 不访问 `EntityManager`、DynamicBuffer、managed system、GE view 或 Presentation state。
+
+Reducer 与 Solve 的 source request terminal 写入只在 apply 阶段通过 `BehaviorRequestTerminalWriter.TrySet` 进行，trace stage 分别保留为 `MovementReducer` 与 `MovementSolve`，trace kind 由失败语义决定（`Neutralized` / `Unresolved` / `Blocked` / `Failed`）。
 
 Solve：
 
 ```text
-读取 reduction + BodyMember + GridPosition + GridSpatialIndex
-目标格为空 -> BehaviorMovementSolveOutcome(CanMove)
-目标格命中非 Pushable blocker -> BlockedByObstacle，并 terminal source request
-目标格命中 PushableTag blocker -> BlockedByPushable，只产出 abstract outcome
-自身旧格不作为 blocker
-缺少 body / member GridPosition / spatial index -> Invalid，并 terminal source request
+Collect：读取 reduction、BodyMember、GridPosition、GridSpatialIndex 和 MovementCapabilityQuery，采样 member / blocker / movement semantic snapshot
+Decide：BehaviorMovementSolveDecider 只读 BehaviorMovementSolveInput、member snapshot、blocker snapshot，输出 CanMove / BlockedByObstacle / BlockedByPushable / Neutralized / Unresolved / Invalid
+Apply：写 BehaviorMovementSolveOutcome、BehaviorMovementSolveBlocker、terminal 与 Trace
 ```
+
+Solve decide 阶段不读取 `OwnedGameplayTag`、`PushableTag`、`GridSpatialIndexBuildSystem` 或 `EntityManager`。`PushableTag` / `Movement.Pushable` / `Movement.TranslationLocked` 只在 collect 阶段通过 `MovementCapabilityQuery` 采样成 `CanBePushed` / `CanTranslate` 语义。
 
 Plan build：
 
 ```text
-CanMove outcome
--> 代表 source request 生成一个 GridDisplacement plan
--> 每个 moved member 生成一个 BehaviorGridDisplacementEffect
--> 每个 effect 生成 WriteGridPosition / OccupyGridCell / MoveTarget conflict key
--> 为同 reduction 的所有 source request 写 BehaviorConsequencePlanSource
--> plan build 不提前把非代表 source request 标记 Succeeded
--> source request 的最终 terminal 由 Plan Arbitration rejected 或 Commit success / failed 传播
+Collect：读取 CanMove outcome、代表 request、BodyMember、GridPosition 和 reduction sources，形成 plan draft input / member input / source list
+Decide：BehaviorMovementPlanDraftBuilder 只生成 moved member effect draft，不写 ECS
+Apply：通过 BehaviorConsequenceGridDisplacementPlanWriter 写 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey、BehaviorConsequencePlanSource 和 Trace
 ```
+
+Plan build 不提前把非代表 source request 标记 Succeeded；source request 的最终 terminal 由 Plan Arbitration rejected 或 Commit success / failed 传播。draft builder 会先完整校验 member grid snapshot，再生成 effects，避免半成品 draft。
 
 Blocked-by-pushable handler：
 
@@ -326,6 +332,14 @@ BehaviorCommit_WritesAcceptedPlanEffectsAtomicallyAndMarksApplied
 MovementCapabilityQuery_PushableTagAndMovementPushableAreBothPushable
 MovementCapabilityQuery_TranslationLockedMemberBlocksWholeRigidBody
 MovementSolve_TranslationLockedBodyDoesNotCreateDisplacementPlan
+MovementReductionDecider_ReducesSameDirectionAndSelectsRepresentative
+MovementReductionDecider_NeutralizesOpposingAndRejectsPerpendicular
+MovementReductionDecider_ClearsReusedSourceOutput
+MovementSolveDecider_UsesSampledBlockerSemantics
+MovementSolveDecider_ReportsTranslationLockMissingGridAndObstacle
+MovementSolveDecider_ClearsReusedPushableOutput
+BehaviorMovementPlanDraftBuilder_CreatesEffectsAndSourcesWithoutWritingEcs
+BehaviorMovementPlanDraftBuilder_MissingMemberGridPositionFailsWithoutEffects
 ```
 
 ## 手动端到端验证

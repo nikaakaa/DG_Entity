@@ -571,7 +571,10 @@ public sealed class BehaviorMovePushTests
         var nonRepresentative = firstHasPlan ? second : first;
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(representative), Is.False);
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(nonRepresentative), Is.False);
-        Assert.That(entityManager.GetBuffer<BehaviorConsequencePlanSource>(representative).Length, Is.EqualTo(2));
+        var sources = entityManager.GetBuffer<BehaviorConsequencePlanSource>(representative);
+        Assert.That(sources.Length, Is.EqualTo(2));
+        Assert.That(ContainsPlanSource(sources, representative, BehaviorConsequencePlanSourceRole.Representative), Is.True);
+        Assert.That(ContainsPlanSource(sources, nonRepresentative, BehaviorConsequencePlanSourceRole.Associated), Is.True);
         Assert.That(Count<BehaviorMovementReduction>(), Is.EqualTo(1));
         Assert.That(entityManager.GetBuffer<BehaviorMovementReduction>(body)[0].Direction, Is.EqualTo(new int2(1, 0)));
         Assert.That(entityManager.HasComponent<BehaviorClaimArbitrated>(first), Is.False);
@@ -588,6 +591,104 @@ public sealed class BehaviorMovePushTests
         lifecycleSystem.Update();
 
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(2));
+    }
+
+    [Test]
+    public void MovementReductionDecider_ReducesSameDirectionAndSelectsRepresentative()
+    {
+        var body = new Entity { Index = 100, Version = 1 };
+        var first = new Entity { Index = 101, Version = 1 };
+        var second = new Entity { Index = 102, Version = 1 };
+        using var inputs = new NativeArray<BehaviorMovementReductionInput>(
+            new[]
+            {
+                new BehaviorMovementReductionInput
+                {
+                    RequestId = CreateRequestId(40),
+                    RequestEntity = first,
+                    Direction = new int2(1, 0),
+                    Strength = 1,
+                    Tick = 200,
+                    Priority = 1,
+                    StableSortKey = 2
+                },
+                new BehaviorMovementReductionInput
+                {
+                    RequestId = CreateRequestId(41),
+                    RequestEntity = second,
+                    Direction = new int2(1, 0),
+                    Strength = 2,
+                    Tick = 200,
+                    Priority = 3,
+                    StableSortKey = 1
+                }
+            },
+            Allocator.Temp);
+        using var sources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+
+        var hasDecision = BehaviorMovementReductionDecider.TryDecide(
+            inputs,
+            body,
+            200,
+            out var reduction,
+            sources);
+
+        Assert.That(hasDecision, Is.True);
+        Assert.That(reduction.Status, Is.EqualTo(BehaviorMovementReductionStatus.Resolved));
+        Assert.That(reduction.Direction, Is.EqualTo(new int2(1, 0)));
+        Assert.That(reduction.Strength, Is.EqualTo(3));
+        Assert.That(reduction.RepresentativeRequestEntity, Is.EqualTo(second));
+        Assert.That(sources.Length, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void MovementReductionDecider_NeutralizesOpposingAndRejectsPerpendicular()
+    {
+        using var opposing = new NativeArray<BehaviorMovementReductionInput>(
+            new[]
+            {
+                BuildReductionInput(50, new int2(1, 0), 1, 210),
+                BuildReductionInput(51, new int2(-1, 0), 1, 210)
+            },
+            Allocator.Temp);
+        using var perpendicular = new NativeArray<BehaviorMovementReductionInput>(
+            new[]
+            {
+                BuildReductionInput(52, new int2(1, 0), 1, 211),
+                BuildReductionInput(53, new int2(0, 1), 1, 211)
+            },
+            Allocator.Temp);
+        using var opposingSources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+        using var perpendicularSources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+        var body = new Entity { Index = 110, Version = 1 };
+
+        BehaviorMovementReductionDecider.TryDecide(opposing, body, 210, out var neutralized, opposingSources);
+        BehaviorMovementReductionDecider.TryDecide(perpendicular, body, 211, out var unresolved, perpendicularSources);
+
+        Assert.That(neutralized.Status, Is.EqualTo(BehaviorMovementReductionStatus.Neutralized));
+        Assert.That(unresolved.Status, Is.EqualTo(BehaviorMovementReductionStatus.Unresolved));
+        Assert.That(opposingSources.Length, Is.EqualTo(2));
+        Assert.That(perpendicularSources.Length, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void MovementReductionDecider_ClearsReusedSourceOutput()
+    {
+        using var firstTick = new NativeArray<BehaviorMovementReductionInput>(
+            new[]
+            {
+                BuildReductionInput(54, new int2(1, 0), 1, 212)
+            },
+            Allocator.Temp);
+        using var secondTick = new NativeArray<BehaviorMovementReductionInput>(0, Allocator.Temp);
+        using var sources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+        var body = new Entity { Index = 111, Version = 1 };
+
+        BehaviorMovementReductionDecider.TryDecide(firstTick, body, 212, out _, sources);
+        var hasSecondDecision = BehaviorMovementReductionDecider.TryDecide(secondTick, body, 213, out _, sources);
+
+        Assert.That(hasSecondDecision, Is.False);
+        Assert.That(sources.Length, Is.EqualTo(0));
     }
 
     [Test]
@@ -666,6 +767,153 @@ public sealed class BehaviorMovePushTests
 
         Assert.That(CountPushRequestsForTarget(box, new int2(1, 0)), Is.EqualTo(1));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+    }
+
+    [Test]
+    public void MovementSolveDecider_UsesSampledBlockerSemantics()
+    {
+        var blocker = new Entity { Index = 200, Version = 1 };
+        var blockerBody = new Entity { Index = 201, Version = 1 };
+        using var members = new NativeArray<BehaviorMovementSolveMemberSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveMemberSnapshot
+                {
+                    Member = new Entity { Index = 202, Version = 1 },
+                    FromCell = int2.zero,
+                    ToCell = new int2(1, 0),
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                }
+            },
+            Allocator.Temp);
+        using var blockers = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveBlockerSnapshot
+                {
+                    Blocker = blocker,
+                    BlockerBody = blockerBody,
+                    Cell = new int2(1, 0),
+                    CanBePushed = 1
+                }
+            },
+            Allocator.Temp);
+        using var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
+
+        var decision = BehaviorMovementSolveDecider.Decide(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 1),
+            members,
+            blockers,
+            220,
+            pushableBlockers);
+
+        Assert.That(decision.Status, Is.EqualTo(BehaviorMovementSolveOutcomeStatus.BlockedByPushable));
+        Assert.That(decision.TerminalDetail, Is.EqualTo(BehaviorMovementSolveTerminalDetail.None));
+        Assert.That(pushableBlockers.Length, Is.EqualTo(1));
+        Assert.That(pushableBlockers[0].Blocker, Is.EqualTo(blocker));
+        Assert.That(pushableBlockers[0].BlockerBody, Is.EqualTo(blockerBody));
+    }
+
+    [Test]
+    public void MovementSolveDecider_ReportsTranslationLockMissingGridAndObstacle()
+    {
+        using var members = new NativeArray<BehaviorMovementSolveMemberSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveMemberSnapshot
+                {
+                    Member = new Entity { Index = 210, Version = 1 },
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                }
+            },
+            Allocator.Temp);
+        using var emptyBlockers = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(0, Allocator.Temp);
+        using var obstacleBlockers = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveBlockerSnapshot
+                {
+                    Blocker = new Entity { Index = 211, Version = 1 },
+                    BlockerBody = new Entity { Index = 211, Version = 1 },
+                    CanBePushed = 0
+                }
+            },
+            Allocator.Temp);
+        using var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
+
+        var locked = BehaviorMovementSolveDecider.Decide(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 0, hasIndex: 1),
+            members,
+            emptyBlockers,
+            221,
+            pushableBlockers);
+        var missingIndex = BehaviorMovementSolveDecider.Decide(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 0),
+            members,
+            emptyBlockers,
+            221,
+            pushableBlockers);
+        var obstacle = BehaviorMovementSolveDecider.Decide(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 1),
+            members,
+            obstacleBlockers,
+            221,
+            pushableBlockers);
+
+        Assert.That(locked.Status, Is.EqualTo(BehaviorMovementSolveOutcomeStatus.BlockedByObstacle));
+        Assert.That(locked.TerminalDetail, Is.EqualTo(BehaviorMovementSolveTerminalDetail.TranslationLocked));
+        Assert.That(missingIndex.Status, Is.EqualTo(BehaviorMovementSolveOutcomeStatus.Invalid));
+        Assert.That(missingIndex.TerminalDetail, Is.EqualTo(BehaviorMovementSolveTerminalDetail.MissingGridSpatialIndex));
+        Assert.That(obstacle.Status, Is.EqualTo(BehaviorMovementSolveOutcomeStatus.BlockedByObstacle));
+        Assert.That(obstacle.TerminalDetail, Is.EqualTo(BehaviorMovementSolveTerminalDetail.ExternalGridBlocker));
+    }
+
+    [Test]
+    public void MovementSolveDecider_ClearsReusedPushableOutput()
+    {
+        var blocker = new Entity { Index = 220, Version = 1 };
+        using var members = new NativeArray<BehaviorMovementSolveMemberSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveMemberSnapshot
+                {
+                    Member = new Entity { Index = 221, Version = 1 },
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                }
+            },
+            Allocator.Temp);
+        using var pushableBlocker = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveBlockerSnapshot
+                {
+                    Blocker = blocker,
+                    BlockerBody = blocker,
+                    CanBePushed = 1
+                }
+            },
+            Allocator.Temp);
+        using var emptyBlockers = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(0, Allocator.Temp);
+        using var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
+
+        BehaviorMovementSolveDecider.Decide(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 1),
+            members,
+            pushableBlocker,
+            222,
+            pushableBlockers);
+        var clearDecision = BehaviorMovementSolveDecider.Decide(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 1),
+            members,
+            emptyBlockers,
+            223,
+            pushableBlockers);
+
+        Assert.That(clearDecision.Status, Is.EqualTo(BehaviorMovementSolveOutcomeStatus.CanMove));
+        Assert.That(pushableBlockers.Length, Is.EqualTo(0));
     }
 
     [Test]
@@ -958,6 +1206,49 @@ public sealed class BehaviorMovePushTests
         return request;
     }
 
+    private static BehaviorMovementReductionInput BuildReductionInput(
+        uint sequence,
+        int2 direction,
+        int strength,
+        uint tick)
+    {
+        return new BehaviorMovementReductionInput
+        {
+            RequestId = CreateRequestId(sequence),
+            RequestEntity = new Entity { Index = (int)sequence, Version = 1 },
+            Direction = direction,
+            Strength = strength,
+            Tick = tick,
+            Priority = 1,
+            StableSortKey = sequence
+        };
+    }
+
+    private static BehaviorMovementSolveInput BuildSolveInput(
+        BehaviorMovementReductionStatus status,
+        int2 direction,
+        byte hasResolvedBody,
+        byte canTranslate,
+        byte hasIndex)
+    {
+        return new BehaviorMovementSolveInput
+        {
+            SubjectBody = new Entity { Index = 300, Version = 1 },
+            HasResolvedBody = hasResolvedBody,
+            CanTranslate = canTranslate,
+            HasGridSpatialIndex = hasIndex,
+            Reduction = new BehaviorMovementReduction
+            {
+                Status = status,
+                Direction = direction,
+                Strength = 1,
+                Tick = 1,
+                RepresentativeRequestId = CreateRequestId(1),
+                RepresentativeRequestEntity = new Entity { Index = 301, Version = 1 }
+            }
+        };
+    }
+
     private Entity CreateGridEntity(int2 cell, ulong stableId, bool pushable = false)
     {
         var entity = entityManager.CreateEntity();
@@ -1144,6 +1435,22 @@ public sealed class BehaviorMovePushTests
         }
 
         return count;
+    }
+
+    private static bool ContainsPlanSource(
+        DynamicBuffer<BehaviorConsequencePlanSource> sources,
+        Entity sourceRequest,
+        BehaviorConsequencePlanSourceRole role)
+    {
+        for (int i = 0; i < sources.Length; i++)
+        {
+            if (sources[i].SourceRequestEntity == sourceRequest && sources[i].SourceRole == role)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int Count<T>()

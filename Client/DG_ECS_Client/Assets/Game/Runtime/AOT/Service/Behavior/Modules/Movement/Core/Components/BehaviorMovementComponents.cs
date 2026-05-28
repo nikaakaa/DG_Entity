@@ -96,3 +96,101 @@ public struct BehaviorMovementSolveOutcomeGenerated : IComponentData
 {
     public uint Tick;
 }
+
+public struct BehaviorMovementReductionInput
+{
+    public BehaviorRequestId RequestId;
+    public Entity RequestEntity;
+    public int2 Direction;
+    public int Strength;
+    public uint Tick;
+    public int Priority;
+    public ulong StableSortKey;
+}
+
+public enum BehaviorMovementSolveTerminalDetail : byte
+{
+    None = 0,
+    InvalidMovementReduction = 1,
+    MissingResolvedBody = 2,
+    TranslationLocked = 3,
+    MissingMemberGridPosition = 4,
+    MissingGridSpatialIndex = 5,
+    ExternalGridBlocker = 6
+}
+
+public struct BehaviorMovementSolveInput
+{
+    public Entity SubjectBody;
+    public BehaviorMovementReduction Reduction;
+    public byte HasResolvedBody;
+    public byte CanTranslate;
+    public byte HasGridSpatialIndex;
+}
+
+public struct BehaviorMovementSolveMemberSnapshot
+{
+    public Entity Member;
+    public int2 FromCell;
+    public int2 ToCell;
+    public byte IsAvailable;
+    public byte HasGridPosition;
+}
+
+public struct BehaviorMovementSolveBlockerSnapshot
+{
+    public Entity Blocker;
+    public Entity BlockerBody;
+    public int2 Cell;
+    public byte CanBePushed;
+}
+
+public struct BehaviorMovementSolveDecision
+{
+    public BehaviorMovementSolveOutcomeStatus Status;
+    public Entity TraceTargetBlocker;
+    public BehaviorMovementSolveTerminalDetail TerminalDetail;
+}
+
+public enum BehaviorMovementPlanDraftStatus : byte
+{
+    None = 0,
+    Created = 1,
+    MissingMemberGridPosition = 2
+}
+
+public struct BehaviorMovementPlanDraftInput
+{
+    public BehaviorMovementSolveOutcome Outcome;
+    public BehaviorRequestId PlanRequestId;
+    public Entity PlanRequestEntity;
+    public uint Tick;
+}
+
+public struct BehaviorMovementPlanDraftMemberInput
+{
+    public Entity Member;
+    public int2 FromCell;
+    public int2 ToCell;
+    public byte IsAvailable;
+    public byte HasGridPosition;
+}
+
+public struct BehaviorMovementPlanDraftEffect
+{
+    public Entity Target;
+    public int2 FromCell;
+    public int2 ToCell;
+}
+
+public struct BehaviorMovementPlanDraftSource
+{
+    public BehaviorRequestId SourceRequestId;
+    public Entity SourceRequestEntity;
+    public BehaviorConsequencePlanSourceRole SourceRole;
+}
+
+public struct BehaviorMovementPlanDraftResult
+{
+    public BehaviorMovementPlanDraftStatus Status;
+}

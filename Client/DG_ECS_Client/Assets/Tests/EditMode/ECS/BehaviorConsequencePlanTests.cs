@@ -166,6 +166,110 @@ public sealed class BehaviorConsequencePlanTests
     }
 
     [Test]
+    public void BehaviorMovementPlanDraftBuilder_CreatesEffectsAndSourcesWithoutWritingEcs()
+    {
+        using var members = new NativeArray<BehaviorMovementPlanDraftMemberInput>(
+            new[]
+            {
+                new BehaviorMovementPlanDraftMemberInput
+                {
+                    Member = new Entity { Index = 510, Version = 1 },
+                    FromCell = new int2(0, 0),
+                    ToCell = new int2(1, 0),
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                },
+                new BehaviorMovementPlanDraftMemberInput
+                {
+                    Member = new Entity { Index = 511, Version = 1 },
+                    FromCell = new int2(0, 1),
+                    ToCell = new int2(1, 1),
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                }
+            },
+            Allocator.Temp);
+        using var sources = new NativeList<BehaviorMovementPlanDraftSource>(Allocator.Temp);
+        using var effects = new NativeList<BehaviorMovementPlanDraftEffect>(Allocator.Temp);
+        var request = new Entity { Index = 500, Version = 1 };
+        var associated = new Entity { Index = 501, Version = 1 };
+        var requestId = CreateRequestId(120);
+        var associatedId = CreateRequestId(121);
+        sources.Add(new BehaviorMovementPlanDraftSource
+        {
+            SourceRequestId = associatedId,
+            SourceRequestEntity = associated,
+            SourceRole = BehaviorConsequencePlanSourceRole.Associated
+        });
+
+        var result = BehaviorMovementPlanDraftBuilder.Build(
+            new BehaviorMovementPlanDraftInput
+            {
+                PlanRequestId = requestId,
+                PlanRequestEntity = request,
+                Tick = 300
+            },
+            members,
+            sources,
+            effects);
+
+        Assert.That(result.Status, Is.EqualTo(BehaviorMovementPlanDraftStatus.Created));
+        Assert.That(effects.Length, Is.EqualTo(2));
+        Assert.That(effects[0].FromCell, Is.EqualTo(new int2(0, 0)));
+        Assert.That(effects[1].ToCell, Is.EqualTo(new int2(1, 1)));
+        Assert.That(sources.Length, Is.EqualTo(1));
+        Assert.That(sources[0].SourceRequestEntity, Is.EqualTo(associated));
+        Assert.That(sources[0].SourceRole, Is.EqualTo(BehaviorConsequencePlanSourceRole.Associated));
+    }
+
+    [Test]
+    public void BehaviorMovementPlanDraftBuilder_MissingMemberGridPositionFailsWithoutEffects()
+    {
+        using var members = new NativeArray<BehaviorMovementPlanDraftMemberInput>(
+            new[]
+            {
+                new BehaviorMovementPlanDraftMemberInput
+                {
+                    Member = new Entity { Index = 519, Version = 1 },
+                    FromCell = new int2(0, 0),
+                    ToCell = new int2(1, 0),
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                },
+                new BehaviorMovementPlanDraftMemberInput
+                {
+                    Member = new Entity { Index = 520, Version = 1 },
+                    IsAvailable = 1,
+                    HasGridPosition = 0
+                }
+            },
+            Allocator.Temp);
+        using var sources = new NativeList<BehaviorMovementPlanDraftSource>(Allocator.Temp);
+        using var effects = new NativeList<BehaviorMovementPlanDraftEffect>(Allocator.Temp);
+        effects.Add(new BehaviorMovementPlanDraftEffect
+        {
+            Target = new Entity { Index = 518, Version = 1 },
+            FromCell = new int2(-1, 0),
+            ToCell = new int2(0, 0)
+        });
+
+        var result = BehaviorMovementPlanDraftBuilder.Build(
+            new BehaviorMovementPlanDraftInput
+            {
+                PlanRequestId = CreateRequestId(122),
+                PlanRequestEntity = new Entity { Index = 521, Version = 1 },
+                Tick = 301
+            },
+            members,
+            sources,
+            effects);
+
+        Assert.That(result.Status, Is.EqualTo(BehaviorMovementPlanDraftStatus.MissingMemberGridPosition));
+        Assert.That(effects.Length, Is.EqualTo(0));
+        Assert.That(sources.Length, Is.EqualTo(0));
+    }
+
+    [Test]
     public void BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement()
     {
         var requestId = CreateRequestId(4);
