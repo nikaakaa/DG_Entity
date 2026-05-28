@@ -24,7 +24,6 @@ Presentation bridge 只把 commit 成功和 blocked outcome 投影为 Body trans
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Ability/Components/AbilityComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Components/BehaviorRequestComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Systems/BehaviorRequestReadyTickGateSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs
@@ -35,6 +34,9 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Beh
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/MovementCapabilityQuery.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Components/BehaviorMovementComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Systems/BehaviorMovementContributionReducerSystem.cs
@@ -49,6 +51,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentat
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Components/PresentationBodyAnimationComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/PresentationBodyAnimationSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/Components/DebugPlayerInputComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/MovePushDebugPlayerControl.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorMovePushTests.cs
@@ -61,12 +64,12 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Move / Push 组件、系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局，并把 Pipeline/Request/Core 与 Modules/Movement/MovePush/Request、Modules/Movement/Core、Modules/Movement/Grid 分开。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局，并把 Pipeline/Request/Core、Modules/Movement/MovePush/Request、Modules/Movement/Semantics、Modules/Movement/Core、Modules/Movement/Grid 和 Presentation debug input 分开。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：ready tick gate、declaration、movement contribution、aggregation、solve、plan build、blocked handler 和 plan arbitration 只在 BehaviorVm 授权下处理；Commit 只在 Commit 授权下写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Move / Push 通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 body、member、push subject 和 blocker，不直接创建 DestroyRequest 或 PendingDestroy。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Move / Push ready tick 链路不创建 transient event 或 EventBus；push-created、blocked、failed、neutralized、unresolved 和 causality 使用 request 组件、terminal detail 与 request-owned Trace 表达。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 Movement contribution / aggregation / plan / commit。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照判断空格、不可推动 blocker 和 PushableTag blocker；downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照判断空格与 blocker；pushability 只通过 MovementCapabilityQuery 判断，downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Move / Push 复用标准 BehaviorRequest、request gate、declaration、resolver、可选显式 claim、terminal 和 request-result lifecycle 契约；默认不通过 MotionSlot claim 合成或剔除运动来源。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Move / Push 通过 Movement Contribution Reducer 完成同 tick movement contribution 聚合、blocker solve、CanMove plan build 和 BlockedByPushable outcome handling。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Move / Push 的 CanMove outcome 复用当前 final plan / effect / conflict key 契约；downstream push 位移不写入当前 request plan。
@@ -103,7 +106,7 @@ Move 到空格
 
 ```text
 Move 命中 PushBox
--> Movement Solve 命中 PushableTag blocker
+-> Movement Solve 通过 MovementCapabilityQuery 判定 blocker 可推动
 -> Core 只写 BehaviorMovementSolveOutcome(BlockedByPushable)
 -> MovePush blocked-by-pushable handler 创建标准 BehaviorRequest(Push)
 -> 添加 BehaviorRequestReadyTick(当前 tick + 1)
@@ -156,6 +159,8 @@ Movement.TranslationLocked
 -> Movement Solve 阻止整个 Body 平移
 -> 不 revoke BodySource、不删除 HardEdge、不拆 Body
 ```
+
+Move / Push request 输入归属于 `Modules/Movement/MovePush/Request/Components`，其中 `GridDirection` / `MoveDirection` 只作为标准 `BehaviorRequest(Move)` 的 typed input。legacy `PushableTag` 归属于 `Modules/Movement/Semantics/Components`，只作为 MovementCapabilityQuery 迁移期兼容事实；`PlayerControllerBodySource` 归属于 Presentation debug input，只决定 Debug PlayerControl 读哪些 Actor，不进入 Relation Body source。
 
 Move / Push 业务代码不比较 `GameplayEffectSpecId`，也不直接遍历 concrete relation tag catalog。GE 只先通过 Gameplay RigidBody relation adapter 影响标准 Relation facts，或通过 MovementCapabilityQuery 暴露运动语义。
 

@@ -79,6 +79,7 @@ Runtime/AOT
           Core
           Grid
           Semantics
+            Components
             Tags
           MovePush
     Gameplay
@@ -160,6 +161,21 @@ Service/Behavior/Modules/Movement/MovePush
 
 `Semantics` 放运动语义读取边界，例如 `MovementCapabilityQuery` 与 `MovementGameplayTags`。它可以读取 GE tag view 或旧兼容事实，但不能成为 GE aggregator，也不能写 Grid / Relation / Behavior authority。
 
+旧 `Domain/Ability/Components/AbilityComponents.cs` 已拆除，不再作为移动输入、push 兼容 tag、debug 玩家输入 source、rope / facing / push 参数的混合容器。当前保留类型按消费者归属：
+
+```text
+Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs
+  GridDirection / MoveDirection
+
+Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs
+  PushableTag
+
+Presentation/Debug/Components/DebugPlayerInputComponents.cs
+  PlayerControllerBodySource
+```
+
+`PushWeight`、`PushPower`、`RopeableTag`、`Facing` 与 `FacingDirection` 当前没有批准消费者，不保留运行时定义；后续 push 参数、rope relation、rotation / facing authority 需要单独 OpenSpec change。
+
 Gameplay 当前保留：
 
 ```text
@@ -204,5 +220,6 @@ HotUpdate 当前只作为未来装载边界预留。它可以在未来提供配�
 7. `Service/Gameplay/Relation/RigidBody` 和 `Service/Gameplay/Relation/HealthBody` 分别包含自己的 Tags / Systems。
 8. 不存在 `Service/Gameplay/Port` 或 `Service/Gameplay/RelationBridge` 作为运行时并列路径。
 9. `DG_ECS_Client.ECS` 程序集名保持不变，EditMode 测试程序集仍能引用运行时代码。
-10. 运行 `RuntimeFolderLayout` 相关 EditMode 断言和 Path link checker。
+10. 确认 `Runtime/AOT/Domain/Ability` 不再存在，`MoveDirection` 位于 MovePush request，legacy `PushableTag` 位于 Movement semantics compatibility，`PlayerControllerBodySource` 位于 Presentation debug input。
+11. 运行 `RuntimeFolderLayout` 相关 EditMode 断言和 Path link checker。
 ```

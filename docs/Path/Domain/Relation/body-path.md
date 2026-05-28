@@ -193,7 +193,7 @@ RelationCrud.ReleaseBodySource<TScope>(source, key)
 
 grant key 是来源身份。当前 Runtime World Editor 静态 fixture、RigidBody relation adapter、HealthBody relation adapter 分别使用独立 key；互相不能释放对方的 grant。外部 Behavior / Resolver 不应直接添加或移除 `BodySourceTag<TScope>`，也不应直接写 `BodyDirtyTag<TScope>`。
 
-`PlayerControllerBodySource` 属于 Domain/Ability 的调试输入 source 数据，只说明玩家输入当前指向哪个 Actor / body member。它不是 `BodySourceTag<TScope>`，不会让实体成为 Body source，也不触发 BodyDirty / Body lifecycle。Runtime World Editor 创建或更新该组件时，也不能借它绕过 Relation Protocol 写正式 Body membership；它只允许在自己管理的 `Actor / PushBox / Wall` debug fixture 上通过 `RelationCrud.GrantBodySource<RigidBodyScopeTag>` 提交静态 fixture grant，并在需要时创建或修复最小 `BodyTag<RigidBodyScopeTag> + BodyMember + BodyMemberOwner<RigidBodyScopeTag>`，供 Move / Push 调试链路读取。
+`PlayerControllerBodySource` 属于 Presentation debug input 数据，只说明玩家输入当前指向哪个 Actor / body member。它不是 `BodySourceTag<TScope>`，不会让实体成为 Body source，也不触发 BodyDirty / Body lifecycle。Runtime World Editor 创建或更新该组件时，也不能借它绕过 Relation Protocol 写正式 Body membership；它只允许在自己管理的 `Actor / PushBox / Wall` debug fixture 上通过 `RelationCrud.GrantBodySource<RigidBodyScopeTag>` 提交静态 fixture grant，并在需要时创建或修复最小 `BodyTag<RigidBodyScopeTag> + BodyMember + BodyMemberOwner<RigidBodyScopeTag>`，供 Move / Push 调试链路读取。
 
 Runtime World Editor 的最小 RigidBody membership 是 Presentation/Debug fixture 兼容切片，不是长期 Body 写入口。它只覆盖自己创建的单成员调试实体，目的是让 `Set Player`、按钮 Move 和 inspection 在当前帧能找到一个可读 body；同一实体仍会提交静态 fixture grant，后续 ActiveGameplay 授权阶段仍按 Relation Protocol / Body lifecycle 落地 source、dirty 和正式 reconcile。新 gameplay、authoring、GE adapter 或 resolver 不能复用这段 debug 创建逻辑来绕过 Body lifecycle。
 

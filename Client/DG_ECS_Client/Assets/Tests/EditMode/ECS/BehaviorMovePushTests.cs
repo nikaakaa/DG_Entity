@@ -681,6 +681,36 @@ public sealed class BehaviorMovePushTests
     }
 
     [Test]
+    public void LegacyAbilityComponentContainerDoesNotOwnMovementDebugOrFutureFields()
+    {
+        Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Domain/Ability"), Is.False);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Domain/Ability/Components/AbilityComponents.cs"), Is.False);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Presentation/Debug/Components/DebugPlayerInputComponents.cs"), Is.True);
+
+        var movePushRequestText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs");
+        var movementSemanticText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs");
+        var debugInputText = File.ReadAllText("Assets/Game/Runtime/AOT/Presentation/Debug/Components/DebugPlayerInputComponents.cs");
+
+        Assert.That(movePushRequestText, Does.Contain("public enum GridDirection"));
+        Assert.That(movePushRequestText, Does.Contain("public struct MoveDirection"));
+        Assert.That(movementSemanticText, Does.Contain("public struct PushableTag"));
+        Assert.That(debugInputText, Does.Contain("public struct PlayerControllerBodySource"));
+
+        var runtimeFiles = Directory.GetFiles("Assets/Game/Runtime/AOT", "*.cs", SearchOption.AllDirectories);
+        for (int i = 0; i < runtimeFiles.Length; i++)
+        {
+            var text = File.ReadAllText(runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("PushWeight"), runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("PushPower"), runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("RopeableTag"), runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("FacingDirection"), runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("struct Facing"), runtimeFiles[i]);
+        }
+    }
+
+    [Test]
     public void BehaviorFolderExposesPipelineAndMovementModuleLayout()
     {
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline"), Is.True);
@@ -697,6 +727,7 @@ public sealed class BehaviorMovePushTests
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/MovementCapabilityQuery.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs"), Is.True);

@@ -4,7 +4,7 @@
 
 Runtime World Editor 是 Editor / Development Build only 的运行时调试编辑入口。它是 Move / Push v1 的最小手动端到端验证工具：可以放置 `Actor`、`PushBox`、`Wall`，选中 Actor 创建标准 `BehaviorRequest(Move)`，通过 `TickDriverRequest` 推进 Full / Presentation / Cleanup tick，并只读展示 selected entity facts、最近 Move / Push request 状态和 Behavior Trace。
 
-Debug PlayerControl 复用 Runtime World Editor 设置和标记的 Actor，用键盘创建同一类标准 Move request。Runtime World Editor 创建 Actor 时会创建或复用该 Actor 对应的 `PlayerControllerBodySource`；选中 Actor 后点 `Set Player` 会把该 Actor 标记为可响应 WASD，不覆盖其他 Actor 的控制 source。这个 source 只是 Ability / 输入侧引用，不是 Relation Body membership。
+Debug PlayerControl 复用 Runtime World Editor 设置和标记的 Actor，用键盘创建同一类标准 Move request。Runtime World Editor 创建 Actor 时会创建或复用该 Actor 对应的 `PlayerControllerBodySource`；选中 Actor 后点 `Set Player` 会把该 Actor 标记为可响应 WASD，不覆盖其他 Actor 的控制 source。这个 source 只是 Presentation debug input 引用，不是 Relation Body membership，也不是正式 Ability runtime。
 
 它不实现正式 tile、MovementPermission、PushBackfill、Actor 跟随箱子移动，也不绕过 TickPipeline / Resolver / Plan Arbitration / Commit。Runtime World Editor 只提供 port GE apply 调试按钮来创建标准 `GameplayEffectApplyRequest`，不直接写 GE view、Graph、Body 或 Grid。Runtime World Editor 的 request inspection、port / hard edge inspection 和 trace inspection 都是只读 debug view，不是权威缓存，不创建 presentation entity 或 GameObject proxy。
 
@@ -13,6 +13,7 @@ Debug PlayerControl 复用 Runtime World Editor 设置和标记的 Actor，用�
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/MovePushDebugPlayerControl.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/Components/DebugPlayerInputComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/RuntimeDebugUtility.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/Systems/RuntimeDebugEntityDestroySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
@@ -58,6 +59,7 @@ RuntimeWorldEditorMovePushRequestSnapshot
 RuntimeWorldEditorTraceSnapshot
 RuntimeWorldEditorLayoutDocument
 RuntimeWorldEditorLayoutEntry
+PlayerControllerBodySource
 ```
 
 ## 当前流程
@@ -69,11 +71,11 @@ RuntimeWorldEditorUtility.CreateEntity
 -> GridPosition + GridPresenceTag + StableEntityId
 -> RuntimeDebugFixtureTag + RuntimeWorldEditorEntityMetadata
 -> GridBlockerTag
--> PushBox 额外 PushableTag
+-> PushBox 额外 legacy PushableTag（Movement semantics compatibility）
 -> 通过 RelationCrud.GrantBodySource<RigidBodyScopeTag> 创建 BodySourceGrantRequest
 -> BodyTag / BodyTag<RigidBodyScopeTag> / BodyMember / BodyMemberOwner<RigidBodyScopeTag>
 -> source entity 上的 debug BehaviorPresentationNodeView
--> Actor 额外创建或复用指向自己的 PlayerControllerBodySource
+-> Actor 额外创建或复用指向自己的 PlayerControllerBodySource（Presentation debug input）
 -> 创建或合并 TickDriverRequest(ActiveGameplay)
 ```
 
@@ -82,7 +84,7 @@ Move selected：
 ```text
 RuntimeWorldEditorUtility.CreateMoveRequest
 -> BehaviorRequest(RequestTypeId = Move, Actor = selected Actor, Target = selected Actor)
--> MoveDirection
+-> MoveDirection（MovePush request input）
 -> 不写 GridPosition
 ```
 
@@ -106,7 +108,7 @@ Layout Place / Copy：
 
 ```text
 RuntimeWorldEditorUtility.PlaceLayout / CopySelectionTo
--> CreateEntity 写 fixture（GridPosition / GridPresenceTag / RuntimeDebugFixtureTag / RuntimeWorldEditorEntityMetadata{Kind, Direction} / GridBlockerTag / 可选 PushableTag / RigidBody）
+-> CreateEntity 写 fixture（GridPosition / GridPresenceTag / RuntimeDebugFixtureTag / RuntimeWorldEditorEntityMetadata{Kind, Direction} / GridBlockerTag / 可选 legacy PushableTag / RigidBody）
 -> 遍历 entry.ActiveSpecIds（layout）或 source.ActiveSpecIds（copy）
 -> 若 spec id 为 4 个 port spec id 之一则先调 PortEffectSpecRegistration.Register()
 -> GameplayEffectStaticSpecRegistry.TryGet 命中才调 RuntimeWorldEditorUtility.ApplyGameplayEffect 走标准 GameplayEffectApplyRequest 路径

@@ -1,6 +1,23 @@
 using Unity.Entities;
 using Unity.Mathematics;
 
+public enum GridDirection
+{
+    Up,
+    Down,
+    Left,
+    Right,
+    UpLeft,
+    UpRight,
+    DownLeft,
+    DownRight
+}
+
+public struct MoveDirection : IComponentData
+{
+    public GridDirection Value;
+}
+
 public static class BehaviorMovePushRequestTypes
 {
     public const ulong Move = 1001;

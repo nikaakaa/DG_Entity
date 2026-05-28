@@ -40,6 +40,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Beh
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Systems/BehaviorMovementContributionReducerSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/MovementCapabilityQuery.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
@@ -218,7 +219,7 @@ BehaviorResolvedBody
 BodyMember
 GridPosition
 GridSpatialIndex
-PushableTag
+PushableTag（只经 MovementCapabilityQuery 读取的 legacy compatibility fact）
 OwnedGameplayTag，通过 MovementCapabilityQuery 读取 Movement.Pushable / Movement.TranslationLocked
 PendingDestroy / EntityLifecycle.CanUse
 ```
@@ -271,7 +272,7 @@ MovementCapabilityQuery.CanBePushed(entity, body)
 -> 兼容旧 PushableTag 的读取只保留在 query 内
 ```
 
-`BehaviorMovementSolveSystem` 只通过 `MovementCapabilityQuery` 判断 `BlockedByObstacle` / `BlockedByPushable` 与 whole-body translation lock。MovePush producer、reducer、plan build、blocked handler 都不直接比较 concrete GE spec id，也不把 `OwnedGameplayTag` 当作新的 authority fact。
+`PushableTag` 当前定义在 `Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs`，不是 Ability 公共事实，也不是长期 push 参数模型。`BehaviorMovementSolveSystem` 只通过 `MovementCapabilityQuery` 判断 `BlockedByObstacle` / `BlockedByPushable` 与 whole-body translation lock。MovePush producer、reducer、plan build、blocked handler 都不直接比较 concrete GE spec id，也不把 `OwnedGameplayTag` 当作新的 authority fact。
 
 ## 当前问题
 

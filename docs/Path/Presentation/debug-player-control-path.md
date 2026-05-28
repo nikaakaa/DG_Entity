@@ -31,6 +31,7 @@ Debug PlayerControl 是 Editor / Development Build only 的最小玩家式输入
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/MovePushDebugPlayerControl.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/Components/DebugPlayerInputComponents.cs
 Client/DG_ECS_Client/Assets/Game/Editor/MovePushDebugPlaytestSetup.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
@@ -39,7 +40,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Debug PlayerControl、runtime debug MonoBehaviour 和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Debug PlayerControl 位于 `Runtime/AOT/Presentation/Debug/MonoBehaviours`，遵守 AOT 四层目录布局。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Debug PlayerControl 位于 `Runtime/AOT/Presentation/Debug/MonoBehaviours`，`PlayerControllerBodySource` 位于 `Runtime/AOT/Presentation/Debug/Components`，共同遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Debug PlayerControl 遵守 Runtime Debug Utility 的 tick primitive 边界，不直接写 tick facts。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Debug PlayerControl 读取 Runtime World Editor 创建 / 更新的 `PlayerControllerBodySource`，并复用 `RuntimeWorldEditorUtility.CreateMoveRequest / CreateFullTickRequest`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Debug PlayerControl 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
@@ -73,6 +74,8 @@ Update
 -> Debug PlayerControl 随后仍只读取 PlayerControllerBodySource.SourceEntity 列表
 -> 不把 PlayerControllerBodySource 当成 BodySourceTag<RigidBodyScopeTag>
 ```
+
+`PlayerControllerBodySource` 是 Presentation debug input 组件，只在 Editor / Development Build 调试入口中用于选择输入控制的 Actor。它不属于 Domain Relation，也不创建 Body source authority。
 
 ```text
 受控 Actor 收集
