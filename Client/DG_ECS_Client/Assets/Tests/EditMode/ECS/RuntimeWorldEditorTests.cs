@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+﻿#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
@@ -391,21 +391,18 @@ public sealed class RuntimeWorldEditorTests
     [Test]
     public void LayoutLegacyPortDirectionFieldStillLoadsAsSinglePort()
     {
-        var document = new RuntimeWorldEditorLayoutDocument
-        {
-            Name = "legacy-port",
-            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
-            {
-                new RuntimeWorldEditorLayoutEntry
-                {
-                    Kind = "Actor",
-                    EffectKind = "TemporaryPort",
-                    PortDirection = "Down",
-                    PortDirections = null,
-                    ActiveSpecIds = null
-                }
-            }
-        };
+        var path = WriteLayoutJson("legacy-single-port", @"{
+  ""Name"": ""legacy-port"",
+  ""Entries"": [
+    {
+      ""Kind"": ""Actor"",
+      ""EffectKind"": ""TemporaryPort"",
+      ""PortDirection"": ""Down""
+    }
+  ]
+}");
+        Assert.That(RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var reason), Is.True, reason);
+        Assert.That(document.Entries[0].ActiveSpecIds, Is.EquivalentTo(new[] { GameplayPortEffectSpecIds.Down.Value }));
 
         RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(2, 3));
         var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(2, 3));
@@ -415,20 +412,18 @@ public sealed class RuntimeWorldEditorTests
     [Test]
     public void LayoutLegacyPortDirectionsListLoadsAsMultiPort()
     {
-        var document = new RuntimeWorldEditorLayoutDocument
-        {
-            Name = "legacy-multi-port",
-            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
-            {
-                new RuntimeWorldEditorLayoutEntry
-                {
-                    Kind = "Actor",
-                    EffectKind = "TemporaryPort",
-                    PortDirections = new System.Collections.Generic.List<string> { "Right", "Up" },
-                    ActiveSpecIds = null
-                }
-            }
-        };
+        var path = WriteLayoutJson("legacy-multi-port", @"{
+  ""Name"": ""legacy-multi-port"",
+  ""Entries"": [
+    {
+      ""Kind"": ""Actor"",
+      ""EffectKind"": ""TemporaryPort"",
+      ""PortDirections"": [""Right"", ""Up""]
+    }
+  ]
+}");
+        Assert.That(RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var reason), Is.True, reason);
+        Assert.That(document.Entries[0].ActiveSpecIds, Is.EquivalentTo(new[] { GameplayPortEffectSpecIds.Right.Value, GameplayPortEffectSpecIds.Up.Value }));
 
         RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(7, 8));
         var placed = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(7, 8));
@@ -507,6 +502,20 @@ public sealed class RuntimeWorldEditorTests
             ExpireTick = 0u,
             State = ActiveGameplayEffectState.Active
         });
+    }
+
+    private static string WriteLayoutJson(string name, string json)
+    {
+        var directory = System.IO.Path.Combine(Application.temporaryCachePath, "runtime-world-editor-tests-layouts");
+
+        if (!System.IO.Directory.Exists(directory))
+        {
+            System.IO.Directory.CreateDirectory(directory);
+        }
+
+        var path = System.IO.Path.Combine(directory, name + ".dgentitylayout.json");
+        System.IO.File.WriteAllText(path, json);
+        return path;
     }
 
     private Entity FindGameplayEffectApplyRequestFor(Entity target, GameplayEffectSpecId specId)
@@ -684,6 +693,11 @@ public sealed class RuntimeWorldEditorTests
 
         var saved = RuntimeWorldEditorUtility.SaveLayout(entityManager, selection, directory, "refresh", out var path, out var reason);
         Assert.That(saved, Is.True, reason);
+        var json = System.IO.File.ReadAllText(path);
+        Assert.That(json.Contains("ActiveSpecIds"), Is.True);
+        Assert.That(json.Contains("EffectKind"), Is.False);
+        Assert.That(json.Contains("PortDirection"), Is.False);
+        Assert.That(json.Contains("PortDirections"), Is.False);
 
         Assert.That(RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var loadReason), Is.True, loadReason);
         Assert.That(document.Entries.Count, Is.EqualTo(1));

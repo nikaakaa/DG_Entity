@@ -169,6 +169,21 @@ public sealed class RuntimeWorldEditorLayoutEntry
     public string EffectKind = "";
     public string PortDirection = "";
     public List<string> PortDirections = new List<string>();
+
+    public bool ShouldSerializeEffectKind()
+    {
+        return false;
+    }
+
+    public bool ShouldSerializePortDirection()
+    {
+        return false;
+    }
+
+    public bool ShouldSerializePortDirections()
+    {
+        return false;
+    }
 }
 
 public sealed class RuntimeWorldEditorSelectionSet
@@ -1033,9 +1048,26 @@ public static class RuntimeWorldEditorUtility
 
         for (var i = 0; i < document.Entries.Count; i++)
         {
-            if (document.Entries[i].PortDirections == null)
+            var entry = document.Entries[i];
+
+            if (entry.PortDirections == null)
             {
-                document.Entries[i].PortDirections = new List<string>();
+                entry.PortDirections = new List<string>();
+            }
+
+            if (entry.ActiveSpecIds == null)
+            {
+                entry.ActiveSpecIds = new List<ulong>();
+            }
+
+            if (entry.ActiveSpecIds.Count == 0)
+            {
+                var migrated = ResolveActiveSpecIdsFromEntry(entry);
+
+                for (var j = 0; j < migrated.Count; j++)
+                {
+                    entry.ActiveSpecIds.Add(migrated[j].Value);
+                }
             }
         }
 
@@ -1339,28 +1371,48 @@ public static class RuntimeWorldEditorUtility
         return body;
     }
 
-    private static void EnsureRigidBodySourceDeclaration(EntityManager entityManager, Entity member)
+    private static void EnsureRigidBodySourceGrant(EntityManager entityManager, Entity member)
     {
         if (member == Entity.Null
             || !entityManager.Exists(member)
             || !EntityLifecycle.CanUse(entityManager, member)
-            || entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(member)
-            || HasPendingRigidBodySourceDeclareRequest(entityManager, member))
+            || HasRigidBodySourceGrant(entityManager, member)
+            || HasPendingRigidBodySourceGrantRequest(entityManager, member))
         {
             return;
         }
 
-        new RelationCrud(entityManager).DeclareBodySource<RigidBodyScopeTag>(member);
+        new RelationCrud(entityManager).GrantBodySource<RigidBodyScopeTag>(member, StaticRigidBodySourceGrantKey);
     }
 
-    private static bool HasPendingRigidBodySourceDeclareRequest(EntityManager entityManager, Entity member)
+    private static bool HasRigidBodySourceGrant(EntityManager entityManager, Entity member)
     {
-        using var query = entityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceDeclareRequest<RigidBodyScopeTag>>());
+        using var query = entityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrant<RigidBodyScopeTag>>());
+        using var grants = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < grants.Length; i++)
+        {
+            var grant = entityManager.GetComponentData<BodySourceGrant<RigidBodyScopeTag>>(grants[i]);
+
+            if (grant.Source == member && grant.Key.Value == StaticRigidBodySourceGrantKey.Value)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasPendingRigidBodySourceGrantRequest(EntityManager entityManager, Entity member)
+    {
+        using var query = entityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrantRequest<RigidBodyScopeTag>>());
         using var requests = query.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < requests.Length; i++)
         {
-            if (entityManager.GetComponentData<BodySourceDeclareRequest<RigidBodyScopeTag>>(requests[i]).Source == member)
+            var request = entityManager.GetComponentData<BodySourceGrantRequest<RigidBodyScopeTag>>(requests[i]);
+
+            if (request.Source == member && request.Key.Value == StaticRigidBodySourceGrantKey.Value)
             {
                 return true;
             }

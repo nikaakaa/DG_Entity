@@ -146,7 +146,8 @@ Runtime World Editor SHALL support copy and move operations for debug layout fix
 #### Scenario: Copy recreates selected fixture kinds at target anchor
 - **GIVEN** one or more Runtime World Editor fixture entities are selected
 - **WHEN** the user copies the selection to a target anchor cell
-- **THEN** the editor creates new Development-only debug fixture entities with matching kind, offset, direction, and temporary effect metadata
+- **THEN** the editor creates new Development-only debug fixture entities with matching kind, offset, and direction
+- **AND** for each `GameplayEffectSpecId` that was active on the source entity, the editor submits a `GameplayEffectApplyRequest` targeting the new entity through the same approved gameplay effect apply entry used by direct apply
 
 #### Scenario: Move only affects debug fixtures
 - **GIVEN** a selection contains entities
@@ -165,12 +166,14 @@ Runtime World Editor SHALL route delete actions through existing debug destroy a
 - **AND** the editor does not directly destroy target entities
 
 ### Requirement: Runtime World Editor Layout Documents
-Runtime World Editor SHALL save, load, and place debug layout descriptions, and saved layout data SHALL describe fixture input rather than current world authority state.
+Runtime World Editor SHALL save, load, and place debug layout descriptions, and saved layout data SHALL describe fixture input plus the set of authoritative `GameplayEffectSpecId` currently active on each fixture, rather than current world authority state.
 
-#### Scenario: Saved layout records fixture input
+#### Scenario: Saved layout records fixture input and active gameplay effect spec ids
 - **GIVEN** one or more debug fixture entities are selected
 - **WHEN** the user saves a layout
-- **THEN** the layout document records fixture kind, relative offset, direction, temporary effect kind, and port direction
+- **THEN** the layout document records each entry's fixture kind, relative offset, direction, and the set of `GameplayEffectSpecId` that are currently active on that entity through `ActiveGameplayEffect`
+- **AND** it does not record gameplay effect kind enum aliases
+- **AND** it does not record port direction strings as a primary representation
 - **AND** it does not replace Domain facts
 - **AND** it does not replace Service request state
 - **AND** it does not replace Presentation state
@@ -180,6 +183,20 @@ Runtime World Editor SHALL save, load, and place debug layout descriptions, and 
 - **WHEN** the user loads it
 - **THEN** the editor can preview the layout as ghost cells at the hover cell
 - **AND** placing the layout creates Development-only debug fixture entities at the requested offsets
+- **AND** for each recorded `GameplayEffectSpecId` on a layout entry, the editor submits a `GameplayEffectApplyRequest` against the placed entity through the same approved gameplay effect apply entry used by direct apply
+
+#### Scenario: Loaded layout tolerates legacy port direction fields
+- **GIVEN** a saved layout entry was produced before this change and only contains `EffectKind = "TemporaryPort"` plus a `PortDirection` string or a `PortDirections` list
+- **WHEN** Runtime World Editor loads the layout
+- **THEN** it maps the legacy port direction fields to the corresponding directional port `GameplayEffectSpecId` values and treats them as if they had been recorded in `ActiveSpecIds`
+- **AND** it does not require the layout file to be re-saved before placing
+
+#### Scenario: Loaded layout skips unregistered spec ids without failing placement
+- **GIVEN** a saved layout entry contains a `GameplayEffectSpecId` that is not registered in `GameplayEffectStaticSpecRegistry`
+- **WHEN** Runtime World Editor places the layout
+- **THEN** the fixture entity is still created with kind, offset, and direction
+- **AND** no `GameplayEffectApplyRequest` is submitted for the unregistered spec id
+- **AND** the editor records a diagnostic note about the skipped spec id
 
 ### Requirement: Runtime World Editor Inspection
 Runtime World Editor SHALL expose read-only inspection of selected layout entities, current world grid snapshots, and recent Move / Push request state.
@@ -187,7 +204,7 @@ Runtime World Editor SHALL expose read-only inspection of selected layout entiti
 #### Scenario: Selected entity inspection shows Move Push facts
 - **GIVEN** an entity is selected
 - **WHEN** the editor draws selected entity details
-- **THEN** it can show entity id, fixture kind, `GridPosition`, `GridBlockerTag`, `PushableTag`, `BodyMemberOwner<RigidBodyScopeTag>`, stable id, and temporary effect metadata
+- **THEN** it can show entity id, fixture kind, `GridPosition`, `GridBlockerTag`, `PushableTag`, `BodyMemberOwner<RigidBodyScopeTag>`, stable id, and the list of `GameplayEffectSpecId` currently active on the entity through `ActiveGameplayEffect`
 - **AND** it does not add, remove, or modify those facts
 
 #### Scenario: Request inspection shows recent Move Push state
@@ -197,7 +214,7 @@ Runtime World Editor SHALL expose read-only inspection of selected layout entiti
 
 #### Scenario: World snapshot lists current grid entities
 - **WHEN** the editor draws its world snapshot section
-- **THEN** it can list current usable grid entities and their layout metadata
+- **THEN** it can list current usable grid entities and their fixture kind plus active gameplay effect spec ids
 - **AND** this list is read from the active ECS world each draw rather than maintained as authority state
 
 ### Requirement: Runtime World Editor Player Control Source
@@ -309,21 +326,4 @@ Runtime World Editor SHALL provide a debug-only entry for applying directional p
 - **WHEN** Runtime World Editor draws selected entity details
 - **THEN** it can display the owned port tag directions and current hard edge summary
 - **AND** inspection does not add, remove, or modify those facts
-
-### Requirement: Runtime World Editor Layout Port Metadata Remains Debug Input
-
-Runtime World Editor layout `PortDirection` metadata SHALL remain layout/debug input and SHALL NOT replace GE port state, relation protocol requests, or graph authority.
-
-#### Scenario: Saved layout records port metadata only
-- **GIVEN** a selected fixture has debug layout port direction metadata
-- **WHEN** the layout is saved
-- **THEN** the layout may record `PortDirection`
-- **AND** the saved document does not become GE state
-- **AND** the saved document does not become `GraphEdge` authority
-
-#### Scenario: Placed layout must use approved apply path for active port
-- **GIVEN** a layout entry contains port direction metadata
-- **WHEN** Runtime World Editor needs that port to participate in gameplay
-- **THEN** it must apply the corresponding port GE through `GameplayEffectApplyRequest`
-- **AND** it must not create a hard graph edge directly from layout data
 

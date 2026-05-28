@@ -30,9 +30,10 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Runtime World Editor 只读 Move / Push request 的 `BehaviorTraceRecord`，显示 stage / kind / reason / related request / plan / cell，不通过 Trace 推导权威状态。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Full / Presentation / Cleanup 只创建 `TickDriverRequest`，不直接写 `SimulationTick` 或 `TickPipelineEvent`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：`Actor`、`PushBox`、`Wall` 写入最小 Grid facts，GridSpatialIndex 仍是派生快照。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：`Actor`、`PushBox`、`Wall` 调试 fixture 通过 Relation Protocol 的 BodySource grant 入口声明 `RigidBodyScopeTag` source，并在需要时修复最小 RigidBody membership，供 TargetScopedBody resolver 读取。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Runtime World Editor 的 port GE 按钮只创建 `GameplayEffectApplyRequest`，并只读 `OwnedGameplayTag` inspection。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Runtime World Editor 依赖 Gameplay RigidBody relation adapter 在 ActiveGameplay tick 中把 port tag view 翻译为 Relation Protocol input；调试 fixture 自身的 RigidBody source 通过 BodySource grant 输入。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：`Actor`、`PushBox`、`Wall` 调试 fixture 通过 Relation Protocol 声明 `RigidBodyScopeTag` source，并在需要时修复最小 RigidBody membership，供 TargetScopedBody resolver 读取。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Runtime World Editor 的 GE 调试入口只创建 `GameplayEffectApplyRequest`；layout 保存 / 加载通过 `ActiveGameplayEffect` 反查和回放 `ActiveSpecIds`，inspection 仍只读 `OwnedGameplayTag` 展示 port。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：Runtime World Editor inspection 只读 `OwnedGameplayTag` 展示 port 状态。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Runtime World Editor 依赖 Gameplay RigidBody relation adapter 在 ActiveGameplay tick 中把 `BodySource.Rigid` 与 port tag view 翻译为 Relation Protocol input。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Delete 只创建 runtime debug destroy request，后续通过 EntityLifecycle 和 Deferred Destroy 落地。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Runtime World Editor 只写 source entity 上的 debug node view，不创建 presentation entity 或 GameObject proxy。
 
@@ -40,7 +41,6 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 复用 Runtime World Editor 设置的 Actor、`PlayerControllerBodySource` 标记和 `RuntimeWorldEditorUtility.CreateMoveRequest / CreateFullTickRequest`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Runtime World Editor 的只读 debug 展示边界。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 的手动端到端验证使用 Runtime World Editor 施加 port GE 并查看只读 port / hard edge inspection。
 
 ## 当前组件与类型
 
@@ -51,11 +51,13 @@ RuntimeWorldEditorUtility
 RuntimeWorldEditorSlot
 RuntimeWorldEditorEntityKind
 RuntimeWorldEditorEntityMetadata
+RuntimeWorldEditorEntitySnapshot
 RuntimeWorldEditorSelectionSet
 RuntimeWorldEditorMovePushInspection
 RuntimeWorldEditorMovePushRequestSnapshot
 RuntimeWorldEditorTraceSnapshot
 RuntimeWorldEditorLayoutDocument
+RuntimeWorldEditorLayoutEntry
 ```
 
 ## 当前流程
@@ -94,24 +96,25 @@ RuntimeWorldEditorUtility.ApplyPortGameplayEffect
 -> 不写 OwnedGameplayTag / GraphCreateRequest / GraphEdge / BodyMember / GridPosition / BehaviorRequest
 ```
 
-Port 单源：Runtime World Editor 把 `OwnedGameplayTag` 视为 port 唯一权威。`TrySnapshot` 通过 `GameplayTagViewQuery` 把所有 4 个 port tag 读成 `RuntimeWorldEditorPortDirectionFlags`（位掩码），写入 `snapshot.PortDirections`；`PortDirection` 字段仅作为 flags 的 first 方向兼容只读视图，不再读 `RuntimeWorldEditorEntityMetadata.PortDirection`。Save layout 因此记录的是 entity 当前真实的全部 GE port 状态。
+GE 单源：Runtime World Editor 把 `ActiveGameplayEffect` 视为 layout 中所有 GE 状态的唯一权威。`TrySnapshot` 通过 `ActiveGameplayEffect` query 反查 `Target == entity && State == Active`，把所有命中的 `SpecId` 收集为 `snapshot.ActiveSpecIds : List<GameplayEffectSpecId>`，按 spec id 数字升序去重。`RuntimeWorldEditorEntityMetadata` 仅保留 `Kind` / `Direction`，不再缓存任何 GE / port 状态。Save layout 写出的 `ActiveSpecIds` 因此就是 entity 当前真实的全部 GE 状态。
 
-`SaveLayout` 在序列化前调 `selection.RemoveMissing(entityManager)` 强制按当前 World 重建所有 selection snapshot，避免 selection 在加入后世界状态变化（例如 Apply Port GE 后 OwnedGameplayTag 才出现）导致 layout 写出过期 snapshot。
+`SaveLayout` 在序列化前调 `selection.RemoveMissing(entityManager)` 强制按当前 World 重建所有 selection snapshot，避免 selection 在加入后世界状态变化（例如 Apply GE 后 `ActiveGameplayEffect` 才出现）导致 layout 写出过期 snapshot。
 
-`SaveLayout` / `TryLoadLayout` 通过 `Newtonsoft.Json` 序列化与反序列化，支持 `RuntimeWorldEditorLayoutEntry.PortDirections : List<string>` 多 port，并兼容旧版只有 `PortDirection` 字符串的 layout（加载时若 `PortDirections` 为空且 `PortDirection` 非空则降级填充单 port flag）。
+`SaveLayout` / `TryLoadLayout` 通过 `Newtonsoft.Json` 序列化与反序列化，写出的字段是 `RuntimeWorldEditorLayoutEntry.ActiveSpecIds : List<ulong>`，与 GE spec id 一一对应。旧版只有 `EffectKind` / `PortDirection` / `PortDirections` 字段的 layout 在 `TryLoadLayout` 后通过兼容映射写入 `ActiveSpecIds`：`EffectKind == "TemporaryPort"` 时把 `PortDirection` 与 `PortDirections` 中的方向映射到对应的 `GameplayPortEffectSpecIds.{Right/Down/Left/Up}`；`EffectKind == "TemporaryAutoMove"` / `"TemporaryImmobile"` 仅复原 fixture，不映射任何 spec id。
 
-Layout Place port：
+Layout Place / Copy：
 
 ```text
 RuntimeWorldEditorUtility.PlaceLayout / CopySelectionTo
--> CreateEntity 写 metadata.RuntimeEffectKind=None
--> 当 entry / source.EffectKind 为 TemporaryPort 时调 SetRuntimeEffect(TemporaryPort, direction)
--> SetRuntimeEffect 写 metadata.PortDirection 作为 layout 输入缓冲
--> SetRuntimeEffect 调 ApplyPortGameplayEffect 走标准 GameplayEffectApplyRequest 路径
--> 不直接写 OwnedGameplayTag / ActiveGameplayEffect / GraphEdge
+-> CreateEntity 写 fixture（GridPosition / GridPresenceTag / RuntimeDebugFixtureTag / RuntimeWorldEditorEntityMetadata{Kind, Direction} / GridBlockerTag / 可选 PushableTag / RigidBody）
+-> 遍历 entry.ActiveSpecIds（layout）或 source.ActiveSpecIds（copy）
+-> 若 spec id 为 4 个 port spec id 之一则先调 PortEffectSpecRegistration.Register()
+-> GameplayEffectStaticSpecRegistry.TryGet 命中才调 RuntimeWorldEditorUtility.ApplyGameplayEffect 走标准 GameplayEffectApplyRequest 路径
+-> 未注册的 spec id 通过 GameplayPortDiagnostics.Log 记录 "layout apply skipped: ... reason=unregistered" 并跳过，不创建 ApplyRequest
+-> 不直接写 OwnedGameplayTag / ActiveGameplayEffect / GraphCreateRequest / GraphEdge / BodyMember / GridPosition / BehaviorRequest
 ```
 
-`metadata.PortDirection` 仅作为 layout / Copy 的一次性输入缓冲，不参与 inspection 与 save 的 port 真相判断。
+`RuntimeWorldEditorEntityMetadata` 不再持有任何 GE / port 状态字段；layout 的 GE 通用化让 PushBox / Wall / Actor 在 layout 中可以任意叠加多个已注册 spec id，而不局限于 port。
 
 Tick buttons：
 
@@ -146,9 +149,12 @@ PresentationSystemTests
 ApplyPortGameplayEffect_CreatesGeApplyRequestAndActiveGameplayTickOnly
 Inspection_ReadsOwnedPortTagsAndHardEdgesWithoutWritingFacts
 LayoutPortDirectionPlacesApplyRequestWithoutGraphAuthority
-LayoutPortRoundTrip_RebuildsApplyRequestFromOwnedPortTag
-LayoutMultiPortRoundTrip_PreservesAllPortDirections
+LayoutPortRoundTrip_RebuildsApplyRequestFromActiveGameplayEffect
+LayoutMultiPortRoundTrip_PreservesAllActiveSpecIds
 LayoutLegacyPortDirectionFieldStillLoadsAsSinglePort
+LayoutLegacyPortDirectionsListLoadsAsMultiPort
+LayoutNonPortGameplayEffectSpecIdRoundTrip
+LayoutSkipsUnregisteredSpecId
 SaveLayout_RefreshesStaleSnapshotsBeforeSerialization
 ```
 
@@ -165,7 +171,10 @@ SaveLayout_RefreshesStaleSnapshotsBeforeSerialization
 8. Actor 前方留空，确认 Full Tick 后 Actor 到 `(1,0)`，Trace 显示 plan accepted / commit applied。
 9. 设置两个 Actor，分别选中后点 `Set Player`，确认第二个不会覆盖第一个；重复点同一个 Actor 不会新增重复 source。
 10. 按 WASD，确认 Debug PlayerControl 为每个被 Set Player 标记的 Actor 各创建一个 MoveRequest，且只发一个 Full Tick request。
-11. 选中 Actor 点 `Apply Port Right GE`，确认只创建 GE apply request 和 ActiveGameplay tick request。
-12. 选中 PushBox 点 `Apply Port Left GE`，推进两次 `Full Tick`，确认 inspection 出现 port tag 和 hard edge 数量，且不是 Runtime World Editor 直接写 Graph / Body。
-13. 全程确认没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit，也没有通过 Trace 创建 Presentation cue。
+11. 选中 Actor 点 `Apply Port Right GE`，点 `Full Tick`，再点 `Apply Port Up GE`，再点 `Full Tick`。
+12. Save layout，确认生成 json 的 `ActiveSpecIds` 同时包含 Right / Up 对应 spec id 数字，且不写 `EffectKind` / `PortDirection` / `PortDirections` 作为新真相。
+13. 删除该 Actor 后 Load layout 并放置，点 `Full Tick`，确认 inspection `Owned ports` 显示 `Right,Up`。
+14. 使用旧 `debug-selection.dgentitylayout.json` 加载，确认 PushBox 五连仍正常重建。
+15. 手工编辑 layout json 写入未注册 spec id，确认 PlaceLayout 仍创建 fixture，但不创建 ApplyRequest。
+16. 全程确认没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit，也没有通过 Trace 创建 Presentation cue。
 ```
