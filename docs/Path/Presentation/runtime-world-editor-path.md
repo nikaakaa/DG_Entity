@@ -30,9 +30,9 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Runtime World Editor 只读 Move / Push request 的 `BehaviorTraceRecord`，显示 stage / kind / reason / related request / plan / cell，不通过 Trace 推导权威状态。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Full / Presentation / Cleanup 只创建 `TickDriverRequest`，不直接写 `SimulationTick` 或 `TickPipelineEvent`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：`Actor`、`PushBox`、`Wall` 写入最小 Grid facts，GridSpatialIndex 仍是派生快照。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：`Actor`、`PushBox`、`Wall` 调试 fixture 通过 Relation Protocol 声明 `RigidBodyScopeTag` source，并在需要时修复最小 RigidBody membership，供 TargetScopedBody resolver 读取。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：`Actor`、`PushBox`、`Wall` 调试 fixture 通过 Relation Protocol 的 BodySource grant 入口声明 `RigidBodyScopeTag` source，并在需要时修复最小 RigidBody membership，供 TargetScopedBody resolver 读取。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Runtime World Editor 的 port GE 按钮只创建 `GameplayEffectApplyRequest`，并只读 `OwnedGameplayTag` inspection。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：Runtime World Editor 依赖 GE Port Relation Bridge 在 ActiveGameplay tick 中把 port tag view 翻译为 Relation Protocol request。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Runtime World Editor 依赖 Gameplay RigidBody relation adapter 在 ActiveGameplay tick 中把 port tag view 翻译为 Relation Protocol input；调试 fixture 自身的 RigidBody source 通过 BodySource grant 输入。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Delete 只创建 runtime debug destroy request，后续通过 EntityLifecycle 和 Deferred Destroy 落地。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Runtime World Editor 只写 source entity 上的 debug node view，不创建 presentation entity 或 GameObject proxy。
 
@@ -40,7 +40,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 复用 Runtime World Editor 设置的 Actor、`PlayerControllerBodySource` 标记和 `RuntimeWorldEditorUtility.CreateMoveRequest / CreateFullTickRequest`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Runtime World Editor 的只读 debug 展示边界。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 的手动端到端验证使用 Runtime World Editor 施加 port GE 并查看只读 port / hard edge inspection。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 的手动端到端验证使用 Runtime World Editor 施加 port GE 并查看只读 port / hard edge inspection。
 
 ## 当前组件与类型
 
@@ -68,7 +68,7 @@ RuntimeWorldEditorUtility.CreateEntity
 -> RuntimeDebugFixtureTag + RuntimeWorldEditorEntityMetadata
 -> GridBlockerTag
 -> PushBox 额外 PushableTag
--> 通过 RelationCrud.DeclareBodySource<RigidBodyScopeTag> 创建 BodySourceDeclareRequest
+-> 通过 RelationCrud.GrantBodySource<RigidBodyScopeTag> 创建 BodySourceGrantRequest
 -> BodyTag / BodyTag<RigidBodyScopeTag> / BodyMember / BodyMemberOwner<RigidBodyScopeTag>
 -> source entity 上的 debug BehaviorPresentationNodeView
 -> Actor 额外创建或复用指向自己的 PlayerControllerBodySource

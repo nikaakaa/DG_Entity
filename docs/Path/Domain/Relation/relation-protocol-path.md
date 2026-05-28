@@ -33,8 +33,12 @@ EventBus
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/RelationCrud.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/RelationProtocolComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/BodySourceGrantComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/RelationProtocolGenericRegistrations.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceCommandSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceGrantRequestSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceReleaseRequestSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceGrantResolutionSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/BodySourceCommandSystems.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 ```
@@ -49,13 +53,16 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Protocol 使用 EntityLifecycle 判断目标可用性，Graph destroy 继续通过 GraphLifecycleSystem 和 Deferred Destroy 落地。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Relation Protocol 作为 future relation adapter 的批准 request 门面，受 Adapter / Bridge 与 authority ownership 边界约束。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：RigidBody relation adapter 通过 RelationCrud 提交 source grant / release 与 hard edge request。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：HealthBody relation adapter 通过 RelationCrud 提交 health source grant / release。
 
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Relation Protocol 作为 future GE / Behavior relation adapter 的批准写入口。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body 对外 source 声明收口到 Relation Protocol 的 declare / revoke request，避免外部直接写 `BodySourceTag<TScope>`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 当前通过 declaration validation 与 concrete strategy systems 只读 Relation public facts，不调用 Relation Protocol CRUD 写入口；后续 Behavior / Resolver 若要提交 Relation 变更，只能通过 Relation Protocol，不直接写底层 Relation 事实、dirty tag 或生命周期细节。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 通过 RelationCrud 创建带 `HardEdgeTag` 的 GraphCreateRequest，不直接写 Graph / Body 权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 通过 RelationCrud 创建 rigid source grant 和带 `HardEdgeTag` 的 GraphCreateRequest，不直接写 Graph / Body 权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 通过 RelationCrud 创建 health source grant，不直接写 Body 权威事实。
 
 ## 当前对外写入口
 
@@ -71,9 +78,11 @@ RelationCrud.DestroyEdge(edge)
 
 RelationCrud.DeclareBodySource<TScope>(source)
 RelationCrud.RevokeBodySource<TScope>(source)
+RelationCrud.GrantBodySource<TScope>(source, key)
+RelationCrud.ReleaseBodySource<TScope>(source, key)
 ```
 
-当前 GE Port Relation Bridge 是 Relation Protocol 的具体 Service/Gameplay 调用方：port tag view 只被翻译为 `RelationCrud.CreateEdge(a, b).WithEdgeTag<HardEdgeTag>()`，不新增独立 Graph 写入口。
+当前 Gameplay RigidBody relation adapter 是 Relation Protocol 的具体 Service/Gameplay 调用方：`BodySource.Rigid` tag view 被翻译为 `RelationCrud.GrantBodySource<RigidBodyScopeTag>`，port tag view 被翻译为 `RelationCrud.CreateEdge(a, b).WithEdgeTag<HardEdgeTag>()`，不新增独立 Graph 写入口。
 
 `TScope` 当前只允许：
 
@@ -149,6 +158,50 @@ RelationCrud.RevokeBodySource<TScope>(source)
 -> 后续 Body lifecycle reconcile scoped Body
 ```
 
+BodySource grant 是多来源 source 贡献层，流程拆为三段：
+
+```text
+RelationCrud.GrantBodySource<TScope>(source, key)
+-> 创建 BodySourceGrantRequest<TScope>(source, key)
+-> grant request system 只在 ActiveGameplay 阶段消费
+-> target 通过 EntityLifecycle.CanUse 且同 Source + Key 尚无 grant 时创建 BodySourceGrant<TScope>
+-> request entity 被销毁
+-> 不写 BodySourceTag<TScope> / BodyDirtyTag<TScope> / BodyMember
+```
+
+```text
+RelationCrud.ReleaseBodySource<TScope>(source, key)
+-> 创建 BodySourceReleaseRequest<TScope>(source, key)
+-> release request system 只在 ActiveGameplay 阶段消费
+-> 只销毁匹配 Source + Key 的 BodySourceGrant<TScope>
+-> 其他 grant key 保留
+-> request entity 被销毁
+-> 不移除 BodySourceTag<TScope> / BodyMember
+```
+
+```text
+BodySourceGrant<TScope> 当前集合
+-> scoped BodySource grant resolution 在 ActiveGameplay 阶段聚合可用 Source
+-> 有 grant 且 Source 尚无 BodySourceTag<TScope> 时提交 BodySourceDeclareRequest<TScope>
+-> 已由 grant 管理且最后一个 grant 消失时提交 BodySourceRevokeRequest<TScope>
+-> 通过 BodySourceManagedByGrants<TScope> 标记“最终 source 是 grant resolution 创建的”
+-> declare / revoke 仍由 scoped Body source command system 写最终 source fact
+```
+
+resolution 只做 `Source + TScope` 粒度判断，不读取 edge、不 materialize Body、不判断 movement 规则。它的输出仍是底层 declare / revoke request，因此最终 `BodySourceTag<TScope>` 的写入点只有 `ScopedBodySourceCommandSystem<TScope>`；最终 `Body<TScope>` / `BodyMember` 的写入点仍只有 scoped Body lifecycle。
+
+`BodySourceManagedByGrants<TScope>` 的作用是避免 resolution 撤销低层直接 declare 的 source。只有 resolution 曾经为该 source 提交过 declare，且最终 `BodySourceTag<TScope>` 仍存在时，最后一个 grant 消失才会触发 revoke。这样 debug fixture、GE adapter、authoring 等来源可以并存，任意一个来源释放时不会误删其他来源的 source 资格。
+
+grant key 是来源身份，不是 gameplay tag id，也不是 scope id。当前已落地 key：
+
+```text
+411001: GameplayRigidBodyRelationAdapterSystem 管理 BodySource.Rigid
+412001: GameplayHealthBodyRelationAdapterSystem 管理 BodySource.Health
+9201001: RuntimeWorldEditor 静态 fixture 管理 Actor / PushBox / Wall rigid source
+```
+
+新增来源必须选择自己的稳定 key，并写入对应 Path / 测试；不能复用其他来源 key 来“帮忙释放” grant。
+
 ## Query 边界
 
 外部 Behavior / Resolver 可以读取：
@@ -194,6 +247,9 @@ Relation Protocol 不新增 Behavior Resolver
 Relation Protocol 不新增 EventBus
 Relation Protocol 不新增 runtime scope registry
 Relation Protocol 不新增独立缓存管线
+BodySource grant 不成为最终 Body source authority
+BodySource grant resolution 只提交 declare / revoke request，不写最终事实
+BodySource grant key 只表示来源身份，不表示 gameplay tag、scope 或 target 分组
 ```
 
 ## 当前问题
@@ -235,6 +291,15 @@ HealthDeclare_DoesNotDirtyRigidScope
 CrudHelper_DoesNotWriteInternalDirtyTags
 RetagBuilder_DeclaresFullSemanticSet
 GraphDestroy_StillUsesDeferredDestroy
+CrudGrantBodySource_CreatesGrantRequestOnly
+RigidGrantRequest_ActiveGameplayCreatesGrantState
+RigidGrantRequest_WaitsWithoutActiveGameplay
+RigidReleaseRequest_RemovesOnlyMatchingGrant
+RigidGrantResolution_GrantCreatesDeclareRequestOnly
+RigidGrantResolution_StillGrantedDoesNotCreateRevokeRequest
+RigidGrantResolution_LastGrantRemovedCreatesRevokeRequestOnly
+RigidGrantResolution_DoesNotRevokeDirectDeclaredSource
+HealthGrant_DoesNotDirtyRigidScope
 ```
 
 ## 手动端到端验证
@@ -246,4 +311,8 @@ GraphDestroy_StillUsesDeferredDestroy
 4. 推进 ActiveGameplay，让 Body source command system 写 BodySourceTag<RigidBodyScopeTag>，GraphLifecycleSystem 写 GraphEdge。
 5. 推进 Body source dirty / graph dirty / lifecycle，确认生成一个包含 A / B 的 Body<RigidBodyScopeTag>。
 6. 确认外部过程没有直接写 TreeDirtyTag、BodyDirtyTag<TScope>、GraphEdge、BodyMember、PendingDestroy 或 transient event。
+7. 再使用两个不同 grant key 对同一 source 提交 `GrantBodySource<RigidBodyScopeTag>`。
+8. 推进 ActiveGameplay，确认最终只存在一个 `BodySourceTag<RigidBodyScopeTag>`。
+9. 释放其中一个 key 并推进 ActiveGameplay，确认 `BodySourceTag<RigidBodyScopeTag>` 仍存在。
+10. 释放最后一个 key 并推进 ActiveGameplay，确认先产生 revoke request，再由 command system 移除最终 source，Body lifecycle 后续 reconcile。
 ```

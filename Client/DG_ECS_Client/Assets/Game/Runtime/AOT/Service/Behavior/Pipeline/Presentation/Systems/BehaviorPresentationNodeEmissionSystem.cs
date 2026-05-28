@@ -2,7 +2,6 @@ using Unity.Collections;
 using Unity.Entities;
 
 [UpdateInGroup(typeof(TickEndSystemGroup))]
-[UpdateAfter(typeof(GridSpatialIndexBuildSystem))]
 [UpdateBefore(typeof(PresentationMaterializationSystem))]
 public partial class BehaviorPresentationNodeEmissionSystem : SystemBase
 {

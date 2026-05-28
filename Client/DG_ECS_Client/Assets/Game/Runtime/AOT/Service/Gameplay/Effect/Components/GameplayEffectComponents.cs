@@ -5,11 +5,6 @@ public struct GameplayEffectSpecId
     public ulong Value;
 }
 
-public struct GameplayTagId
-{
-    public ulong Value;
-}
-
 public struct GameplayModifierChannelId
 {
     public ulong Value;
@@ -73,12 +68,6 @@ public struct ActiveGameplayEffectModifier : IBufferElementData
     public GameplayModifierOp Op;
     public int Value;
     public int Priority;
-}
-
-public struct OwnedGameplayTag : IBufferElementData
-{
-    public GameplayTagId Tag;
-    public int Count;
 }
 
 public struct GameplayModifierAggregate : IBufferElementData

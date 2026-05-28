@@ -1,7 +1,9 @@
 ﻿using Unity.Collections;
 using Unity.Entities;
 
-[UpdateInGroup(typeof(TickDomainSystemGroup))]
+[UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
+[UpdateAfter(typeof(RigidBodySourceCommandSystem))]
+[UpdateAfter(typeof(HealthBodySourceCommandSystem))]
 public partial class GraphLifecycleSystem : SystemBase
 {
     private static readonly FixedString64Bytes GraphEdgeDestroyReason = new FixedString64Bytes("GraphEdge");

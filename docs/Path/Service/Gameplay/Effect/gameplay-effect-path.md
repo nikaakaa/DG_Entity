@@ -23,7 +23,8 @@ GE v0 不属于 Behavior Runtime 私有状态，不自动创建 `BehaviorRequest
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Components/GameplayEffectComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Components/GameplayTagViewQuery.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Tag/GameplayTagComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Tag/GameplayTagViewQuery.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Spec/GameplayEffectSpecProvider.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectSystemGroups.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectApplySystem.cs
@@ -39,15 +40,18 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayEffectTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Apply / expire / remove / view rebuild 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时处理，duration 使用 SimulationTick。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：GE 通过 EntityLifecycle.CanUse 判断 target / active effect 可用性，并用 EntityLifecycle.TryRequestDestroy 清理 expired / removed active effect entity。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：GE 作为 Gameplay State / State View，遵守 State Update、Adapter / Bridge 和 authority ownership 边界。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：GE view rebuild 写入共享 `OwnedGameplayTag` 派生视图，并通过 `GameplayTagViewQuery` 提供只读精确查询。
 
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 GE 作为当前 Gameplay State / State View 落地路径。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：GE view rebuild 写入共享 `OwnedGameplayTag` 派生视图，并通过 `GameplayTagViewQuery` 提供只读精确查询。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime 只把 GE 视为并列 Service/Gameplay 权威状态；后续 Behavior 可以申请 apply request 或读取派生视图，但不拥有 active effect 生命周期。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement 后续如需 Rooted / PushWeight 等 GE 派生参数，只能读取 GE 派生视图或经过批准的 typed producer，不复用 Movement Reducer 作为 GE aggregator。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 port GE 调试入口只创建 GameplayEffectApplyRequest，并只读 `OwnedGameplayTag` 做 inspection。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 只读 `OwnedGameplayTag` 派生视图，并通过 `GameplayTagViewQuery` 做精确 tag 查询后提交 Relation Protocol request。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 只读 `OwnedGameplayTag` 派生视图，并通过 `GameplayTagViewQuery` 做精确 tag 查询后提交 Relation Protocol input。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 只读 `OwnedGameplayTag` 派生视图，并通过 `GameplayTagViewQuery` 做精确 tag 查询后提交 HealthBody grant input。
 
 ## 当前组件
 
@@ -194,7 +198,7 @@ Presentation cue / view
 static registry 是临时 provider，还没有 Luban 配置源。
 active effect 清理当前只发 DestroyRequest，真实销毁仍等待 Cleanup 授权 tick。
 view rebuild 当前按 dirty target 全量扫描 active effects，尚未做增量索引。
-OwnedGameplayTag / GameplayModifierAggregate 目前只有 GE Port Relation Bridge 消费 port tag；Behavior / Movement / Presentation 尚未正式消费 GE 派生视图。
+OwnedGameplayTag / GameplayModifierAggregate 目前由 Gameplay RigidBody / HealthBody relation adapter 消费 body source 与 port tag；Movement 通过 MovementCapabilityQuery 读取 `Movement.Pushable` 与 `Movement.TranslationLocked`。Presentation 仍只做只读 inspection。
 没有 stack / refresh / replace / immunity / dispel query。
 没有 Attribute base/current、damage、heal、cost、cooldown。
 没有 periodic / triggered executor，GE 不会自动创建 BehaviorRequest。
@@ -205,7 +209,7 @@ OwnedGameplayTag / GameplayModifierAggregate 目前只有 GE Port Relation Bridg
 ```text
 1. 后续接 Luban provider 时保持当前 spec provider 边界。
 2. 后续 Behavior / Movement 读取 Rooted / PushWeight 时，只读 OwnedGameplayTag / GameplayModifierAggregate，不按 concrete spec id 写规则。
-3. 后续新增 Relation bridge 读取 GE tag / intent 后，必须沿用 GE Port Relation Bridge 的边界：只读派生视图，并通过 Relation Protocol request 改变 Relation。
+3. 后续新增 Relation adapter 读取 GE tag / intent 后，必须沿用 Gameplay Relation adapter 的边界：只读派生视图，并通过 Relation Protocol request 或 BodySource grant input 改变 Relation。
 4. 如需 stack / refresh / replace、periodic executor、Attribute 或 cooldown，单独 OpenSpec。
 ```
 

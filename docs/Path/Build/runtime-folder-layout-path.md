@@ -1,9 +1,20 @@
-﻿# Runtime Folder Layout 璺緞
+# Runtime Folder Layout 路径
 
-## 鐩殑
+## 目的
 
-璁板綍 AOT 杩愯鏃朵唬鐮佺殑褰撳墠鐩綍甯冨眬锛岃浠ｇ爜鐩綍浼樺厛琛ㄨ揪瑁呰浇杈圭晫鍜屽洓灞傛灦鏋勮竟鐣岋紝鑰屼笉鏄紭鍏堣〃杈?DOTS 鐨?Component / System / Authoring / Baker 鎶€鏈舰鎬併€?
-## 褰撳墠浠ｇ爜璺緞
+记录 AOT runtime 代码的当前目录布局，让目录优先表达四层架构、模块边界和授权写入路径，而不是按 DOTS 的 Component / System 技术形态分层。
+
+当前顶层结构固定为：
+
+```text
+Runtime/AOT
+  Infrastructure
+  Domain
+  Service
+  Presentation
+```
+
+## 当前代码路径
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/DG_ECS_Client.ECS.asmdef
@@ -13,7 +24,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation
 ```
 
-## 褰撳墠缁撴瀯
+## 当前结构
 
 ```text
 Runtime/AOT
@@ -67,12 +78,22 @@ Runtime/AOT
         Movement
           Core
           Grid
-        MovePush
+          Semantics
+            Tags
+          MovePush
     Gameplay
       Effect
         Components
         Spec
         Systems
+      Tag
+      Relation
+        RigidBody
+          Tags
+          Systems
+        HealthBody
+          Tags
+          Systems
 
   Presentation
     Materialization
@@ -87,17 +108,6 @@ Runtime/AOT
       Authoring
       Bakers
 ```
-
-## 杈圭晫瑙勫垯
-
-```text
-瑁呰浇杈圭晫 -> 棰嗗煙灞?-> 棰嗗煙妯″潡 -> 瀹炵幇褰㈡€?```
-
-`ECS` 鏄綋鍓嶇▼搴忛泦鍜屽疄鐜版妧鏈紝涓嶅啀浣滀负 AOT 杩愯鏃朵唬鐮佺殑椤跺眰鐩綍銆?
-Behavior 褰撳墠鎶婄ǔ瀹氫富閾捐矾鏀惧湪 `Service/Behavior/Pipeline`锛屾妸鍏蜂綋琛屼负鏃忔斁鍦?`Service/Behavior/Modules`銆俙Pipeline` 缁х画鎷ユ湁 Runtime / Request / Policy / Resolver / Claim / Consequence / Plan / Commit / Result / Presentation / Systems 绛夌粺涓€濂戠害锛沗Request/Lifecycle` 淇濈暀 request terminal 鍒?result 鐨勭敓鍛藉懆鏈熺郴缁燂紝`Result` 淇濆瓨璺?tick result 鐘舵€佸拰 runtime resume 绯荤粺銆俙Modules` 鍙兘浣滀负鍏蜂綋琛屼负鏃忕殑 adapter / producer / handler 鎺ュ叆鍏变韩 Pipeline锛屼笉鑳芥柊澧炵鏈?Commit銆佺鏈?ResultLifecycle銆丮otion queue銆丒ventBus 鎴栫嫭绔?TickPipeline 鍏ュ彛銆?
-Movement 褰撳墠鍙垱寤?`Modules/Movement/Core`銆乣Modules/Movement/Grid` 鍜?`Modules/Movement/MovePush`銆俉ind / Conveyor 绛夊悗缁?movement source 鍙湪 Goal / Path 涓綔涓烘墿灞曟柟鍚戣褰曪紝娌℃湁鍒涘缓绌鸿繍琛屾椂浠ｇ爜鐩綍銆?
-HotUpdate 褰撳墠鍙綔涓烘湭鏉ヨ杞借竟鐣岄鐣欍€傚畠鍙互鍦ㄦ湭鏉ユ彁渚涢厤缃€佽鍒欒〃銆乂M 鎸囦护鏁版嵁鍜岃〃鐜伴厤缃紝浣嗕笉鑳界粫杩?AOT 鐨?Request / Resolver / Claim / Plan / Commit / Domain Fact 閾捐矾鐩存帴鍐欐潈濞佷簨瀹炪€?
-Gameplay Effect 当前位于 `Service/Gameplay/Effect`，与 `Service/Behavior` 并列。GE 是持续玩法状态路径，不放进 Behavior Pipeline 或 Modules，也不创建第二套 TickPipeline 入口。GE port 具体 catalog 位于 `Service/Gameplay/Port`，GE 到 Relation 的批准 bridge 位于 `Service/Gameplay/RelationBridge`，只作为 Service/Gameplay adapter 接入 Relation Protocol。
 
 ## 依赖了谁
 
@@ -121,36 +131,78 @@ Gameplay Effect 当前位于 `Service/Gameplay/Effect`，与 `Service/Behavior` 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 约束 Service/Gameplay、Service/Behavior、Domain/Relation 和 Presentation 的连接方式，并遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Effect`。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Port` 与 `Service/Gameplay/RelationBridge`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：Gameplay Tag 共享抽象当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Tag`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Relation/RigidBody`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Relation/HealthBody`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Layer 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 位于 `Runtime/AOT/Presentation/Debug/MonoBehaviours`，遵守 AOT 四层目录布局。
-## 依赖了谁
 
-- D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：目录布局需要保持 `DG_ECS_Client.ECS` 程序集身份和测试程序集引用稳定。
-
-## 被谁依赖
-
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：SimulationTick 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\math-utility-path.md：Runtime Math Utility 当前代码路径遵守 AOT 四层目录布局，并位于 `Infrastructure/Math`。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Transient Event 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Deferred Destroy 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Grid Spatial Index 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Relation Tree 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Relation Graph 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Relation Body 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Plan 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 约束 Service/Gameplay、Service/Behavior、Domain/Relation 和 Presentation 的连接方式，并遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Effect`。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Layer 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 位于 `Runtime/AOT/Presentation/Debug/MonoBehaviours`，遵守 AOT 四层目录布局。
-## 楠岃瘉鏂瑰紡
+## 边界规则
 
 ```text
-1. Unity Project 绐楀彛涓?Runtime/AOT 椤跺眰鍖呭惈 Infrastructure / Domain / Service / Presentation銆?2. Runtime/AOT 涓嬩笉鍐嶄娇鐢?ECS/Component銆丒CS/System銆丒CS/Authoring銆丒CS/Baker 浣滀负涓昏鍏ュ彛銆?3. `Service/Behavior` 涓嬪彧淇濈暀 `Pipeline` 鍜?`Modules` 涓や釜杩愯鏃朵唬鐮佸叆鍙ｃ€?4. `Service/Behavior/Pipeline` 涓嬭兘鐪嬪埌 Runtime / Request / Policy / Resolver / Claim / Consequence / Plan / Commit / Result / Presentation / Systems銆?5. `Service/Behavior/Modules/Movement` 涓嬭兘鐪嬪埌 Core / Grid / MovePush锛屼笖娌℃湁 Wind / Conveyor 绌虹洰褰曘€?6. DG_ECS_Client.ECS 绋嬪簭闆嗗悕淇濇寔涓嶅彉锛孍ditMode 娴嬭瘯绋嬪簭闆嗕粛鑳藉紩鐢ㄨ繍琛屾椂浠ｇ爜銆?7. 鍏ㄩ噺 EditMode 娴嬭瘯閫氳繃銆?```
+Infrastructure 提供 tick / event / lifecycle / destroy 等基础设施。
+Domain 写权威领域事实，例如 GridPosition、TreeChild、GraphEdge、BodySourceTag<TScope>、BodyMember。
+Service 读取领域事实并产生请求、解析、规则求解、计划、仲裁和提交。
+Presentation 只读事实、view 和 cue，维护表现状态。
+```
+
+Behavior 当前把稳定主链路放在 `Service/Behavior/Pipeline`，把具体行为族放在 `Service/Behavior/Modules`。`Pipeline` 拥有 Runtime / Request / Policy / Resolver / Claim / Consequence / Plan / Commit / Result / Presentation / Systems 等统一契约；`Modules` 只能作为具体行为族的 adapter / producer / handler 接入共享 Pipeline，不能新增私有 Commit、私有 ResultLifecycle、Motion queue、EventBus 或独立 TickPipeline 入口。
+
+Movement 当前保留：
+
+```text
+Service/Behavior/Modules/Movement/Core
+Service/Behavior/Modules/Movement/Grid
+Service/Behavior/Modules/Movement/Semantics
+Service/Behavior/Modules/Movement/MovePush
+```
+
+`Semantics` 放运动语义读取边界，例如 `MovementCapabilityQuery` 与 `MovementGameplayTags`。它可以读取 GE tag view 或旧兼容事实，但不能成为 GE aggregator，也不能写 Grid / Relation / Behavior authority。
+
+Gameplay 当前保留：
+
+```text
+Service/Gameplay/Effect
+Service/Gameplay/Tag
+Service/Gameplay/Relation
+```
+
+`Effect` 是 GE 生命周期和派生视图路径。`Tag` 只放共享 tag 抽象：`GameplayTagId`、`OwnedGameplayTag`、`GameplayTagViewQuery`。它不定义 `BodySource.Rigid`、`Port.Right`、`Movement.Pushable` 这类具体 marker。
+
+具体 marker catalog 必须靠近消费方：
+
+```text
+Service/Gameplay/Relation/RigidBody/Tags/RigidBodyRelationTags.cs
+Service/Gameplay/Relation/HealthBody/Tags/HealthBodyRelationTags.cs
+Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs
+```
+
+`Service/Gameplay/Relation/RigidBody` 负责把 `BodySource.Rigid` 与 `Port.*` GE tag view 翻译为 Relation Protocol source grant / hard edge request。`Service/Gameplay/Relation/HealthBody` 负责把 `BodySource.Health` GE tag view 翻译为 HealthBody source grant。它们不是 Domain/Relation 子模块，不写 `GraphEdge`、`BodyMember` 或 `GridPosition`。
+
+已删除的旧路径：
+
+```text
+Service/Gameplay/Port
+Service/Gameplay/RelationBridge
+docs/Path/Service/Gameplay/relation-port-bridge-path.md
+```
+
+port 现在只是 RigidBody relation adapter 消费的上层 marker，不再有并列 Port relation 层。
+
+HotUpdate 当前只作为未来装载边界预留。它可以在未来提供配置、规则表、VM 指令数据和表现配置，但不能绕过 AOT 的 Request / Resolver / Claim / Plan / Commit / Domain Fact 链路直接写权威事实。
+
+## 验证方式
+
+```text
+1. Unity Project 窗口中 `Runtime/AOT` 顶层只包含 Infrastructure / Domain / Service / Presentation。
+2. `Runtime/AOT` 下不以 ECS/Component、ECS/System、ECS/Authoring、ECS/Baker 作为主要入口。
+3. `Service/Behavior` 下保留 `Pipeline` 和 `Modules` 两个运行时代码入口。
+4. `Service/Behavior/Modules/Movement` 下包含 Core / Grid / Semantics / MovePush。
+5. `Service/Gameplay` 下包含 Effect / Tag / Relation。
+6. `Service/Gameplay/Tag` 下只包含共享 tag 抽象，不包含 concrete marker catalog。
+7. `Service/Gameplay/Relation/RigidBody` 和 `Service/Gameplay/Relation/HealthBody` 分别包含自己的 Tags / Systems。
+8. 不存在 `Service/Gameplay/Port` 或 `Service/Gameplay/RelationBridge` 作为运行时并列路径。
+9. `DG_ECS_Client.ECS` 程序集名保持不变，EditMode 测试程序集仍能引用运行时代码。
+10. 运行 `RuntimeFolderLayout` 相关 EditMode 断言和 Path link checker。
+```

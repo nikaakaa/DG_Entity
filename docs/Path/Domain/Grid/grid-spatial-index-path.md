@@ -22,7 +22,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GridSpatialIndexTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Grid 组件、GridSpatialIndex 系统和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：GridSpatialIndexBuildSystem 挂在 TickEndSystemGroup，并只在 TickPipelineEvent 授权阶段重建空间快照。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：GridSpatialIndexBuildSystem 挂在 GameplayRelationUpdateSystemGroup，并只在 TickPipelineEvent 授权阶段重建空间快照。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：GridSpatialIndex 构建通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 entity。
 
 ## 被谁依赖
@@ -33,6 +33,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GridSpatialIndexTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push consequence resolve 读取 GridSpatialIndex blocker 快照判断空格、不可推动 blocker 和 PushableTag blocker；downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug spawn 只创建最小 `GridPosition + GridPresenceTag + StableEntityId` 调试 entity，后续索引和表现仍走现有 Grid / Presentation 链路。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 读取和写入 Development-only debug fixture 的 `GridPosition + GridPresenceTag`，GridSpatialIndex 仍是派生快照，不作为编辑器权威缓存。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 读取 `GridPosition + GridPresenceTag` 判断相邻互补 port。
 
 ## 当前组件和数据结构
 

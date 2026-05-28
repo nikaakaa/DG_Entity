@@ -48,7 +48,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 Plan Arbitration 之后、request-result lifecycle 之前。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 TickPipeline 作为 request、state update、behavior、commit 和 presentation read 的统一授权边界。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect Apply / Expire / Remove / View rebuild 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权运行，duration 使用 SimulationTick。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权读取 GE tag view 并提交 Relation Protocol request。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权读取 GE tag view 并提交 source grant / hard edge request。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 通过 TickPipelineEvent.Flags 中的 ActiveGameplay 授权读取 GE tag view 并提交 health source grant / release request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug Utility 只通过 TickDriverRequest 请求 TickPipeline，不直接写 SimulationTick 或 TickPipelineEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 Full / Presentation / Cleanup Tick 按钮只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 的自动 Full Tick 只创建 TickDriverRequest，不直接写 SimulationTick 或 TickPipelineEvent。
@@ -166,17 +167,17 @@ GraphLifecycleSystem
 -> 仅当 Flags 包含 ActiveGameplay 时消费 GraphCreate / Retag / Destroy 请求
 
 RigidBodySourceCommandSystem / HealthBodySourceCommandSystem
--> TickDomainSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 时消费 BodySourceDeclareRequest<TScope> / BodySourceRevokeRequest<TScope>
 
 GraphIncidentIndexBuildSystem
--> TickEndSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时重建 GraphIncidentEdge buffer
 
 GridSpatialIndexBuildSystem
--> TickEndSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay / Commit / Cleanup 时从 GridPosition + GridPresenceTag 重建 cell / chunk 空间索引快照
 
@@ -290,12 +291,13 @@ GameplayEffectApplySystem / GameplayEffectLifecycleSystem / GameplayEffectViewRe
 -> DurationTicks 读取 SimulationTick.Value 计算 StartTick / ExpireTick
 -> Expired / Removed active effect 只通过 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest，真实销毁仍等待 Cleanup
 
-GameplayRelationPortBridgeSystem
--> TickServiceSystemGroup / GameplayEffectSystemGroup
+GameplayRigidBodyRelationAdapterSystem / GameplayHealthBodyRelationAdapterSystem
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> GameplayEffectViewRebuildSystem 之后
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 时读取 OwnedGameplayTag、GridPosition、GridPresenceTag 与现有 HardEdge
--> 通过 RelationCrud.CreateEdge(...).WithEdgeTag<HardEdgeTag>() 提交 GraphCreateRequest
+-> RigidBody adapter 通过 RelationCrud.GrantBodySource<RigidBodyScopeTag>() 提交 source grant，并通过 RelationCrud.CreateEdge(...).WithEdgeTag<HardEdgeTag>() 提交 GraphCreateRequest
+-> HealthBody adapter 通过 RelationCrud.GrantBodySource<HealthBodyScopeTag>() 提交 source grant
 -> 不直接写 GraphEdge、BodyMember、GridPosition、BehaviorRequest 或 Presentation state
 ```
 

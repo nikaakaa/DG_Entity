@@ -1,7 +1,8 @@
 ﻿using Unity.Collections;
 using Unity.Entities;
 
-[UpdateInGroup(typeof(TickEndSystemGroup))]
+[UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
+[UpdateAfter(typeof(GraphLifecycleSystem))]
 public partial class GraphIncidentIndexBuildSystem : SystemBase
 {
     protected override void OnCreate()

@@ -19,7 +19,7 @@ BlockedByPushable outcome 由 MovePush handler 创建后续 ready tick PushReque
 Commit 仍是 GridPosition 的唯一权威写入口
 Presentation bridge 只把 commit 成功和 blocked outcome 投影为 Body translate / rebound cue
 ```
-该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，Move / Push 业务系统本身不直接消费 GE、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。GE port 可以先通过 Relation Bridge 形成标准 `Body<RigidBodyScopeTag>`，之后 Move / Push 只把它当作普通 Body 处理。
+该路径不实现同 tick `AtomicPushChain`，不实现 `PushBackfill`，Move / Push 业务系统本身不直接消费 concrete GE spec、正式 tile、MovementPermission 或 push weight，也不新增 EventBus、独立 Motion 层或 Commit 旁路。GE port 可以先通过 Gameplay RigidBody relation adapter 形成标准 `Body<RigidBodyScopeTag>`，之后 Move / Push 只把它当作普通 Body 处理；pushable / translation locked 只通过 MovementCapabilityQuery 读取。
 
 ## 当前代码路径
 
@@ -73,7 +73,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Move / Push 的真实 GridPosition 写入只通过 accepted GridDisplacement plan 进入 Behavior Commit。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Move / Push 只写 Trace 解释 declaration、contribution 和 push-created 关联；downstream PushRequest 仍由 MovePush handler 创建。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE port 组合体 E2E 验证依赖 Relation Bridge 先通过 `HardEdgeTag` 落地标准 Rigid Body，Move / Push 后续只读 Body / Grid 事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：Move / Push 通过 MovementCapabilityQuery 间接读取 `Movement.Pushable` 和 `Movement.TranslationLocked`，不直接比较 GE spec id。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：GE port 组合体 E2E 验证依赖 RigidBody relation adapter 先通过 `HardEdgeTag` 落地标准 Rigid Body，Move / Push 后续只读 Body / Grid 事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Move / Push 的表现反馈只通过 BehaviorPresentationBodyMotionBridgeSystem 投影 PresentationBodyMotionCue，不让 Presentation 直接读取 movement reducer / solve / plan / commit 内部状态。
 
 ## 被谁依赖
@@ -81,7 +82,6 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Move / Push 的 request type、push input、dedupe、causality 和 push-created terminal 契约。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Move selected`、Full Tick 和 request inspection 用于最小手动验证 Move / Push v1。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 为每个被标记的可用 Actor 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 的组合体移动 / 阻挡 E2E 测试依赖 Move / Push 标准 resolver、movement、plan 和 commit 链路。
 
 ## 当前流程
 
@@ -134,12 +134,30 @@ Push 到 ready tick 后
 GE port 组合体移动：
 
 ```text
-GE Port Relation Bridge 生成 HardEdge
+Gameplay RigidBody relation adapter 生成 HardEdge
 -> Rigid Body lifecycle 合并 Body<RigidBodyScopeTag>
 -> MoveRequest 通过 TargetScopedBody resolver 命中组合 Body
 -> Movement contribution / solve / plan / commit 按 BodyMember 移动所有成员
 -> Move / Push 不读取 concrete GE spec id，也不创建第二套 movement path
 ```
+
+movement tag 语义只通过 MovementCapabilityQuery 进入：
+
+```text
+Movement.Pushable 或旧 PushableTag
+-> MovementCapabilityQuery.CanBePushed
+-> Movement Solve 写 BlockedByPushable outcome
+-> MovePush blocked-by-pushable handler 创建 ready tick PushRequest
+```
+
+```text
+Movement.TranslationLocked
+-> MovementCapabilityQuery.CanTranslate(body)
+-> Movement Solve 阻止整个 Body 平移
+-> 不 revoke BodySource、不删除 HardEdge、不拆 Body
+```
+
+Move / Push 业务代码不比较 `GameplayEffectSpecId`，也不直接遍历 concrete relation tag catalog。GE 只先通过 Gameplay RigidBody relation adapter 影响标准 Relation facts，或通过 MovementCapabilityQuery 暴露运动语义。
 
 Move / Push 的具体 consequence 系统只挂统一 Consequence 子阶段：
 
@@ -254,8 +272,10 @@ GateAndConsequenceDoNotWriteAuthorityFacts
 MovePushDebugPlaytestTests
 RuntimeWorldEditorTests
 MovePushDebugPlayerControlTests
-GePortBridgeCompositeMovesTogetherThroughStandardMovePushPipeline
-GePortBridgeCompositeMoveBlockedByWall
+GameplayRigidBodyRelationAdapterCompositeMovesTogetherThroughStandardMovePushPipeline
+GameplayRigidBodyRelationAdapterCompositeMoveBlockedByWall
+MovementPushableTagAndLegacyPushableBothCreatePushableOutcome
+MovementTranslationLockedMemberBlocksWholeRigidBodyMovement
 ```
 
 ## 手动端到端验证
@@ -272,4 +292,7 @@ GePortBridgeCompositeMoveBlockedByWall
 9. 用测试或调试入口制造同 tick 同 Body 两个同向 movement source，确认只生成一个 plan，且 plan build 后两个 source 尚未提前 succeeded。
 10. 推进 Commit 后确认两个 source 都 succeeded，并由 request-result lifecycle 生成各自 `BehaviorResult`。
 11. 制造同 tick 同 Body 反向 movement source，确认没有位移且 request detail 为 `MovementNeutralized`。
+12. 给相邻 Actor / PushBox 施加 `BodySource.Rigid` 和互补 `Port.*` GE，Full Tick 后确认 Move / Push 把它们当作一个标准 rigid Body。
+13. 给该 Body 任意 member 施加 `Movement.TranslationLocked`，确认 Move Right 不产生平移，且 Relation Body 没有被拆开。
+14. 给 blocker 仅施加 `Movement.Pushable` GE，确认 Move 命中时仍创建 ready tick PushRequest；再用旧 `PushableTag` 验证兼容路径。
 ```

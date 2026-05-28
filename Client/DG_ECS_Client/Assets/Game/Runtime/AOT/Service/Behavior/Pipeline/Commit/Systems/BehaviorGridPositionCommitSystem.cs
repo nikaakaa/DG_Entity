@@ -42,7 +42,7 @@ public partial class BehaviorGridPositionCommitSystem : SystemBase
 
             if (!TryGetAcceptedPlan(plans, tick, out var plan, out var planIndex))
             {
-                FailRequest(requestEntity, tick, "AmbiguousRequestPlan");
+                FailRequestWithMultipleAcceptedPlanPropagation(requestEntity, tick);
                 continue;
             }
 
@@ -180,8 +180,24 @@ public partial class BehaviorGridPositionCommitSystem : SystemBase
         return math.all(EntityManager.GetComponentData<GridPosition>(target).Value == fromCell);
     }
 
-    private void FailRequest(Entity requestEntity, uint tick, string detail)
+    private void FailRequestWithMultipleAcceptedPlanPropagation(Entity requestEntity, uint tick)
     {
+        var detail = new FixedString64Bytes("AmbiguousRequestPlan");
+        var acceptedPlanIds = new NativeList<BehaviorConsequencePlanId>(Allocator.Temp);
+        var plans = EntityManager.GetBuffer<BehaviorConsequencePlan>(requestEntity);
+
+        for (int i = 0; i < plans.Length; i++)
+        {
+            var plan = plans[i];
+
+            if (plan.CreatedTick == tick
+                && plan.PlanKind == BehaviorConsequencePlanKind.GridDisplacement
+                && plan.Status == BehaviorConsequencePlanStatus.Accepted)
+            {
+                acceptedPlanIds.Add(plan.PlanId);
+            }
+        }
+
         BehaviorRequestTerminalWriter.TrySet(
             EntityManager,
             requestEntity,
@@ -190,7 +206,23 @@ public partial class BehaviorGridPositionCommitSystem : SystemBase
             BehaviorTraceKind.Failed,
             BehaviorResultKind.Failed,
             BehaviorRequestTerminalReason.CommitFailed,
-            new FixedString64Bytes(detail));
+            detail);
+
+        for (int i = 0; i < acceptedPlanIds.Length; i++)
+        {
+            BehaviorPlanSourcePropagator.Propagate(
+                EntityManager,
+                requestEntity,
+                acceptedPlanIds[i],
+                tick,
+                BehaviorTraceStage.Commit,
+                BehaviorTraceKind.Failed,
+                BehaviorResultKind.Failed,
+                BehaviorRequestTerminalReason.CommitFailed,
+                detail);
+        }
+
+        acceptedPlanIds.Dispose();
     }
 
     private void FailRequestWithPlanPropagation(

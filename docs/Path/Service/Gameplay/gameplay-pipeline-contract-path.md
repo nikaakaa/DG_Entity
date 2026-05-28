@@ -56,12 +56,14 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayPipelineContractTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：所有 target / active effect / presentation source 可用性判断和销毁请求必须通过 EntityLifecycle / DeferredDestroy 边界。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：future cue 或 bridge 只能复用已批准 transient event / cue 输入，不新增 EventBus。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：GE 是 Gameplay State / State View 的当前落地路径。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：Owned tag 是 Gameplay State View，只能被 approved adapter / query 读取。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：RigidBody relation adapter 是 GE rigid body intent 到 Relation Protocol input 的当前 adapter。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：HealthBody relation adapter 是 GE health body intent 到 Relation Protocol input 的当前 adapter。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime / Request / Gate / Resolve / Result 是当前行为链路落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Plan 是 Rule Producer / Plan 的当前落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 是 Rule Module 内的 typed movement reducer，不是独立 Motion 层或 GE aggregator。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 是当前 GridPosition authority commit 落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation adapter 后续只能通过 Relation Protocol command 接入 Relation 写请求。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 是 GE view 到 Relation Protocol command 的当前 adapter，不拥有权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Read 只能消费 view / cue 并维护 presentation-only display state。
 
 ## 被谁依赖
@@ -72,7 +74,9 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayPipelineContractTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 依赖本契约确认自己是 Rule Module，不是独立 Motion 层或通用 GE / Attribute / Tag aggregator。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 依赖本契约确认 Commit 是唯一写入对应权威事实的阶段，当前只写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 依赖本契约确认 future GE / Behavior relation adapter 只能提交协议 request，不直接写 Relation 底层事实。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 依赖本契约确认 adapter 只能把 GE view 翻译为 Relation Protocol command，不直接写 Relation 权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：Gameplay Tag 路径依赖本契约确认 Owned tag 是只读派生视图，不是 authority source。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 依赖本契约确认 adapter 只能把 GE view 翻译为 Relation Protocol input，不直接写 Relation 权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 依赖本契约确认 adapter 只能把 GE view 翻译为 Relation Protocol input，不直接写 Relation 权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation Layer 依赖本契约确认 Presentation Read 只消费 view / cue，不写 Domain / Gameplay authority。
 
 ## 阶段映射
@@ -88,6 +92,8 @@ Arbitration -> BehaviorClaimArbitrationSystem、BehaviorPlanArbitrationSystem
 Commit -> BehaviorGridPositionCommitSystem 与 future typed commit
 Result -> BehaviorRequestResultLifecycleSystem、BehaviorResultResolveSystem
 State Update -> GameplayEffectApplySystem、GameplayEffectLifecycleSystem、GameplayEffectViewRebuildSystem
+Adapter / Bridge -> GameplayRigidBodyRelationAdapterSystem、GameplayHealthBodyRelationAdapterSystem、MovementCapabilityQuery
+Relation Update -> BodySource grant request / release / resolution、Relation Protocol command systems、Graph lifecycle、Body lifecycle
 Presentation Read -> BehaviorPresentationNodeEmissionSystem、PresentationMaterializationSystem
 ```
 

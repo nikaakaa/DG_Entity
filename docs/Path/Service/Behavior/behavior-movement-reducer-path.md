@@ -40,6 +40,8 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Beh
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Systems/BehaviorMovementContributionReducerSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/MovementCapabilityQuery.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
@@ -65,6 +67,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Movement Reducer / Solve / Plan Build 写入 Trace 解释 contribution、reduction、solve outcome 和 source association，不通过 Trace 驱动 movement。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Movement Reducer 作为 Rule Module 受 Gameplay Pipeline Contract 约束，不承担独立 Motion 层或 GE / Attribute / Tag aggregator 职责。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Movement 后续如需 Rooted / PushWeight 等 GE 派生参数，只能读取 GE 派生视图或经过批准的 typed producer，不复用 Movement Reducer 作为 GE aggregator。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：MovementCapabilityQuery 通过 GameplayTagViewQuery 读取 `Movement.TranslationLocked` 与 `Movement.Pushable`。
 
 ## 被谁依赖
 
@@ -216,6 +219,7 @@ BodyMember
 GridPosition
 GridSpatialIndex
 PushableTag
+OwnedGameplayTag，通过 MovementCapabilityQuery 读取 Movement.Pushable / Movement.TranslationLocked
 PendingDestroy / EntityLifecycle.CanUse
 ```
 
@@ -249,12 +253,33 @@ BehaviorMovePushBlockedByPushableSystem
 PushRequestCreated
 ```
 
+Movement 语义查询边界：
+
+```text
+MovementCapabilityQuery.CanTranslate(body)
+-> body 缺失或没有 BodyMember 时返回 true
+-> 扫描 BodyMember
+-> 任意 member 拥有 Movement.TranslationLocked 时返回 false
+-> 不移除 BodySourceTag、不拆 Body、不写 GridPosition
+```
+
+```text
+MovementCapabilityQuery.CanBePushed(entity, body)
+-> 先检查 entity 是否有旧 PushableTag 或 OwnedGameplayTag(Movement.Pushable)
+-> 如果 entity 自身不可推动，再扫描 body members
+-> 任意 member 拥有旧 PushableTag 或 Movement.Pushable 时返回 true
+-> 兼容旧 PushableTag 的读取只保留在 query 内
+```
+
+`BehaviorMovementSolveSystem` 只通过 `MovementCapabilityQuery` 判断 `BlockedByObstacle` / `BlockedByPushable` 与 whole-body translation lock。MovePush producer、reducer、plan build、blocked handler 都不直接比较 concrete GE spec id，也不把 `OwnedGameplayTag` 当作新的 authority fact。
+
 ## 当前问题
 
 ```text
 v0 只支持 cardinal movement，不做 diagonal 求解。
 v0 不实现 Conveyor / Wind / Rooted 或 GE 派生 movement 参数的正式 producer。
 GE v0 已提供 `OwnedGameplayTag` 和 `GameplayModifierAggregate` 派生视图；当前 reducer 仍不读取这些视图，也不能被当作通用 GE / Attribute / Tag Aggregator 复用。
+Movement Solve 当前通过 MovementCapabilityQuery 读取 `Movement.Pushable` 和 `Movement.TranslationLocked`，但查询只返回运动语义结果，不成为 GE aggregator。
 当前 contribution / reduction / source buffer 按 tick 过滤，尚未做长期 buffer 压缩。
 neutralized / unresolved 已追加 request-owned Trace；terminal detail 仍保留最终状态短文本。
 BlockedByPushable 仍采用分 tick PushRequest 链，不实现 AtomicPushChain 或 PushBackfill。
@@ -293,6 +318,9 @@ BehaviorConsequencePlan_ExternalBlockerMarksBlockedTerminal
 BehaviorConsequencePlan_MissingDirectionMarksFailedTerminal
 BehaviorConsequencePlan_MissingMemberGridPositionMarksFailedTerminal
 BehaviorCommit_WritesAcceptedPlanEffectsAtomicallyAndMarksApplied
+MovementCapabilityQuery_PushableTagAndMovementPushableAreBothPushable
+MovementCapabilityQuery_TranslationLockedMemberBlocksWholeRigidBody
+MovementSolve_TranslationLockedBodyDoesNotCreateDisplacementPlan
 ```
 
 ## 手动端到端验证
@@ -310,4 +338,6 @@ BehaviorCommit_WritesAcceptedPlanEffectsAtomicallyAndMarksApplied
 10. 推进 Commit 后确认两个 source request 都进入 `Succeeded`，再推进 request-result lifecycle 确认两个 `BehaviorResult` 都由 lifecycle 产生。
 11. 制造同 tick 同 Body 反向 movement source，确认没有 GridDisplacement plan，两个 source terminal detail 为 `MovementNeutralized`。
 12. 制造同 tick 同 Body 垂直 movement source，确认没有 diagonal 位移，两个 source terminal detail 为 `MovementUnresolved`。
+13. 给 rigid body 任意 member 施加 `Movement.TranslationLocked`，确认 Full Tick 后整个 body 不发生平移，且 body membership 不被拆掉。
+14. 给 blocker 施加 `Movement.Pushable` GE 或保留旧 `PushableTag`，确认 Move 命中时都走 `BlockedByPushable`，且判断点集中在 MovementCapabilityQuery。
 ```

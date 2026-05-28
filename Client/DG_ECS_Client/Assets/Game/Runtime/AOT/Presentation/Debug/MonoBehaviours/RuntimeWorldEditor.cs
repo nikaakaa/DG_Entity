@@ -402,6 +402,7 @@ public static class RuntimeWorldEditorUtility
     public const ulong StableIdBase = 3000000UL;
     public const string LayoutExtension = ".dgentitylayout.json";
     public static bool LogDiagnostics = true;
+    private static readonly BodySourceGrantKey StaticRigidBodySourceGrantKey = new BodySourceGrantKey { Value = 9201001 };
 
     public static bool IsBuildSlot(RuntimeWorldEditorSlot slot)
     {
@@ -1295,7 +1296,7 @@ public static class RuntimeWorldEditorUtility
     {
         Log("CreateRigidBody begin: member=" + FormatEntityForLog(member)
             + " hasOwner=" + entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(member));
-        EnsureRigidBodySourceDeclaration(entityManager, member);
+        EnsureRigidBodySourceGrant(entityManager, member);
         CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
 
         if (entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(member))

@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
@@ -827,12 +827,12 @@ public sealed class RuntimeWorldEditorTests
 
     private bool HasRigidBodySourceDeclareRequest(Entity source)
     {
-        using var query = entityManager.CreateEntityQuery(typeof(BodySourceDeclareRequest<RigidBodyScopeTag>));
+        using var query = entityManager.CreateEntityQuery(typeof(BodySourceGrantRequest<RigidBodyScopeTag>));
         using var requests = query.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < requests.Length; i++)
         {
-            if (entityManager.GetComponentData<BodySourceDeclareRequest<RigidBodyScopeTag>>(requests[i]).Source == source)
+            if (entityManager.GetComponentData<BodySourceGrantRequest<RigidBodyScopeTag>>(requests[i]).Source == source)
             {
                 return true;
             }

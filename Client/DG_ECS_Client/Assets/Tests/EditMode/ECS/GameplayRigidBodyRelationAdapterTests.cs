@@ -3,18 +3,18 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
-public sealed class GameplayRelationPortBridgeTests
+public sealed class GameplayRigidBodyRelationAdapterTests
 {
     private World world;
     private EntityManager entityManager;
-    private GameplayRelationPortBridgeSystem bridgeSystem;
+    private GameplayRigidBodyRelationAdapterSystem adapterSystem;
 
     [SetUp]
     public void SetUp()
     {
-        world = new World("GameplayRelationPortBridgeTests");
+        world = new World("GameplayRigidBodyRelationAdapterTests");
         entityManager = world.EntityManager;
-        bridgeSystem = world.CreateSystemManaged<GameplayRelationPortBridgeSystem>();
+        adapterSystem = world.CreateSystemManaged<GameplayRigidBodyRelationAdapterSystem>();
         SetTick(TickPipelineFlags.ActiveGameplay);
     }
 
@@ -25,22 +25,61 @@ public sealed class GameplayRelationPortBridgeTests
     }
 
     [Test]
-    public void Bridge_RightLeftAdjacentCreatesHardEdgeRequestOnly()
+    public void Adapter_RightLeftAdjacentPortsCreateHardEdgeRequestOnly()
     {
-        var a = CreatePortEntity(new int2(0, 0), GameplayPortTagIds.Right);
-        var b = CreatePortEntity(new int2(1, 0), GameplayPortTagIds.Left);
+        var a = CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        var b = CreateTaggedEntity(new int2(1, 0), GameplayPortTagIds.Left);
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         var request = GetSingleEntity<GraphCreateRequest>();
         var create = entityManager.GetComponentData<GraphCreateRequest>(request);
         Assert.That(IsSamePair(create.A, create.B, a, b), Is.True);
         Assert.That(entityManager.HasComponent<HardEdgeTag>(request), Is.True);
-        AssertBridgeDidNotWriteAuthorityFacts();
+        AssertAdapterDidNotWriteAuthorityFacts();
     }
 
     [Test]
-    public void Bridge_MatchesAllCardinalComplementaryDirections()
+    public void RigidSourceTagCreatesGrantRequestOnly()
+    {
+        var target = CreateTaggedEntity(new int2(0, 0), RigidBodyRelationTagIds.BodySourceRigid);
+
+        adapterSystem.Update();
+
+        var request = GetSingleEntity<BodySourceGrantRequest<RigidBodyScopeTag>>();
+        Assert.That(entityManager.GetComponentData<BodySourceGrantRequest<RigidBodyScopeTag>>(request).Source, Is.EqualTo(target));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(target), Is.False);
+        AssertAdapterDidNotWriteAuthorityFacts();
+    }
+
+    [Test]
+    public void MissingRigidSourceTagReleasesOnlyAdapterGrant()
+    {
+        var target = CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        var adapterGrant = entityManager.CreateEntity();
+        entityManager.AddComponentData(adapterGrant, new BodySourceGrant<RigidBodyScopeTag>
+        {
+            Source = target,
+            Key = new BodySourceGrantKey { Value = 411001 }
+        });
+        var otherGrant = entityManager.CreateEntity();
+        entityManager.AddComponentData(otherGrant, new BodySourceGrant<RigidBodyScopeTag>
+        {
+            Source = target,
+            Key = new BodySourceGrantKey { Value = 999 }
+        });
+
+        adapterSystem.Update();
+
+        var request = GetSingleEntity<BodySourceReleaseRequest<RigidBodyScopeTag>>();
+        Assert.That(entityManager.GetComponentData<BodySourceReleaseRequest<RigidBodyScopeTag>>(request).Source, Is.EqualTo(target));
+        Assert.That(Count<BodySourceGrant<RigidBodyScopeTag>>(), Is.EqualTo(2));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(target), Is.False);
+        AssertAdapterDidNotWriteAuthorityFacts();
+    }
+
+    [Test]
+    public void Adapter_MatchesAllCardinalComplementaryDirections()
     {
         AssertDirection(new int2(1, 0), GameplayPortTagIds.Right, GameplayPortTagIds.Left);
         AssertDirection(new int2(-1, 0), GameplayPortTagIds.Left, GameplayPortTagIds.Right);
@@ -49,74 +88,74 @@ public sealed class GameplayRelationPortBridgeTests
     }
 
     [Test]
-    public void Bridge_NonAdjacentPortsDoNotCreateRequest()
+    public void Adapter_NonAdjacentPortsDoNotCreateRequest()
     {
-        CreatePortEntity(new int2(0, 0), GameplayPortTagIds.Right);
-        CreatePortEntity(new int2(2, 0), GameplayPortTagIds.Left);
+        CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        CreateTaggedEntity(new int2(2, 0), GameplayPortTagIds.Left);
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void Bridge_NonComplementaryPortsDoNotCreateRequest()
+    public void Adapter_NonComplementaryPortsDoNotCreateRequest()
     {
-        CreatePortEntity(new int2(0, 0), GameplayPortTagIds.Right);
-        CreatePortEntity(new int2(1, 0), GameplayPortTagIds.Right);
+        CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        CreateTaggedEntity(new int2(1, 0), GameplayPortTagIds.Right);
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void Bridge_MissingGridPresenceDoesNotCreateRequest()
+    public void Adapter_MissingGridPresenceDoesNotCreateRequest()
     {
-        CreatePortEntity(new int2(0, 0), GameplayPortTagIds.Right);
-        var b = CreatePortEntity(new int2(1, 0), GameplayPortTagIds.Left);
+        CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        var b = CreateTaggedEntity(new int2(1, 0), GameplayPortTagIds.Left);
         entityManager.RemoveComponent<GridPresenceTag>(b);
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void Bridge_PendingDestroyEndpointDoesNotCreateRequest()
+    public void Adapter_PendingDestroyEndpointDoesNotCreateRequest()
     {
-        CreatePortEntity(new int2(0, 0), GameplayPortTagIds.Right);
-        var b = CreatePortEntity(new int2(1, 0), GameplayPortTagIds.Left);
+        CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        var b = CreateTaggedEntity(new int2(1, 0), GameplayPortTagIds.Left);
         entityManager.AddComponentData(b, new PendingDestroy());
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void Bridge_ExistingHardEdgePreventsDuplicateRequest()
+    public void Adapter_ExistingHardEdgePreventsDuplicateRequest()
     {
-        var a = CreatePortEntity(new int2(0, 0), GameplayPortTagIds.Right);
-        var b = CreatePortEntity(new int2(1, 0), GameplayPortTagIds.Left);
+        var a = CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        var b = CreateTaggedEntity(new int2(1, 0), GameplayPortTagIds.Left);
         var edge = entityManager.CreateEntity();
         entityManager.AddComponentData(edge, new GraphEdge { A = b, B = a });
         entityManager.AddComponentData(edge, new HardEdgeTag());
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
     }
 
     [Test]
-    public void Bridge_PendingHardEdgeRequestPreventsDuplicateRequest()
+    public void Adapter_PendingHardEdgeRequestPreventsDuplicateRequest()
     {
-        var a = CreatePortEntity(new int2(0, 0), GameplayPortTagIds.Right);
-        var b = CreatePortEntity(new int2(1, 0), GameplayPortTagIds.Left);
+        var a = CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right);
+        var b = CreateTaggedEntity(new int2(1, 0), GameplayPortTagIds.Left);
         new RelationCrud(entityManager).CreateEdge(b, a).WithEdgeTag<HardEdgeTag>();
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
     }
@@ -124,10 +163,10 @@ public sealed class GameplayRelationPortBridgeTests
     private void AssertDirection(int2 offset, GameplayTagId sourceTag, GameplayTagId targetTag)
     {
         ClearPortEntitiesAndRequests();
-        var a = CreatePortEntity(new int2(10, 10), sourceTag);
-        var b = CreatePortEntity(new int2(10, 10) + offset, targetTag);
+        var a = CreateTaggedEntity(new int2(10, 10), sourceTag);
+        var b = CreateTaggedEntity(new int2(10, 10) + offset, targetTag);
 
-        bridgeSystem.Update();
+        adapterSystem.Update();
 
         var request = GetSingleEntity<GraphCreateRequest>();
         var create = entityManager.GetComponentData<GraphCreateRequest>(request);
@@ -135,7 +174,7 @@ public sealed class GameplayRelationPortBridgeTests
         Assert.That(entityManager.HasComponent<HardEdgeTag>(request), Is.True);
     }
 
-    private Entity CreatePortEntity(int2 cell, GameplayTagId tag)
+    private Entity CreateTaggedEntity(int2 cell, GameplayTagId tag)
     {
         var entity = entityManager.CreateEntity();
         entityManager.AddComponentData(entity, new GridPosition { Value = cell });
@@ -145,10 +184,10 @@ public sealed class GameplayRelationPortBridgeTests
         return entity;
     }
 
-    private void AssertBridgeDidNotWriteAuthorityFacts()
+    private void AssertAdapterDidNotWriteAuthorityFacts()
     {
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
-        Assert.That(Count<BodyMember>(), Is.EqualTo(0));
+        Assert.That(CountBodyMemberBuffers(), Is.EqualTo(0));
         Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
         Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
@@ -181,6 +220,12 @@ public sealed class GameplayRelationPortBridgeTests
     private int Count<T>() where T : unmanaged
     {
         using var query = entityManager.CreateEntityQuery(typeof(T));
+        return query.CalculateEntityCount();
+    }
+
+    private int CountBodyMemberBuffers()
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyMember));
         return query.CalculateEntityCount();
     }
 

@@ -69,8 +69,7 @@ public partial class BehaviorConsequenceReduceSystemGroup : ComponentSystemGroup
     }
 }
 
-[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))]
-[UpdateAfter(typeof(BehaviorConsequenceReduceSystemGroup))]
+[UpdateInGroup(typeof(BehaviorConsequenceResolveSystemGroup))][UpdateAfter(typeof(BehaviorConsequenceReduceSystemGroup))]
 [UpdateAfter(typeof(BehaviorConsequenceInputSystemGroup))]
 public partial class BehaviorConsequenceRuleSystemGroup : ComponentSystemGroup
 {

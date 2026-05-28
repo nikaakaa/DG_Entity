@@ -307,6 +307,50 @@ public sealed class BehaviorMovePushTests
     }
 
     [Test]
+    public void MoveIntoGameplayPushableTagBlockerCreatesReadyPush()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 113);
+        var box = CreateGridEntity(new int2(1, 0), 114);
+        AddOwnedTag(box, MovementGameplayTags.Pushable);
+        CreateRigidBody(actor);
+        CreateRigidBody(box);
+        var request = CreateMoveRequest(103, actor, GridDirection.Right);
+        SetTick(120, TickPipelineFlags.BehaviorVm);
+        BuildSpatialAndBodyIndexes();
+
+        RunBehaviorVmThroughPlan();
+
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        var push = GetSinglePushRequestEntity();
+        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequest>(push).Target, Is.EqualTo(box));
+        Assert.That(entityManager.HasComponent<PushableTag>(box), Is.False);
+    }
+
+    [Test]
+    public void MovementTranslationLockedMemberBlocksWholeRigidBody()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 213);
+        var linked = CreateGridEntity(new int2(0, 1), 214);
+        AddOwnedTag(linked, MovementGameplayTags.TranslationLocked);
+        var body = CreateRigidBody(actor, linked);
+        var request = CreateMoveRequest(203, actor, GridDirection.Right);
+        SetTick(121, TickPipelineFlags.BehaviorVm);
+        BuildSpatialAndBodyIndexes();
+        AddResolvedBody(request, body, actor, linked);
+        entityManager.AddComponentData(request, new BehaviorGridDisplacementInput { Direction = new int2(1, 0) });
+
+        RunMovementResolve();
+
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("TranslationLocked"));
+        Assert.That(entityManager.HasComponent<BodyMember>(body), Is.True);
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(linked), Is.False);
+    }
+
+    [Test]
     public void FuturePushWaitsUntilReadyTickAndThenPassesGate()
     {
         var box = CreateGridEntity(new int2(1, 0), 15, pushable: true);
@@ -653,6 +697,8 @@ public sealed class BehaviorMovePushTests
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/MovementCapabilityQuery.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs"), Is.True);
@@ -872,6 +918,14 @@ public sealed class BehaviorMovePushTests
         }
 
         return body;
+    }
+
+    private void AddOwnedTag(Entity entity, GameplayTagId tag)
+    {
+        var tags = entityManager.HasBuffer<OwnedGameplayTag>(entity)
+            ? entityManager.GetBuffer<OwnedGameplayTag>(entity)
+            : entityManager.AddBuffer<OwnedGameplayTag>(entity);
+        tags.Add(new OwnedGameplayTag { Tag = tag, Count = 1 });
     }
 
     private void BuildSpatialAndBodyIndexes()

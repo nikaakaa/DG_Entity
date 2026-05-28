@@ -94,6 +94,16 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             return;
         }
 
+        var movementQuery = new MovementCapabilityQuery(EntityManager);
+
+        if (!movementQuery.CanTranslate(subjectBody))
+        {
+            members.Dispose();
+            SetOutcome(subjectBody, reduction, BehaviorMovementSolveOutcomeStatus.BlockedByObstacle, Entity.Null, tick);
+            TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "TranslationLocked");
+            return;
+        }
+
         var fromCells = new NativeList<int2>(Allocator.Temp);
         var toCells = new NativeList<int2>(Allocator.Temp);
 
@@ -139,7 +149,9 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 continue;
             }
 
-            if (!EntityManager.HasComponent<PushableTag>(blocker))
+            var blockerBody = ResolveBlockerBody(blocker);
+
+            if (!movementQuery.CanBePushed(blocker, blockerBody))
             {
                 members.Dispose();
                 fromCells.Dispose();
@@ -150,8 +162,6 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "ExternalGridBlocker");
                 return;
             }
-
-            var blockerBody = ResolveBlockerBody(blocker);
 
             if (Contains(seenBlockerBodies, blockerBody))
             {

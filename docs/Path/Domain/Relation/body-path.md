@@ -34,10 +34,15 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/Scoped
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/ScopedBodyLifecycleSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/RigidBodyScopeSystems.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Body/Systems/HealthBodyScopeSystems.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Components/BodySourceGrantComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceCommandSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceGrantRequestSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceReleaseRequestSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/ScopedBodySourceGrantResolutionSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/Systems/BodySourceCommandSystems.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BodyLifecycleSystemTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
+Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayBodyRelationAdapterTests.cs
 ```
 
 当前源码按 generic core 和 concrete scope 聚合拆分。
@@ -51,16 +56,17 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Rigid / Health SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在 TickPipelineEvent 授权阶段工作，Lifecycle 只在存在对应 `BodyDirtyTag<TScope>` 时 reconcile Body。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Body 成员、来源边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 进入延迟销毁流程。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：scoped Body created / changed / merged / split / destroyed 事件通过 TransientEventWriter 创建。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：外部 Body source 声明通过 Relation Protocol declare / revoke request 进入，避免外部直接写 `BodySourceTag<TScope>`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：外部 Body source 声明通过 Relation Protocol declare / revoke request 或 scoped BodySource grant resolution 进入，避免外部直接写 `BodySourceTag<TScope>`。
 
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 TargetScopedBody / IncidentEdgeScopedBody concrete strategy systems 只读 `BodyMemberOwner<TScope>`、`BodyTag<TScope>` 和 `BodyMember`，把 Actor / Target / candidate member 解析到候选 Body 与成员；后续 push / force / move 后果通过 resolver output 进入 consequence / plan / commit，只有显式声明的资源锁才进入 claim。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Contribution Reducer 按 resolver 输出的 Body<RigidBodyScopeTag> 聚合同 tick contribution，并读取 BodyMember 生成 grid displacement effect。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 consequence / plan / commit；默认移动冲突不再通过 claim 抢占 Body。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Actor / PushBox / Wall` debug fixture 通过 Relation Protocol 声明 `RigidBodyScopeTag` source，并在需要时创建最小 RigidBody membership，供 Move / Push 调试入口验证现有 Body resolver 链路。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Actor / PushBox / Wall` debug fixture 通过 Relation Protocol grant 输入声明 `RigidBodyScopeTag` source，并在需要时创建最小 RigidBody membership，供 Move / Push 调试入口验证现有 Body resolver 链路。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 复用 Body scope、source tag、dirty tag 和 scoped lifecycle 作为底层落地事实。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\relation-port-bridge-path.md：GE Port Relation Bridge 只创建 `HardEdgeTag` graph request；Rigid Body lifecycle 仍负责把已落地 HardEdge 合并成 `Body<RigidBodyScopeTag>`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 依赖 Body lifecycle 把已落地 source / edge 合并成 `Body<RigidBodyScopeTag>`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 依赖 Health Body lifecycle materialize `Body<HealthBodyScopeTag>`。
 
 ## 当前组件
 
@@ -69,6 +75,10 @@ BodyTag
 BodyTag<TScope>
 BodyMember
 BodySourceTag<TScope>
+BodySourceGrant<TScope>
+BodySourceGrantRequest<TScope>
+BodySourceReleaseRequest<TScope>
+BodySourceManagedByGrants<TScope>
 BodyDirtyTag<TScope>
 BodyMemberOwner<TScope>
 RigidBodyScopeTag
@@ -78,6 +88,10 @@ HealthBodyScopeTag
 `BodyTag` 和 `BodyMember` 保留在 `BodyComponents.cs`。`BodyTag<TScope>`、`BodySourceTag<TScope>`、`BodyDirtyTag<TScope>` 和 `BodyMemberOwner<TScope>` 放在 `GenericBodyComponents.cs`。`RigidBodyScopeTag`、`HealthBodyScopeTag` 放在 `BodyScopeComponents.cs`。
 
 `BodyTag` 是所有 Body entity 的统一查询标记。`BodyTag<TScope>` 表达具体 scope。`BodyMember` 不泛型化，因为 scope 已在 body entity 上表达。
+
+`BodySourceTag<TScope>` 是 Body lifecycle 读取的最终 source 资格。`BodySourceGrant<TScope>` 是 Relation Protocol 的上游多来源贡献状态，Body lifecycle 不直接读取 grant，也不把 grant 当作 Body membership。grant 只能通过 resolution 生成 `BodySourceDeclareRequest<TScope>` / `BodySourceRevokeRequest<TScope>`，再由 source command system 写入或移除最终 `BodySourceTag<TScope>`。
+
+`BodySourceManagedByGrants<TScope>` 挂在 source entity 上，表示当前最终 source 资格是由 grant resolution 负责维护的。它只用于 resolution 判断最后一个 grant 消失后是否允许提交 revoke，不参与 Body 连通性计算。
 
 Unity Entities 对 closed generic component 需要显式注册，因此当前在 `BodyGenericComponentRegistrations.cs` 中注册了：
 
@@ -149,9 +163,39 @@ RelationCrud.RevokeBodySource<TScope>(source)
 -> scoped Body source command system 在 ActiveGameplay 阶段移除 BodySourceTag<TScope> 并写 BodyDirtyTag<TScope>
 ```
 
-外部 Behavior / Resolver 不应直接添加或移除 `BodySourceTag<TScope>`，也不应直接写 `BodyDirtyTag<TScope>`。
+多来源 Body source 通过 grant 入口进入：
 
-`PlayerControllerBodySource` 属于 Domain/Ability 的调试输入 source 数据，只说明玩家输入当前指向哪个 Actor / body member。它不是 `BodySourceTag<TScope>`，不会让实体成为 Body source，也不触发 BodyDirty / Body lifecycle。Runtime World Editor 创建或更新该组件时，也不能借它绕过 Relation Protocol 写正式 Body membership；它只允许在自己管理的 `Actor / PushBox / Wall` debug fixture 上通过 `RelationCrud.DeclareBodySource<RigidBodyScopeTag>` 提交 Body source 声明，并在需要时创建或修复最小 `BodyTag<RigidBodyScopeTag> + BodyMember + BodyMemberOwner<RigidBodyScopeTag>`，供 Move / Push 调试链路读取。
+```text
+RelationCrud.GrantBodySource<TScope>(source, key)
+-> BodySourceGrantRequest<TScope>
+-> ScopedBodySourceGrantRequestSystem<TScope>
+-> BodySourceGrant<TScope>(source, key)
+-> ScopedBodySourceGrantResolutionSystem<TScope>
+-> BodySourceDeclareRequest<TScope>
+-> ScopedBodySourceCommandSystem<TScope>
+-> BodySourceTag<TScope> + BodyDirtyTag<TScope>
+-> ScopedBodyLifecycleSystem<TScope, TEdgeTag>
+-> Body<TScope>
+```
+
+释放其中一个来源时：
+
+```text
+RelationCrud.ReleaseBodySource<TScope>(source, key)
+-> BodySourceReleaseRequest<TScope>
+-> ScopedBodySourceReleaseRequestSystem<TScope>
+-> 只删除匹配 source + key 的 BodySourceGrant<TScope>
+-> 如果 source 仍有其他 grant，resolution 不提交 revoke
+-> 如果 source 没有任何 grant 且带 BodySourceManagedByGrants<TScope>，resolution 提交 BodySourceRevokeRequest<TScope>
+-> command system 移除 BodySourceTag<TScope> 并写 BodyDirtyTag<TScope>
+-> Body lifecycle reconcile
+```
+
+grant key 是来源身份。当前 Runtime World Editor 静态 fixture、RigidBody relation adapter、HealthBody relation adapter 分别使用独立 key；互相不能释放对方的 grant。外部 Behavior / Resolver 不应直接添加或移除 `BodySourceTag<TScope>`，也不应直接写 `BodyDirtyTag<TScope>`。
+
+`PlayerControllerBodySource` 属于 Domain/Ability 的调试输入 source 数据，只说明玩家输入当前指向哪个 Actor / body member。它不是 `BodySourceTag<TScope>`，不会让实体成为 Body source，也不触发 BodyDirty / Body lifecycle。Runtime World Editor 创建或更新该组件时，也不能借它绕过 Relation Protocol 写正式 Body membership；它只允许在自己管理的 `Actor / PushBox / Wall` debug fixture 上通过 `RelationCrud.GrantBodySource<RigidBodyScopeTag>` 提交静态 fixture grant，并在需要时创建或修复最小 `BodyTag<RigidBodyScopeTag> + BodyMember + BodyMemberOwner<RigidBodyScopeTag>`，供 Move / Push 调试链路读取。
+
+Runtime World Editor 的最小 RigidBody membership 是 Presentation/Debug fixture 兼容切片，不是长期 Body 写入口。它只覆盖自己创建的单成员调试实体，目的是让 `Set Player`、按钮 Move 和 inspection 在当前帧能找到一个可读 body；同一实体仍会提交静态 fixture grant，后续 ActiveGameplay 授权阶段仍按 Relation Protocol / Body lifecycle 落地 source、dirty 和正式 reconcile。新 gameplay、authoring、GE adapter 或 resolver 不能复用这段 debug 创建逻辑来绕过 Body lifecycle。
 
 Behavior Propagation Resolver 当前只读 Body public facts，具体求解已拆到 concrete strategy systems：
 
@@ -191,6 +235,24 @@ GraphEdge(A, B) + scope 对应 edge tag 出现
 
 GE port 连接形成组合体时也走同一条路径：bridge 不写 Body facts，只让 GraphLifecycleSystem 先落地 `GraphEdge + HardEdgeTag`，随后 RigidBodyGraphDirtySystem / RigidBodyLifecycleSystem reconcile `Body<RigidBodyScopeTag>`。
 
+GE body source 连接形成组合体时分成 source 与 edge 两条输入：
+
+```text
+OwnedGameplayTag(BodySource.Rigid)
+-> GameplayRigidBodyRelationAdapterSystem
+-> BodySourceGrantRequest<RigidBodyScopeTag>
+-> BodySourceTag<RigidBodyScopeTag>
+```
+
+```text
+OwnedGameplayTag(Port.Right / Port.Left)
+-> GameplayRigidBodyRelationAdapterSystem
+-> GraphCreateRequest + HardEdgeTag
+-> GraphEdge + HardEdgeTag
+```
+
+只有 source 和对应 edge 都落地后，RigidBody lifecycle 才能把多个 source 合并到同一个 `Body<RigidBodyScopeTag>`。`BodySource.Rigid` grant 本身不会创建 edge；`Port.*` edge marker 本身也不会让缺少 source 资格的 entity 加入 Body。
+
 ```text
 edge 连接到缺少 BodySourceTag<TScope> 的 endpoint
 -> 该 scope 的传播在该 endpoint 截断
@@ -215,6 +277,7 @@ Body scope 用泛型 tag 表达，不用 enum / bitmask 或 runtime registry
 同一 entity 可以在不同 TScope 下属于不同 Body
 BodyMember 不表达 scope，scope 属于 body entity
 entity 侧 BodySourceTag<TScope> 定义成员资格
+BodySourceGrant<TScope> 只表达上游来源贡献，不定义最终成员资格
 edge 侧业务 tag 定义传播规则
 edge tag 不是 TScope
 Body 不表达 Tree ownership

@@ -108,6 +108,34 @@ public readonly struct RelationCrud
         });
         return request;
     }
+
+    public Entity GrantBodySource<TScope>(Entity source, BodySourceGrantKey key)
+        where TScope : unmanaged, IComponentData
+    {
+        RelationProtocolTypes.RequireApprovedBodyScope<TScope>();
+
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BodySourceGrantRequest<TScope>
+        {
+            Source = source,
+            Key = key
+        });
+        return request;
+    }
+
+    public Entity ReleaseBodySource<TScope>(Entity source, BodySourceGrantKey key)
+        where TScope : unmanaged, IComponentData
+    {
+        RelationProtocolTypes.RequireApprovedBodyScope<TScope>();
+
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BodySourceReleaseRequest<TScope>
+        {
+            Source = source,
+            Key = key
+        });
+        return request;
+    }
 }
 
 public readonly struct RelationEdgeCreateCommand

@@ -1,8 +1,7 @@
 # relation-body Specification
 
 ## Purpose
-Relation Body 璁板綍 Relation 鍩熶笅鐨勪綔鐢ㄥ崟浣嶄簨瀹炪€傚綋鍓嶄簨瀹炴槸娉涘瀷 `Body<TScope>`锛歟ntity 閫氳繃 `BodySourceTag<TScope>` 澹版槑鍙備笌鏌愪釜 scope锛孏raph edge tag 澹版槑浼犳挱瑙勫垯锛孊ody lifecycle 鍦?TickPipeline 鎺堟潈闃舵 materialize scoped Body entity 涓?`BodyMember`锛屽苟閫氳繃 transient event 鏆撮湶鍒涘缓銆佸悎骞躲€佹媶鍒嗐€佸彉鏇村拰閿€姣佺粨鏋溿€?
-
+Relation Body 璁板�?Relation 鍩熶笅鐨勪綔鐢ㄥ崟浣嶄簨瀹炪€傚綋鍓嶄簨瀹炴槸娉涘�?`Body<TScope>`锛歟ntity 閫氳�?`BodySourceTag<TScope>` 澹版槑鍙備笌鏌愪�?scope锛孏raph edge tag 澹版槑浼犳挱瑙勫垯锛孊ody lifecycle �?TickPipeline 鎺堟潈闃舵 materialize scoped Body entity �?`BodyMember`锛屽苟閫氳繃 transient event 鏆撮湶鍒涘缓銆佸悎骞躲€佹媶鍒嗐€佸彉鏇村拰閿€姣佺粨鏋溿€?
 ## Requirements
 ### Requirement: Relation Body Component Shape
 Relation Body SHALL materialize behavior action units as ECS Body entities under the Relation domain, with Body membership expressed by entity members and Body scope expressed by compile-time generic components.
@@ -73,6 +72,7 @@ Relation Body lifecycle SHALL reconcile scoped Body entities only during authori
 - **THEN** `BodyDirtyTag<RigidBodyScopeTag>` exists
 
 ### Requirement: Body Lifecycle Uses Available Relation Facts
+
 Relation Body lifecycle SHALL derive each Body scope only from currently available scoped sources and currently available `GraphEdge` facts carrying that scope's declared edge tag.
 
 #### Scenario: Rigid scope uses hard edges
@@ -99,6 +99,14 @@ Relation Body lifecycle SHALL derive each Body scope only from currently availab
 - **AND** no available rigid propagation edge connects A and B
 - **WHEN** the rigid Body lifecycle reconciles
 - **THEN** A and B remain represented by separate `Body<RigidBodyScopeTag>` entities
+
+#### Scenario: Edge semantic remains independent from BodySource grant
+- **GIVEN** entity A and B both have `BodySourceTag<RigidBodyScopeTag>`
+- **AND** A and B both received those source facts through GE BodySource grants
+- **AND** no available `GraphEdge` connects A and B with `HardEdgeTag`
+- **WHEN** the rigid Body lifecycle reconciles
+- **THEN** A and B remain separate `Body<RigidBodyScopeTag>` entities
+- **AND** BodySource grants alone do not create graph connectivity
 
 ### Requirement: Body Lifecycle Excludes Unavailable Inputs
 Relation Body lifecycle SHALL use EntityLifecycle availability rules when reading scoped body sources, relation edges, relation endpoints, and existing Body entities.
@@ -173,7 +181,8 @@ Relation Body SHALL provide a domain action unit for future resolver, motion, an
 - **AND** no Presentation system is required to consume Body in this change
 
 ### Requirement: Scoped Body Source Membership
-Relation Body SHALL use scoped source components to decide which entities may participate in each Body scope.
+
+Relation Body SHALL use scoped source components to decide which entities may participate in each Body scope. `BodySourceTag<TScope>` remains the final source membership fact read by Body lifecycle; scoped BodySource grants are upstream Relation Protocol inputs and are not read directly by Body lifecycle.
 
 #### Scenario: Same entity can belong to different scopes
 - **GIVEN** entity A has `BodySourceTag<RigidBodyScopeTag>`
@@ -199,6 +208,13 @@ Relation Body SHALL use scoped source components to decide which entities may pa
 - **WHEN** the rigid Body lifecycle reconciles
 - **THEN** B is not included in A's `Body<RigidBodyScopeTag>`
 - **AND** rigid propagation does not continue through B
+
+#### Scenario: Grants do not replace final scoped source
+- **GIVEN** entity A has a `BodySourceGrant<RigidBodyScopeTag>` or equivalent upstream grant state
+- **AND** entity A lacks `BodySourceTag<RigidBodyScopeTag>`
+- **WHEN** the rigid Body lifecycle reconciles
+- **THEN** A is not included in any `Body<RigidBodyScopeTag>`
+- **AND** Body lifecycle waits for Relation Protocol source command systems to materialize the final source fact
 
 ### Requirement: Legacy Single-Scope Body Removal
 Relation Body SHALL replace the legacy non-generic single-scope lifecycle rather than keeping it as a parallel long-term Body path.
@@ -241,3 +257,20 @@ Relation Body membership SHALL continue to be driven by scoped `BodySourceTag<TS
 - **THEN** the editor may submit a `BodySourceDeclareRequest<RigidBodyScopeTag>` through Relation Protocol for that Actor fixture
 - **AND** it may repair `BodyMemberOwner<RigidBodyScopeTag>` through its debug fixture path
 - **AND** it still does not use `PlayerControllerBodySource` itself as the body source authority
+
+### Requirement: Body Scope Semantics Remain Parallel
+
+Relation Body SHALL keep each `Body<TScope>` as a parallel action-unit view rather than collapsing all Body source and edge semantics into one global Body.
+
+#### Scenario: Rigid and health scopes can disagree
+- **GIVEN** entity A and B both have `BodySourceTag<RigidBodyScopeTag>` and `BodySourceTag<HealthBodyScopeTag>`
+- **AND** A and B are connected by `HardEdgeTag` but not by `HealthEdgeTag`
+- **WHEN** both Body lifecycles reconcile
+- **THEN** A and B are represented by one `Body<RigidBodyScopeTag>`
+- **AND** A and B are represented by separate `Body<HealthBodyScopeTag>` entities
+
+#### Scenario: Scope identity is not a gameplay tag
+- **WHEN** Body scope components are inspected
+- **THEN** `RigidBodyScopeTag` and `HealthBodyScopeTag` are ECS generic scope markers for Relation Body
+- **AND** they are not represented as `GameplayTagId`
+- **AND** GE core does not need to know Body scope component types

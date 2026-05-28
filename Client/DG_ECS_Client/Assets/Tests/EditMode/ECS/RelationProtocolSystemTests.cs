@@ -8,6 +8,9 @@ public sealed class RelationProtocolSystemTests
     private EntityManager entityManager;
     private RigidBodySourceCommandSystem rigidCommandSystem;
     private HealthBodySourceCommandSystem healthCommandSystem;
+    private RigidBodySourceGrantRequestSystem rigidGrantRequestSystem;
+    private RigidBodySourceReleaseRequestSystem rigidReleaseRequestSystem;
+    private RigidBodySourceGrantResolutionSystem rigidGrantResolutionSystem;
     private GraphLifecycleSystem graphLifecycleSystem;
     private DeferredDestroySystem destroySystem;
 
@@ -18,6 +21,9 @@ public sealed class RelationProtocolSystemTests
         entityManager = world.EntityManager;
         rigidCommandSystem = world.CreateSystemManaged<RigidBodySourceCommandSystem>();
         healthCommandSystem = world.CreateSystemManaged<HealthBodySourceCommandSystem>();
+        rigidGrantRequestSystem = world.CreateSystemManaged<RigidBodySourceGrantRequestSystem>();
+        rigidReleaseRequestSystem = world.CreateSystemManaged<RigidBodySourceReleaseRequestSystem>();
+        rigidGrantResolutionSystem = world.CreateSystemManaged<RigidBodySourceGrantResolutionSystem>();
         graphLifecycleSystem = world.CreateSystemManaged<GraphLifecycleSystem>();
         destroySystem = world.CreateSystemManaged<DeferredDestroySystem>();
     }
@@ -269,6 +275,130 @@ public sealed class RelationProtocolSystemTests
     }
 
     [Test]
+    public void GrantBodySource_CreatesGrantRequestOnly()
+    {
+        var source = entityManager.CreateEntity();
+        var key = new BodySourceGrantKey { Value = 1 };
+        var crud = new RelationCrud(entityManager);
+
+        crud.GrantBodySource<RigidBodyScopeTag>(source, key);
+
+        var request = GetSingleEntity<BodySourceGrantRequest<RigidBodyScopeTag>>();
+        var grant = entityManager.GetComponentData<BodySourceGrantRequest<RigidBodyScopeTag>>(request);
+        Assert.That(grant.Source, Is.EqualTo(source));
+        Assert.That(grant.Key.Value, Is.EqualTo(key.Value));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(CountBodyMemberBuffers(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidGrantRequest_ActiveGameplayCreatesGrantOnly()
+    {
+        var source = entityManager.CreateEntity();
+        new RelationCrud(entityManager).GrantBodySource<RigidBodyScopeTag>(source, new BodySourceGrantKey { Value = 1 });
+
+        UpdateRigidGrantRequest();
+
+        var grantEntity = GetSingleEntity<BodySourceGrant<RigidBodyScopeTag>>();
+        var grant = entityManager.GetComponentData<BodySourceGrant<RigidBodyScopeTag>>(grantEntity);
+        Assert.That(grant.Source, Is.EqualTo(source));
+        Assert.That(grant.Key.Value, Is.EqualTo(1));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(CountBodyMemberBuffers(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidGrantRequest_WaitsWithoutActiveGameplay()
+    {
+        var source = entityManager.CreateEntity();
+        new RelationCrud(entityManager).GrantBodySource<RigidBodyScopeTag>(source, new BodySourceGrantKey { Value = 1 });
+
+        UpdateRigidGrantRequest(TickPipelineFlags.Cleanup);
+
+        Assert.That(Count<BodySourceGrant<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodySourceGrantRequest<RigidBodyScopeTag>>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RigidReleaseRequest_RemovesOnlyMatchingGrant()
+    {
+        var source = entityManager.CreateEntity();
+        AddGrant(source, 1);
+        AddGrant(source, 2);
+        new RelationCrud(entityManager).ReleaseBodySource<RigidBodyScopeTag>(source, new BodySourceGrantKey { Value = 1 });
+
+        UpdateRigidReleaseRequest();
+
+        Assert.That(Count<BodySourceGrant<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(HasGrant(source, 2), Is.True);
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+    }
+
+    [Test]
+    public void RigidGrantResolution_FirstGrantDeclaresSource()
+    {
+        var source = entityManager.CreateEntity();
+        AddGrant(source, 1);
+
+        UpdateRigidGrantResolution();
+
+        Assert.That(GetSingleRequest<BodySourceDeclareRequest<RigidBodyScopeTag>>().Source, Is.EqualTo(source));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
+        Assert.That(CountBodyMemberBuffers(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidGrantResolution_RemainingGrantPreventsRevoke()
+    {
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new BodySourceTag<RigidBodyScopeTag>());
+        entityManager.AddComponentData(source, new BodySourceManagedByGrants<RigidBodyScopeTag>());
+        AddGrant(source, 2);
+
+        UpdateRigidGrantResolution();
+
+        Assert.That(Count<BodySourceRevokeRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.True);
+    }
+
+    [Test]
+    public void RigidGrantResolution_LastManagedGrantReleasesSource()
+    {
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new BodySourceTag<RigidBodyScopeTag>());
+        entityManager.AddComponentData(source, new BodySourceManagedByGrants<RigidBodyScopeTag>());
+
+        UpdateRigidGrantResolution();
+
+        Assert.That(GetSingleRequest<BodySourceRevokeRequest<RigidBodyScopeTag>>().Source, Is.EqualTo(source));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.True);
+    }
+
+    [Test]
+    public void RigidGrantResolution_DirectSourceWithoutManagedMarkerIsNotRevoked()
+    {
+        var source = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new BodySourceTag<RigidBodyScopeTag>());
+
+        UpdateRigidGrantResolution();
+
+        Assert.That(Count<BodySourceRevokeRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.True);
+    }
+
+    [Test]
+    public void RigidGrantResolution_ScopedGrantDoesNotDeclareHealth()
+    {
+        var source = entityManager.CreateEntity();
+        AddGrant(source, 1);
+
+        UpdateRigidGrantResolution();
+
+        Assert.That(Count<BodySourceDeclareRequest<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodySourceDeclareRequest<HealthBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void HealthDeclare_DoesNotDirtyRigidScope()
     {
         var source = entityManager.CreateEntity();
@@ -361,6 +491,27 @@ public sealed class RelationProtocolSystemTests
         entityManager.DestroyEntity(tickEvent);
     }
 
+    private void UpdateRigidGrantRequest(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        var tickEvent = CreateTickPipelineEvent(flags);
+        rigidGrantRequestSystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
+    private void UpdateRigidReleaseRequest(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        var tickEvent = CreateTickPipelineEvent(flags);
+        rigidReleaseRequestSystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
+    private void UpdateRigidGrantResolution(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        var tickEvent = CreateTickPipelineEvent(flags);
+        rigidGrantResolutionSystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
     private void UpdateHealthCommand(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         var tickEvent = CreateTickPipelineEvent(flags);
@@ -409,6 +560,39 @@ public sealed class RelationProtocolSystemTests
         using var entities = query.ToEntityArray(Allocator.Temp);
         Assert.That(entities.Length, Is.EqualTo(1));
         return entities[0];
+    }
+
+    private T GetSingleRequest<T>() where T : unmanaged, IComponentData
+    {
+        return entityManager.GetComponentData<T>(GetSingleEntity<T>());
+    }
+
+    private void AddGrant(Entity source, ulong key)
+    {
+        var grant = entityManager.CreateEntity();
+        entityManager.AddComponentData(grant, new BodySourceGrant<RigidBodyScopeTag>
+        {
+            Source = source,
+            Key = new BodySourceGrantKey { Value = key }
+        });
+    }
+
+    private bool HasGrant(Entity source, ulong key)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodySourceGrant<RigidBodyScopeTag>));
+        using var grants = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < grants.Length; i++)
+        {
+            var grant = entityManager.GetComponentData<BodySourceGrant<RigidBodyScopeTag>>(grants[i]);
+
+            if (grant.Source == source && grant.Key.Value == key)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int Count<T>() where T : unmanaged, IComponentData

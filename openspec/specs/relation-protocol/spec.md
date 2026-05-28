@@ -39,7 +39,8 @@ Relation Protocol SHALL provide the external write surface for Relation Tree, Gr
 - **AND** no Relation Protocol implementation is introduced as a parallel Service or Infrastructure entry point
 
 ### Requirement: Body Source CRUD
-Relation Protocol SHALL expose Body source declaration and revocation as CRUD commands so external callers do not directly add or remove `BodySourceTag<TScope>`.
+
+Relation Protocol SHALL expose Body source declaration and revocation as CRUD commands so low-level approved callers and grant resolution do not directly add or remove `BodySourceTag<TScope>`. Long-lived gameplay, GE, debug fixture, and authoring sources SHOULD enter through scoped BodySource grants when more than one source may contribute to the same `Source + TScope`.
 
 #### Scenario: Declare source materializes scoped source fact
 - **GIVEN** an available entity E
@@ -73,6 +74,12 @@ Relation Protocol SHALL expose Body source declaration and revocation as CRUD co
 - **THEN** E no longer has `BodySourceTag<RigidBodyScopeTag>`
 - **AND** `BodyDirtyTag<RigidBodyScopeTag>` exists for Relation Body lifecycle reconciliation
 - **AND** the revoke request is consumed
+
+#### Scenario: Grant resolution uses CRUD as final source input
+- **GIVEN** scoped BodySource grant resolution determines entity E needs final rigid source membership
+- **WHEN** it crosses into final Relation source authority
+- **THEN** it creates `BodySourceDeclareRequest<RigidBodyScopeTag>` or `BodySourceRevokeRequest<RigidBodyScopeTag>`
+- **AND** it does not directly write `BodySourceTag<RigidBodyScopeTag>`
 
 ### Requirement: Generic Graph Edge Semantic Commands
 Relation Protocol SHALL expose graph edge semantic commands through a generic `TEdgeTag` interface while keeping graph edge authority in `GraphEdge` plus approved edge semantic components.
@@ -161,42 +168,42 @@ Port gameplay SHALL define its directional tag ids and GE spec ids outside GE co
 - **AND** the spec grants the matching Port gameplay tag
 - **AND** GE core lifecycle applies it as an ordinary GE spec
 
-### Requirement: GE Port Relation Bridge
+### Requirement: Gameplay RigidBody Relation Adapter Port Edge
 
-Relation Protocol SHALL support an approved bridge that reads GE directional port views and submits graph edge creation requests through the existing Relation Protocol write surface.
+Relation Protocol SHALL support an approved Gameplay RigidBody relation adapter that reads GE directional port views and submits graph edge creation requests through the existing Relation Protocol write surface.
 
 #### Scenario: Adjacent complementary ports submit hard edge request
 - **GIVEN** entity A has `GridPosition(0,0)`, `GridPresenceTag`, `BodySourceTag<RigidBodyScopeTag>`, and GE owned tag `Port.Right`
 - **AND** entity B has `GridPosition(1,0)`, `GridPresenceTag`, `BodySourceTag<RigidBodyScopeTag>`, and GE owned tag `Port.Left`
 - **AND** no available hard graph edge already connects A and B
-- **WHEN** the GE port relation bridge runs during an authorized ActiveGameplay tick
+- **WHEN** the Gameplay RigidBody relation adapter runs during an authorized ActiveGameplay tick
 - **THEN** it submits `RelationCrud.CreateEdge(A, B).WithEdgeTag<HardEdgeTag>()`
 - **AND** it does not write `GraphEdge` directly
 
 #### Scenario: Bridge handles all cardinal complementary pairs
 - **GIVEN** two available grid entities are adjacent on a cardinal axis
 - **AND** their GE owned port tags face each other as Right/Left, Left/Right, Up/Down, or Down/Up
-- **WHEN** the GE port relation bridge evaluates them
+- **WHEN** the Gameplay RigidBody relation adapter evaluates them
 - **THEN** it may submit a hard edge create request for that pair
 
 #### Scenario: Bridge ignores non-complementary ports
 - **GIVEN** two available grid entities are adjacent
 - **AND** their GE owned port tags do not face each other
-- **WHEN** the GE port relation bridge evaluates them
+- **WHEN** the Gameplay RigidBody relation adapter evaluates them
 - **THEN** it does not submit a graph edge create request for that pair
 
 #### Scenario: Bridge ignores non-adjacent ports
 - **GIVEN** two available grid entities have complementary GE owned port tags
 - **AND** their grid positions are not adjacent in the matching cardinal direction
-- **WHEN** the GE port relation bridge evaluates them
+- **WHEN** the Gameplay RigidBody relation adapter evaluates them
 - **THEN** it does not submit a graph edge create request for that pair
 
-### Requirement: GE Port Bridge Does Not Create A Split Path
+### Requirement: Gameplay RigidBody Relation Adapter Does Not Create A Split Path
 
-The GE port relation bridge SHALL translate GE state views into Relation Protocol commands only, and SHALL NOT become a parallel relation, body, movement, or cache authority.
+The Gameplay RigidBody relation adapter SHALL translate GE state views into Relation Protocol commands and scoped BodySource grant inputs only, and SHALL NOT become a parallel relation, body, movement, or cache authority.
 
 #### Scenario: Bridge writes only approved request
-- **WHEN** the GE port relation bridge creates a connection intent
+- **WHEN** the Gameplay RigidBody relation adapter creates a connection intent
 - **THEN** it creates a `GraphCreateRequest` through `RelationCrud`
 - **AND** the request carries `HardEdgeTag`
 - **AND** it does not write `GraphEdge`
@@ -208,11 +215,90 @@ The GE port relation bridge SHALL translate GE state views into Relation Protoco
 #### Scenario: Existing hard edge prevents duplicate request
 - **GIVEN** an available `GraphEdge` with `HardEdgeTag` already connects A and B
 - **AND** A and B still have complementary GE port tags
-- **WHEN** the GE port relation bridge evaluates the pair
+- **WHEN** the Gameplay RigidBody relation adapter evaluates the pair
 - **THEN** it does not submit another hard edge create request for the same unordered endpoints
 
-#### Scenario: Bridge has no long-lived authority cache
-- **WHEN** bridge source files are inspected
-- **THEN** bridge state is derived from current GE owned tags, grid facts, and graph facts
-- **AND** the bridge does not introduce a persistent port connection cache as authority
+#### Scenario: Adapter has no long-lived authority cache
+- **WHEN** adapter source files are inspected
+- **THEN** adapter state is derived from current GE owned tags, grid facts, graph facts, and scoped BodySource grant state
+- **AND** the adapter does not introduce a persistent port connection cache as authority
 
+### Requirement: Scoped Body Source Grants
+
+Relation Protocol SHALL support scoped BodySource grants as multi-source inputs that resolve into the existing Body source declare / revoke commands without making grants authoritative Body membership facts.
+
+#### Scenario: Grant request creates scoped grant
+- **GIVEN** an available entity E
+- **AND** a `BodySourceGrantRequest<RigidBodyScopeTag>` targets E with grant key K
+- **AND** the current tick contains ActiveGameplay
+- **WHEN** the rigid BodySource grant request system runs
+- **THEN** a matching `BodySourceGrant<RigidBodyScopeTag>` or equivalent grant state exists for E and K
+- **AND** `BodySourceTag<RigidBodyScopeTag>` is not written by the grant request system
+- **AND** `BodyMember` is not written by the grant request system
+
+#### Scenario: Release request removes only matching grant
+- **GIVEN** entity E has `BodySourceGrant<RigidBodyScopeTag>` contributions with grant keys K1 and K2
+- **AND** a `BodySourceReleaseRequest<RigidBodyScopeTag>` targets E with grant key K1
+- **AND** the current tick contains ActiveGameplay
+- **WHEN** the rigid BodySource release request system runs
+- **THEN** the K1 grant is removed
+- **AND** the K2 grant remains
+- **AND** no final `BodySourceTag<RigidBodyScopeTag>` is removed by the release request system
+
+#### Scenario: Grant waits without ActiveGameplay
+- **GIVEN** a `BodySourceGrantRequest<RigidBodyScopeTag>` targets entity E
+- **AND** the current tick does not contain ActiveGameplay
+- **WHEN** BodySource grant request systems run
+- **THEN** no grant state is created
+- **AND** the request remains available for a later authorized tick
+
+### Requirement: Body Source Grant Resolution
+
+Relation Protocol SHALL resolve scoped BodySource grants into existing declare / revoke requests so final Body source authority remains owned by the existing Body source command systems and Relation Body lifecycle.
+
+#### Scenario: First grant declares source
+- **GIVEN** entity E has at least one `BodySourceGrant<RigidBodyScopeTag>`
+- **AND** E does not have `BodySourceTag<RigidBodyScopeTag>`
+- **AND** no equivalent `BodySourceDeclareRequest<RigidBodyScopeTag>` is pending for E
+- **WHEN** scoped BodySource grant resolution runs during ActiveGameplay
+- **THEN** it submits `BodySourceDeclareRequest<RigidBodyScopeTag>` for E
+- **AND** it does not directly add `BodySourceTag<RigidBodyScopeTag>`
+
+#### Scenario: Remaining grant prevents revoke
+- **GIVEN** entity E has `BodySourceTag<RigidBodyScopeTag>`
+- **AND** E still has at least one `BodySourceGrant<RigidBodyScopeTag>`
+- **WHEN** scoped BodySource grant resolution runs during ActiveGameplay
+- **THEN** it does not submit `BodySourceRevokeRequest<RigidBodyScopeTag>` for E
+
+#### Scenario: Last grant releases source
+- **GIVEN** entity E has `BodySourceTag<RigidBodyScopeTag>`
+- **AND** E has no remaining `BodySourceGrant<RigidBodyScopeTag>`
+- **AND** no equivalent `BodySourceRevokeRequest<RigidBodyScopeTag>` is pending for E
+- **WHEN** scoped BodySource grant resolution runs during ActiveGameplay
+- **THEN** it submits `BodySourceRevokeRequest<RigidBodyScopeTag>` for E
+- **AND** it does not directly remove `BodySourceTag<RigidBodyScopeTag>`
+
+#### Scenario: Resolution is scoped
+- **GIVEN** entity E has a `BodySourceGrant<RigidBodyScopeTag>`
+- **AND** entity E has no `BodySourceGrant<HealthBodyScopeTag>`
+- **WHEN** BodySource grant resolution runs for both scopes
+- **THEN** only the rigid scope may submit a declare request
+- **AND** the health scope does not infer source membership from the rigid grant
+
+### Requirement: Body Source Grant Does Not Create A Split Path
+
+BodySource grant systems SHALL remain Relation Protocol inputs and SHALL NOT become an independent authority, cache, event dispatch, resolver, movement, or commit path.
+
+#### Scenario: Grant systems do not write authoritative Body facts
+- **WHEN** BodySource grant request, release, and resolution systems run
+- **THEN** they do not write `BodyMember`
+- **AND** they do not write `BodyMemberOwner<TScope>`
+- **AND** they do not write `BodyDirtyTag<TScope>` except through existing Body source command systems
+- **AND** they do not create or destroy Body entities
+
+#### Scenario: Grant systems use existing infrastructure boundaries
+- **WHEN** BodySource grant request, release, and resolution systems consume work
+- **THEN** they require `TickPipelineEvent`
+- **AND** they obey ActiveGameplay authorization
+- **AND** they use EntityLifecycle availability rules for target validation
+- **AND** they do not bypass Deferred Destroy

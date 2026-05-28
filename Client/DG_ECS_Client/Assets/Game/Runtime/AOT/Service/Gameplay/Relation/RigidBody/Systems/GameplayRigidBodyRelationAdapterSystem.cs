@@ -2,10 +2,12 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
-[UpdateInGroup(typeof(GameplayEffectSystemGroup))]
-[UpdateAfter(typeof(GameplayEffectViewRebuildSystem))]
-public partial class GameplayRelationPortBridgeSystem : SystemBase
+[UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
+[UpdateBefore(typeof(RigidBodySourceGrantRequestSystem))]
+public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
 {
+    private static readonly BodySourceGrantKey GrantKey = new BodySourceGrantKey { Value = 411001 };
+
     protected override void OnCreate()
     {
         RequireForUpdate<TickPipelineEvent>();
@@ -20,13 +22,35 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
             return;
         }
 
+        SubmitBodySourceGrants();
+        SubmitPortEdges();
+        ReleaseMissingGrants();
+    }
+
+    private void SubmitBodySourceGrants()
+    {
+        using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<OwnedGameplayTag>());
+        using var entities = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            var source = entities[i];
+
+            if (EntityLifecycle.CanUse(EntityManager, source))
+            {
+                SubmitGrantState(source);
+            }
+        }
+    }
+
+    private void SubmitPortEdges()
+    {
         using var query = EntityManager.CreateEntityQuery(
             ComponentType.ReadOnly<OwnedGameplayTag>(),
             ComponentType.ReadOnly<GridPosition>(),
             ComponentType.ReadOnly<GridPresenceTag>());
         using var entities = query.ToEntityArray(Allocator.Temp);
         SortEntities(entities);
-        GameplayPortDiagnostics.Log("Bridge run: candidates=" + entities.Length);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -37,10 +61,47 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
                 continue;
             }
 
-            TryCreateForDirection(source, new int2(1, 0), GameplayPortTagIds.Right, GameplayPortTagIds.Left, entities);
-            TryCreateForDirection(source, new int2(-1, 0), GameplayPortTagIds.Left, GameplayPortTagIds.Right, entities);
-            TryCreateForDirection(source, new int2(0, 1), GameplayPortTagIds.Up, GameplayPortTagIds.Down, entities);
-            TryCreateForDirection(source, new int2(0, -1), GameplayPortTagIds.Down, GameplayPortTagIds.Up, entities);
+            SubmitGrantState(source);
+            TryCreateForDirection(source, new int2(1, 0), RigidBodyRelationTagIds.PortRight, RigidBodyRelationTagIds.PortLeft, entities);
+            TryCreateForDirection(source, new int2(-1, 0), RigidBodyRelationTagIds.PortLeft, RigidBodyRelationTagIds.PortRight, entities);
+            TryCreateForDirection(source, new int2(0, 1), RigidBodyRelationTagIds.PortUp, RigidBodyRelationTagIds.PortDown, entities);
+            TryCreateForDirection(source, new int2(0, -1), RigidBodyRelationTagIds.PortDown, RigidBodyRelationTagIds.PortUp, entities);
+        }
+    }
+
+    private void SubmitGrantState(Entity source)
+    {
+        var tagQuery = new GameplayTagViewQuery(EntityManager);
+
+        if (!tagQuery.HasTag(source, RigidBodyRelationTagIds.BodySourceRigid))
+        {
+            return;
+        }
+
+        if (!HasGrantOrRequest(source))
+        {
+            new RelationCrud(EntityManager).GrantBodySource<RigidBodyScopeTag>(source, GrantKey);
+        }
+    }
+
+    private void ReleaseMissingGrants()
+    {
+        using var grantQuery = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrant<RigidBodyScopeTag>>());
+        using var grants = grantQuery.ToEntityArray(Allocator.Temp);
+        var tagQuery = new GameplayTagViewQuery(EntityManager);
+
+        for (int i = 0; i < grants.Length; i++)
+        {
+            var grant = EntityManager.GetComponentData<BodySourceGrant<RigidBodyScopeTag>>(grants[i]);
+
+            if (grant.Key.Value != GrantKey.Value
+                || HasPendingReleaseRequest(grant.Source)
+                || tagQuery.HasTag(grant.Source, RigidBodyRelationTagIds.BodySourceRigid))
+            {
+                continue;
+            }
+
+            new RelationCrud(EntityManager).ReleaseBodySource<RigidBodyScopeTag>(grant.Source, GrantKey);
         }
     }
 
@@ -60,11 +121,6 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
 
         var sourceCell = EntityManager.GetComponentData<GridPosition>(source).Value;
         var targetCell = sourceCell + offset;
-        GameplayPortDiagnostics.Log("Bridge probe: source=" + GameplayPortDiagnostics.Format(source)
-            + " sourceTag=" + GameplayPortDiagnostics.Format(sourceTag)
-            + " sourceCell=" + GameplayPortDiagnostics.Format(sourceCell)
-            + " targetCell=" + GameplayPortDiagnostics.Format(targetCell)
-            + " targetTag=" + GameplayPortDiagnostics.Format(targetTag));
 
         for (int i = 0; i < candidates.Length; i++)
         {
@@ -81,10 +137,6 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
             }
 
             new RelationCrud(EntityManager).CreateEdge(source, target).WithEdgeTag<HardEdgeTag>();
-            GameplayPortDiagnostics.Log("Bridge create: source=" + GameplayPortDiagnostics.Format(source)
-                + " target=" + GameplayPortDiagnostics.Format(target)
-                + " sourceTag=" + GameplayPortDiagnostics.Format(sourceTag)
-                + " targetTag=" + GameplayPortDiagnostics.Format(targetTag));
             return;
         }
     }
@@ -95,6 +147,65 @@ public partial class GameplayRelationPortBridgeSystem : SystemBase
             && EntityManager.HasBuffer<OwnedGameplayTag>(entity)
             && EntityManager.HasComponent<GridPosition>(entity)
             && EntityManager.HasComponent<GridPresenceTag>(entity);
+    }
+
+    private bool HasGrantOrRequest(Entity source)
+    {
+        return HasGrant(source) || HasPendingGrantRequest(source);
+    }
+
+    private bool HasGrant(Entity source)
+    {
+        using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrant<RigidBodyScopeTag>>());
+        using var grants = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < grants.Length; i++)
+        {
+            var grant = EntityManager.GetComponentData<BodySourceGrant<RigidBodyScopeTag>>(grants[i]);
+
+            if (grant.Source == source && grant.Key.Value == GrantKey.Value)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasPendingGrantRequest(Entity source)
+    {
+        using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrantRequest<RigidBodyScopeTag>>());
+        using var requests = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var request = EntityManager.GetComponentData<BodySourceGrantRequest<RigidBodyScopeTag>>(requests[i]);
+
+            if (request.Source == source && request.Key.Value == GrantKey.Value)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasPendingReleaseRequest(Entity source)
+    {
+        using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceReleaseRequest<RigidBodyScopeTag>>());
+        using var requests = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var request = EntityManager.GetComponentData<BodySourceReleaseRequest<RigidBodyScopeTag>>(requests[i]);
+
+            if (request.Source == source && request.Key.Value == GrantKey.Value)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool HasHardEdgeOrRequest(Entity a, Entity b)

@@ -2,7 +2,9 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
-[UpdateInGroup(typeof(TickEndSystemGroup))]
+[UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
+[UpdateAfter(typeof(RigidBodyMemberOwnerIndexSystem))]
+[UpdateAfter(typeof(HealthBodyMemberOwnerIndexSystem))]
 public partial class GridSpatialIndexBuildSystem : SystemBase
 {
     private NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord> cellOccupants;

@@ -404,6 +404,41 @@ public sealed class BehaviorCommitTests
     }
 
     [Test]
+    public void BehaviorCommit_MultipleAcceptedPlansFailurePropagatesToAllSources()
+    {
+        var requestId = CreateRequestId(30);
+        var firstSourceId = CreateRequestId(31);
+        var secondSourceId = CreateRequestId(32);
+        var target = CreateGridTarget(new int2(30, 30));
+        var request = CreateRequest(requestId, target);
+        var firstSource = CreateRequest(firstSourceId, target);
+        var secondSource = CreateRequest(secondSourceId, target);
+        var firstPlanId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10, localSequence: 1);
+        var secondPlanId = AddPlan(request, requestId, status: BehaviorConsequencePlanStatus.Accepted, planTick: 10, localSequence: 2);
+        AddEffect(request, firstPlanId, target, new int2(30, 30), new int2(30, 31));
+        AddEffect(request, secondPlanId, target, new int2(30, 30), new int2(30, 32));
+        AddPlanSource(request, firstPlanId, requestId, firstSourceId, firstSource, BehaviorConsequencePlanSourceRole.Associated);
+        AddPlanSource(request, secondPlanId, requestId, secondSourceId, secondSource, BehaviorConsequencePlanSourceRole.Associated);
+        AddPlanArbitrated(request, 10);
+        SetTick(10, TickPipelineFlags.Commit);
+
+        commitSystem.Update();
+
+        AssertCommitFailed(request);
+
+        var firstTerminal = entityManager.GetComponentData<BehaviorRequestTerminal>(firstSource);
+        Assert.That(firstTerminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
+        Assert.That(firstTerminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+
+        var secondTerminal = entityManager.GetComponentData<BehaviorRequestTerminal>(secondSource);
+        Assert.That(secondTerminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
+        Assert.That(secondTerminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(30, 30)));
+        Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(request), Is.False);
+    }
+
+    [Test]
     public void BehaviorCommit_MultiEffectPlanWritesNoPartialFactOnFailure()
     {
         var requestId = CreateRequestId(14);

@@ -71,7 +71,7 @@ Status = Accepted
 CreatedTick = 当前 SimulationTick
 ```
 
-同一个 request 在同 tick 内只能有一个 accepted plan 可提交。多个 accepted plan 会 deterministic fail，不按 query 顺序选择。
+同一个 request 在同 tick 内只能有一个 accepted plan 可提交。多个 accepted plan 会 deterministic fail，不按 query 顺序选择；Commit 会先把本 tick 的 accepted plan id 拍成临时快照，再写 terminal / trace / source propagation，避免结构变更后继续读取旧 DynamicBuffer handle。
 
 如果 request 带有 `BehaviorConsequencePlanSource`，这些 source association 只用于把最终 Commit success / CommitFailed 传播到同一 final plan 的 source request。它们不是权威事实，不参与 GridPosition 写入，也不创建 `BehaviorResult`。
 
@@ -315,6 +315,7 @@ BehaviorCommit_SourceCellMismatchFailsWithoutWritingFacts
 BehaviorCommit_PlanTickMismatchFailsWithoutWritingFacts
 BehaviorCommit_TerminalRequestIsNotOverwritten
 BehaviorCommit_SameRequestMultipleAcceptedPlansFailDeterministically
+BehaviorCommit_MultipleAcceptedPlansFailurePropagatesToAllSources
 BehaviorCommit_MultiEffectPlanWritesNoPartialFactOnFailure
 BehaviorCommit_DoesNotWriteUnrelatedAuthorityFacts
 ```
