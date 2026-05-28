@@ -1,4 +1,4 @@
-﻿using NUnit.Framework;
+using NUnit.Framework;
 using System.IO;
 using Unity.Collections;
 using Unity.Entities;
@@ -104,6 +104,25 @@ public sealed class BehaviorMovePushTests
         Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.False);
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+    }
+
+    [Test]
+    public void MovePushDeclarationUsesSharedResolverContractWriter()
+    {
+        var declarationText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs");
+        var writerText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverContractWriter.cs");
+
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverContractWriter.cs"), Is.True);
+        Assert.That(declarationText, Does.Contain("BehaviorResolverContractWriter.RequireTargetScopedBody<RigidBodyScopeTag>"));
+        Assert.That(declarationText, Does.Not.Contain("new BehaviorResolveWithTargetScopedBody()"));
+        Assert.That(declarationText, Does.Not.Contain("new BehaviorResolveScope<RigidBodyScopeTag>()"));
+        Assert.That(writerText, Does.Contain("public static void RequireTargetScopedBody<TScope>"));
+        Assert.That(writerText, Does.Not.Contain("BehaviorMovePushRequestTypes"));
+        Assert.That(writerText, Does.Not.Contain("BehaviorPushRequestInput"));
+        Assert.That(writerText, Does.Not.Contain("BehaviorResolveResult"));
+        Assert.That(writerText, Does.Not.Contain("BehaviorRequestTerminal"));
+        Assert.That(writerText, Does.Not.Contain("BehaviorConsequencePlan"));
+        Assert.That(writerText, Does.Not.Contain("BehaviorResult"));
     }
 
     [Test]
@@ -715,6 +734,7 @@ public sealed class BehaviorMovePushTests
     {
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline"), Is.True);
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverContractWriter.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs"), Is.True);
@@ -772,6 +792,24 @@ public sealed class BehaviorMovePushTests
             Assert.That(text, Does.Not.Contain("UpdateInGroup(typeof(BehaviorCommitSystemGroup))"), files[i]);
             Assert.That(text, Does.Not.Contain("UpdateInGroup(typeof(TickServiceSystemGroup))"), files[i]);
         }
+    }
+
+    [Test]
+    public void MovePushSystemsAttachOnlyToApprovedSharedStages()
+    {
+        var requestText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs");
+        var contributionText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs");
+        var blockedText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs");
+
+        Assert.That(requestText, Does.Contain("UpdateInGroup(typeof(BehaviorRequestDeclarationSystemGroup))"));
+        Assert.That(contributionText, Does.Contain("UpdateInGroup(typeof(BehaviorConsequenceInputSystemGroup))"));
+        Assert.That(blockedText, Does.Contain("UpdateInGroup(typeof(BehaviorConsequenceDownstreamRequestSystemGroup))"));
+        Assert.That(requestText, Does.Not.Contain("UpdateInGroup(typeof(TickServiceSystemGroup))"));
+        Assert.That(contributionText, Does.Not.Contain("UpdateInGroup(typeof(TickServiceSystemGroup))"));
+        Assert.That(blockedText, Does.Not.Contain("UpdateInGroup(typeof(TickServiceSystemGroup))"));
+        Assert.That(requestText, Does.Not.Contain("UpdateInGroup(typeof(BehaviorCommitSystemGroup))"));
+        Assert.That(contributionText, Does.Not.Contain("UpdateInGroup(typeof(BehaviorCommitSystemGroup))"));
+        Assert.That(blockedText, Does.Not.Contain("UpdateInGroup(typeof(BehaviorCommitSystemGroup))"));
     }
 
     [Test]

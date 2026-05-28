@@ -84,6 +84,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverDeclarationCountResetSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorPropagationResolverSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverDeclarationCounter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverContractWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolveStrategyDeclarationSystems.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolveScopeDeclarationSystems.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolveEdgeFilterDeclarationSystems.cs
@@ -126,6 +127,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 ```
 
 当前文件拆分表达物理归属和 DOTS 排序 stage，不等于新增主层。主阶段只有 Runtime / Request、Request Gate / Declaration、Resolver、Claim、Rule / Consequence Resolve、Plan Arbitration、Commit、Result Lifecycle。Request declaration 和 Tag policy 属于 Runtime / Request 内部 stage；Resolver declaration / count reset 属于 Resolver 内部校验；Claim mapping 属于 Claim 内部 candidate build。拆分不改变 `BehaviorVm` tick flag 名称，也不新增并行行为入口。
+
+`Pipeline` 目录只承载稳定 stage、共享契约和共享 helper，不承载 MovePush、Rotate、Rope 等具体业务 adapter。`BehaviorResolverContractWriter` 属于 Resolver declaration seam，只能写通用 resolver marker / scope contract，例如 `BehaviorResolveWithTargetScopedBody` 与 `BehaviorResolveScope<TScope>`；它不读取具体 request type，不写 resolver output、terminal、plan、result 或权威事实。
 
 `BehaviorTraceRecord` 是 request-owned 诊断 buffer。Runtime / gate / resolver / claim / lifecycle 可以追加 Trace 解释阶段原因，但 Trace 不是新执行阶段，不创建 `BehaviorResult`，不恢复 runtime，不写权威事实，也不参与 resolver、claim 或 plan 决策。
 
@@ -575,6 +578,7 @@ Resolver 物理文件按职责拆分：
 ```text
 Groups：声明阶段组和策略阶段组。
 Declaration：计数重置、声明计数、声明校验、strategy / scope / edge filter 声明系统。
+Declaration seam：BehaviorResolverContractWriter 只封装通用 marker / scope 写入。
 Output：BehaviorResolverOutput 统一写 resolver output 和 terminal resolver failure。
 Lookup：BodyMemberOwner<TScope> lookup、lookup result 和 edge filter helper。
 Strategy/TargetScopedBody：target scoped body 抽象策略与 Rigid / Health concrete system。
@@ -756,6 +760,7 @@ BehaviorRequestLifecycle_CleansOnlyAfterResultIsConsumed
 BehaviorRequestLifecycle_RetirementClosesTerminalRuntimeResult
 BehaviorRequestLifecycle_DoesNotWriteWorldFactsDirectly
 BehaviorPropagationResolver_TargetScopedBody_ResolvesRigidBody
+BehaviorResolverContractWriter_TargetScopedBodyWritesDeclarationMarkersOnly
 BehaviorPropagationResolver_IncidentEdgeScopedBody_UsesSelectedHardEdgeFilter
 BehaviorPropagationResolver_MissingStrategyFailsDeterministically
 BehaviorPropagationResolver_DoesNotWriteWorldFactsDirectly

@@ -126,6 +126,8 @@ Consequence Resolve / Plan Arbitration 只在 `BehaviorVm` 授权阶段运行。
 
 具体 Consequence 模块只能作为 concrete ECS system / closed generic system 接入 `BehaviorConsequenceInputSystemGroup`、`BehaviorConsequenceReduceSystemGroup`、`BehaviorConsequenceRuleSystemGroup`、`BehaviorConsequencePlanBuildSystemGroup` 或 `BehaviorConsequenceDownstreamRequestSystemGroup`。`BehaviorConsequenceResolveSystemGroup` 是主管线阶段容器，不再作为具体模块直接挂载点。共享 helper 可以读 ECS 数据、写 approved output，但不能保存权威状态，不能变成运行时可变 handler registry，也不能通过运行时反射扫描、隐藏队列、EventBus 或对象引用绕过 system group。
 
+未来 Rotate / Rope / Pull / Constraint 不能通过修改主阶段顺序或复用 MovePush / Movement Grid 作为默认业务入口来接入。它们必须新增自己的 typed module contracts、contribution / outcome / plan effect 或 approved commit seam，并继续通过 shared Consequence stage、Plan Arbitration 和 Commit 边界落地。若需要新的 plan kind、effect kind 或 typed commit，必须先通过单独 OpenSpec 批准。
+
 `BehaviorConsequenceRequestReadySystem` 是 Consequence Resolve 的统一入口 gate。它只在 `BehaviorVm` 授权 tick 内，为未 terminal、stage filter 允许且 `BehaviorResolveResult(Succeeded)` 的 request 写入当前 tick 的 `BehaviorConsequenceReady`；具体模块必须读取该标记，不允许直接绕过 ready 输入处理 request。
 
 模块允许读取：

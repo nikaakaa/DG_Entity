@@ -1,4 +1,4 @@
-﻿# Behavior Movement Contribution Reducer 路径
+# Behavior Movement Contribution Reducer 路径
 
 ## 目的
 
@@ -25,6 +25,8 @@ v0 只支持 cardinal movement 的最小聚合：
 ```
 
 Movement Core 只认识 movement contribution / reduction / outcome 契约，不认识 MovePush request type、PushRequest、dedupe、causality 或 `PushRequestCreated`。MovePush 的具体实现只放在 `Modules/Movement/MovePush/Request` 和 `Modules/Movement/MovePush`。
+
+`Modules/Movement/Core` 与 `Modules/Movement/Grid` 是 Movement 业务族的 typed module，不是未来 Rotate / Rope / Constraint 的默认归属。后续 Rotate / Rope 如果需要 resolver contract、plan effect、typed commit 或 relation constraint，必须新增自己的 module adapter 和 typed contracts，或通过单独 OpenSpec 批准共享抽象；不能把 Movement Grid / Core 临时扩成所有空间行为的通用承载层。
 
 在 Gameplay Pipeline Contract 中，Movement Reducer 属于 `Rule Producer / Rule Module` 内的 typed movement reducer。它可以消费 approved movement 参数或 contribution input，但不作为独立 Motion 层，也不复用成 GE / Attribute / Tag aggregator。
 
@@ -313,6 +315,8 @@ ConsequenceResolveGroupOrdersMovementProducerReducerSolveAndHandlers
 ModulesDoNotAttachConcreteSystemsDirectlyToConsequenceRoot
 MovePushProducerRequiresUnifiedConsequenceReadyInput
 BehaviorConsequencePlan_RequestWithoutAcceptedIntentCanGeneratePlan
+MovePushDeclarationUsesSharedResolverContractWriter
+MovePushSystemsAttachOnlyToApprovedSharedStages
 BehaviorConsequencePlan_RigidBodyDisplacementCreatesEffectPerMember
 BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement
 BehaviorConsequencePlan_ExternalBlockerMarksBlockedTerminal

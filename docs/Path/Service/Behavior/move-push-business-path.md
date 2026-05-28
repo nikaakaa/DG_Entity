@@ -1,4 +1,4 @@
-﻿# Move / Push 业务路径
+# Move / Push 业务路径
 
 ## 目的
 
@@ -11,6 +11,7 @@ MoveRequest / PushRequest 都是标准 BehaviorRequest
 Request/Core 只保存通用 envelope / gate / stage filter
 Modules/Movement/MovePush/Request 保存 Move / Push request type、PushRequest input、dedupe 和 causality
 Move / Push declaration 只写 request declaration、direction input 和 resolver contract
+Move / Push declaration 通过 BehaviorResolverContractWriter 写 target-scoped rigid body resolver contract
 PlayerControllerBodySource 只决定哪些 Actor 响应玩家输入，不创建第二套 movement path
 Move / Push consequence producer 只产出 Movement contribution
 Movement Core 聚合并求解 movement outcome
@@ -32,6 +33,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequen
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverContractWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs
@@ -91,7 +93,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 ```text
 Move 到空格
 -> BehaviorRequest(Move)
--> Modules/Movement/MovePush/Request declaration 添加 direction / resolver scope
+-> Modules/Movement/MovePush/Request declaration 添加 direction
+-> 通过 BehaviorResolverContractWriter.RequireTargetScopedBody<RigidBodyScopeTag> 添加 resolver contract
 -> resolver 输出 rigid body / member
 -> BehaviorConsequenceRequestReadySystem 写当前 tick 的 BehaviorConsequenceReady
 -> MovePush contribution producer 写 Movement contribution
@@ -129,7 +132,7 @@ Move 命中 Wall / 非 Pushable blocker
 ```text
 Push 到 ready tick 后
 -> request gate 放行
--> push declaration 写 direction / resolver scope
+-> push declaration 写 direction，并通过 BehaviorResolverContractWriter 写 target-scoped rigid body resolver contract
 -> BehaviorConsequenceRequestReadySystem 统一标记 ConsequenceReady
 -> resolver / movement contribution / aggregation / solve / plan / commit 按当前事实重新处理 push subject
 ```
@@ -210,6 +213,8 @@ BehaviorRequestStageFilter
 
 `Request/Core` 不保存 MovePush request type、PushRequest input、dedupe、causality，也不放 Move / Push declaration system。
 
+MovePush 是 `Modules/Movement/MovePush` 下的 concrete module adapter，不是 Behavior 主管线。`Request`、`Consequence` 等子目录只描述它挂入共享 stage 的位置；MovePush 不能创建自己的 request gate、Resolver、Commit、ResultLifecycle、TickPipeline 或 EventBus。通用 resolver contract helper 放在 `Pipeline/Resolver`，但 helper 保持业务无关，不能反向引用 MovePush request type 或 typed input。
+
 ## 与 Claim 的关系
 
 Claim 仍只处理“能否占用显式独占执行资源”的资源锁。Move / Push v1 默认不需要 `MotionSlot` 或 `CurrentGridCell` claim 才能进入 Movement Contribution Reducer。
@@ -249,6 +254,7 @@ movement contribution buffer 长期压缩
 MovePushRequestDataUsesStableTypesAndExplicitPushMetadata
 BehaviorStructuredTraceTests
 MovePushDeclarationSystemsDoNotProduceConsequencesOrAuthorityFacts
+MovePushDeclarationUsesSharedResolverContractWriter
 MovePushProducerCreatesMovementContributionsWithoutFinalPlan
 DiagonalMoveDirectionFailsWithoutContribution
 ReadyTickGateRequiresBehaviorVmAndDoesNotReopenTerminalRequest
@@ -272,6 +278,7 @@ RequestCoreFolderDoesNotContainMovePushSpecificImplementation
 MovementCoreFolderDoesNotContainMovePushSpecificImplementation
 ConsequenceResolveGroupOrdersMovementProducerReducerSolveAndHandlers
 ModulesDoNotAttachConcreteSystemsDirectlyToConsequenceRoot
+MovePushSystemsAttachOnlyToApprovedSharedStages
 MovePushProducerRequiresUnifiedConsequenceReadyInput
 GateAndConsequenceDoNotWriteAuthorityFacts
 MovePushDebugPlaytestTests

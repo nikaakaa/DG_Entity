@@ -401,6 +401,33 @@ public sealed class BehaviorPropagationResolverTests
     }
 
     [Test]
+    public void BehaviorResolverContractWriter_TargetScopedBodyWritesDeclarationMarkersOnly()
+    {
+        var request = CreateRequest(CreateRequestId(20), target: entityManager.CreateEntity());
+
+        BehaviorResolverContractWriter.RequireTargetScopedBody<RigidBodyScopeTag>(entityManager, request);
+        BehaviorResolverContractWriter.RequireTargetScopedBody<RigidBodyScopeTag>(entityManager, request);
+
+        Assert.That(entityManager.HasComponent<BehaviorResolveWithTargetScopedBody>(request), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorResolveScope<RigidBodyScopeTag>>(request), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorResolveResult>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorResolvedBody>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorResolvedMember>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorResolvedEdge>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorPlanConflictKey>(request), Is.False);
+        Assert.That(Count<GridPosition>(), Is.EqualTo(0));
+        Assert.That(Count<TreeChild>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(Count<BodyMember>(), Is.EqualTo(0));
+        Assert.That(Count<BodySourceTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<PendingDestroy>(), Is.EqualTo(0));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void BehaviorPropagationResolver_AmbiguousEdgeFilterFailsDeterministically()
     {
         var origin = entityManager.CreateEntity();

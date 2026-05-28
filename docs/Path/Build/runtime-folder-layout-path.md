@@ -150,6 +150,8 @@ Presentation 只读事实、view 和 cue，维护表现状态。
 
 Behavior 当前把稳定主链路放在 `Service/Behavior/Pipeline`，把具体行为族放在 `Service/Behavior/Modules`。`Pipeline` 拥有 Runtime / Request / Policy / Resolver / Claim / Consequence / Plan / Commit / Result / Presentation / Systems 等统一契约；`Modules` 只能作为具体行为族的 adapter / producer / handler 接入共享 Pipeline，不能新增私有 Commit、私有 ResultLifecycle、Motion queue、EventBus 或独立 TickPipeline 入口。
 
+`Modules/<Family>/<Stage>` 子目录只表示 concrete adapter 挂入共享 stage 的位置，例如 `Modules/Movement/MovePush/Request` 和 `Modules/Movement/MovePush/Consequence`。这些子目录不是新的 top-level pipeline。共享 helper 只有在业务无关、非权威时才允许放回 `Pipeline`，例如 `Pipeline/Resolver/Systems/Declaration/BehaviorResolverContractWriter.cs` 只写 resolver marker / scope contract，不引用 MovePush、Rotate 或 Rope 的具体 request type。
+
 Movement 当前保留：
 
 ```text

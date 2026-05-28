@@ -85,15 +85,7 @@ public partial class BehaviorMoveRequestDeclarationSystem : SystemBase
 
     private void EnsureResolverContract(Entity requestEntity)
     {
-        if (!EntityManager.HasComponent<BehaviorResolveWithTargetScopedBody>(requestEntity))
-        {
-            EntityManager.AddComponentData(requestEntity, new BehaviorResolveWithTargetScopedBody());
-        }
-
-        if (!EntityManager.HasComponent<BehaviorResolveScope<RigidBodyScopeTag>>(requestEntity))
-        {
-            EntityManager.AddComponentData(requestEntity, new BehaviorResolveScope<RigidBodyScopeTag>());
-        }
+        BehaviorResolverContractWriter.RequireTargetScopedBody<RigidBodyScopeTag>(EntityManager, requestEntity);
     }
 
     private static int2 MoveDirectionToInt2(GridDirection direction)
@@ -226,15 +218,7 @@ public partial class BehaviorPushRequestDeclarationSystem : SystemBase
 
     private void EnsureResolverContract(Entity requestEntity)
     {
-        if (!EntityManager.HasComponent<BehaviorResolveWithTargetScopedBody>(requestEntity))
-        {
-            EntityManager.AddComponentData(requestEntity, new BehaviorResolveWithTargetScopedBody());
-        }
-
-        if (!EntityManager.HasComponent<BehaviorResolveScope<RigidBodyScopeTag>>(requestEntity))
-        {
-            EntityManager.AddComponentData(requestEntity, new BehaviorResolveScope<RigidBodyScopeTag>());
-        }
+        BehaviorResolverContractWriter.RequireTargetScopedBody<RigidBodyScopeTag>(EntityManager, requestEntity);
     }
 
     private uint ReadSimulationTick()
