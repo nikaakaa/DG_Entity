@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -10,6 +10,7 @@ public sealed class BehaviorTagPolicyTests
     private static readonly BehaviorTagId InterruptTag = new BehaviorTagId { Value = 12 };
     private static readonly BehaviorTagId GrantedTag = new BehaviorTagId { Value = 13 };
     private static readonly BehaviorTagId RemovedTag = new BehaviorTagId { Value = 14 };
+    private ulong nextDefinitionId = 910000;
 
     private World world;
     private EntityManager entityManager;
@@ -19,6 +20,7 @@ public sealed class BehaviorTagPolicyTests
     {
         world = new World("BehaviorTagPolicyTests");
         entityManager = world.EntityManager;
+        nextDefinitionId = 910000;
     }
 
     [TearDown]
@@ -96,8 +98,8 @@ public sealed class BehaviorTagPolicyTests
         var request = GetSingleEntity<BehaviorRequest>();
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         Assert.That(entityManager.GetComponentData<BehaviorRuntime>(runtime).State, Is.EqualTo(BehaviorRuntimeState.WaitingForRequest));
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.TagBlocked));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.TagBlocked));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("TagBlocked:11"));
         Assert.That(entityManager.HasComponent<BehaviorResolveResult>(request), Is.False);
     }
@@ -121,7 +123,7 @@ public sealed class BehaviorTagPolicyTests
         serviceGroup.Update();
 
         var result = entityManager.GetComponentData<BehaviorResult>(GetSingleEntity<BehaviorResult>());
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Blocked));
+        Assert.That(result.ClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
         Assert.That(result.Reason.ToString(), Is.EqualTo("TagBlocked:11"));
         Assert.That(result.ReadyTick, Is.EqualTo(4));
     }
@@ -248,6 +250,7 @@ public sealed class BehaviorTagPolicyTests
     {
         var definition = entityManager.CreateEntity();
         entityManager.AddComponentData(definition, new BehaviorDefinition { RuntimeMaxStepsPerTick = 16 });
+        entityManager.AddComponentData(definition, new BehaviorDefinitionId { Value = nextDefinitionId++ });
         var buffer = entityManager.AddBuffer<BehaviorStep>(definition);
 
         for (int i = 0; i < steps.Length; i++)
@@ -289,7 +292,7 @@ public sealed class BehaviorTagPolicyTests
             Owner = owner,
             Anchor = owner,
             RuntimeId = new BehaviorRuntimeId { Value = runtimeId },
-            Definition = definition
+            DefinitionId = entityManager.GetComponentData<BehaviorDefinitionId>(definition)
         });
     }
 

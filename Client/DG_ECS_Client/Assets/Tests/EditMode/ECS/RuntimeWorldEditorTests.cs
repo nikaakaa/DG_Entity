@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
@@ -33,12 +33,12 @@ public sealed class RuntimeWorldEditorTests
         state.SelectSlot(RuntimeWorldEditorSlot.Actor);
 
         Assert.That(state.CurrentSlot, Is.EqualTo(RuntimeWorldEditorSlot.Actor));
-        Assert.That(state.PaletteKind, Is.EqualTo(RuntimeWorldEditorPaletteKind.BaseEntity));
+        Assert.That(state.PaletteClassId, Is.EqualTo(RuntimeWorldEditorPaletteKind.BaseEntity));
         Assert.That(state.ToolState, Is.EqualTo(RuntimeWorldEditorToolState.SingleCellTool));
 
         state.SelectSlot(RuntimeWorldEditorSlot.Drag);
 
-        Assert.That(state.PaletteKind, Is.EqualTo(RuntimeWorldEditorPaletteKind.None));
+        Assert.That(state.PaletteClassId, Is.EqualTo(RuntimeWorldEditorPaletteKind.None));
         Assert.That(state.ToolState, Is.EqualTo(RuntimeWorldEditorToolState.DraggingSelection));
     }
 
@@ -88,6 +88,39 @@ public sealed class RuntimeWorldEditorTests
 
             Assert.That(editor.IsPointerOverDebugUi(insideWindow), Is.True);
             Assert.That(editor.IsPointerOverDebugUi(outsideWindow), Is.False);
+        }
+        finally
+        {
+            Object.DestroyImmediate(editor.gameObject);
+        }
+    }
+
+    [Test]
+    public void RuntimeWorldEditorDiagnostics_AreDisabledByDefault()
+    {
+        var editor = new GameObject("RuntimeWorldEditorTest").AddComponent<RuntimeWorldEditor>();
+
+        try
+        {
+            Assert.That(editor.DebugEnabled, Is.True);
+            Assert.That(editor.LogInputDiagnostics, Is.False);
+            Assert.That(RuntimeWorldEditorUtility.LogDiagnostics, Is.False);
+            Assert.That(GameplayPortDiagnostics.Enabled, Is.False);
+        }
+        finally
+        {
+            Object.DestroyImmediate(editor.gameObject);
+        }
+    }
+
+    [Test]
+    public void RuntimeWorldEditorDebugSwitch_IsEnabledByDefault()
+    {
+        var editor = new GameObject("RuntimeWorldEditorTest").AddComponent<RuntimeWorldEditor>();
+
+        try
+        {
+            Assert.That(editor.DebugEnabled, Is.True);
         }
         finally
         {
@@ -172,13 +205,13 @@ public sealed class RuntimeWorldEditorTests
             Direction = RuntimeWorldEditorDirection.Right
         });
 
-        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, actor), Is.False);
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, actor), Is.False);
         Assert.That(RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, actor), Is.True);
 
         var control = RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, actor);
 
         Assert.That(control, Is.Not.EqualTo(Entity.Null));
-        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, actor), Is.True);
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, actor), Is.True);
         Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(actor), Is.True);
         Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(control), Is.False);
         Assert.That(entityManager.GetComponentData<PlayerControllerBodySource>(control).SourceEntity, Is.EqualTo(actor));
@@ -199,21 +232,50 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void MoveSelected_CreatesStandardMoveRequestWithoutMovingActor()
+    public void MoveCommandBinding_IsGeneratedStaticConfig()
+    {
+        Assert.That(RuntimeWorldEditorUtility.TryGetMoveCommandBinding(out var binding), Is.True);
+        Assert.That(binding.CommandId.Value, Is.EqualTo(RuntimeWorldEditorUtility.DebugMoveCommandId));
+        Assert.That(binding.DefinitionId.Value, Is.EqualTo(3001UL));
+        Assert.That(binding.RuntimeInputSlotId.Value, Is.EqualTo(BehaviorMovePushStaticIds.GridDisplacementInput.Value));
+        Assert.That(binding.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        Assert.That(binding.TargetBindingId.Value, Is.EqualTo(BehaviorCommandTargetBindings.Owner.Value));
+    }
+
+    [Test]
+    public void MoveCommandBinding_DoesNotStoreDirectionOrRuntimeEntityValues()
+    {
+        var text = ReadFile("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedCommandBindingCatalog.cs");
+
+        Assert.That(text, Does.Not.Contain("GridDirection"));
+        Assert.That(text, Does.Not.Contain("MoveDirection"));
+        Assert.That(text, Does.Not.Contain("Right"));
+        Assert.That(text, Does.Not.Contain("Left"));
+        Assert.That(text, Does.Not.Contain("TargetEntity"));
+        Assert.That(text, Does.Not.Contain("GridPosition"));
+    }
+
+    [Test]
+    public void MoveSelected_CreatesBehaviorStartRequestWithoutMovingActor()
     {
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
 
-        var request = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        var request = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.HasComponent<BehaviorStartRequest>(request), Is.True);
+        var start = entityManager.GetComponentData<BehaviorStartRequest>(request);
+        Assert.That(start.Owner, Is.EqualTo(actor));
+        Assert.That(start.Anchor, Is.EqualTo(actor));
+        Assert.That(RuntimeWorldEditorUtility.TryGetMoveCommandBinding(out var binding), Is.True);
+        Assert.That(start.DefinitionId.Value, Is.EqualTo(binding.DefinitionId.Value));
+        var target = entityManager.GetComponentData<BehaviorRuntimeRequestInputTarget>(request);
+        Assert.That(target.RequestTypeId.Value, Is.EqualTo(binding.RequestTypeId.Value));
+        Assert.That(target.Target, Is.EqualTo(actor));
         Assert.That(entityManager.HasComponent<MoveDirection>(request), Is.True);
         Assert.That(entityManager.GetComponentData<MoveDirection>(request).Value, Is.EqualTo(GridDirection.Right));
-        var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(request);
-        Assert.That(behaviorRequest.Actor, Is.EqualTo(actor));
-        Assert.That(behaviorRequest.Target, Is.EqualTo(actor));
-        Assert.That(behaviorRequest.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
-        Assert.That(behaviorRequest.RequestId.RuntimeId.Value, Is.EqualTo(RuntimeWorldEditorUtility.BehaviorRuntimeId));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -221,10 +283,11 @@ public sealed class RuntimeWorldEditorTests
     {
         var pushBox = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
 
-        var request = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, pushBox, RuntimeWorldEditorDirection.Right);
+        var request = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, pushBox, RuntimeWorldEditorDirection.Right);
 
         Assert.That(request, Is.EqualTo(Entity.Null));
         Assert.That(RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, pushBox), Is.False);
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(0));
         Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
 
@@ -306,7 +369,7 @@ public sealed class RuntimeWorldEditorTests
             {
                 new RuntimeWorldEditorLayoutEntry
                 {
-                    Kind = "Actor",
+                    ClassId = "Actor",
                     ActiveSpecIds = new System.Collections.Generic.List<ulong> { GameplayPortEffectSpecIds.Right.Value }
                 }
             }
@@ -432,6 +495,32 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
+    public void LayoutLegacyKindFieldLoadsAsClassId()
+    {
+        var path = WriteLayoutJson("legacy-kind-field", @"{
+  ""Name"": ""legacy-kind-field"",
+  ""Entries"": [
+    {
+      ""Kind"": ""PushBox"",
+      ""OffsetX"": 0,
+      ""OffsetY"": 0,
+      ""Direction"": ""Right""
+    }
+  ]
+}");
+        Assert.That(RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var reason), Is.True, reason);
+        Assert.That(document.Entries[0].ClassId, Is.EqualTo("PushBox"));
+
+        var placed = RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, int2.zero);
+        var entity = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, int2.zero);
+
+        Assert.That(placed, Is.EqualTo(1));
+        Assert.That(entity, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(entity).Kind, Is.EqualTo(RuntimeWorldEditorEntityKind.PushBox));
+        Assert.That(entityManager.HasComponent<PushableTag>(entity), Is.True);
+    }
+
+    [Test]
     public void LayoutNonPortGameplayEffectSpecIdRoundTrip()
     {
         var testSpecId = new GameplayEffectSpecId { Value = 999001UL };
@@ -451,7 +540,7 @@ public sealed class RuntimeWorldEditorTests
             {
                 new RuntimeWorldEditorLayoutEntry
                 {
-                    Kind = "Actor",
+                    ClassId = "Actor",
                     ActiveSpecIds = new System.Collections.Generic.List<ulong> { testSpecId.Value }
                 }
             }
@@ -473,7 +562,7 @@ public sealed class RuntimeWorldEditorTests
             {
                 new RuntimeWorldEditorLayoutEntry
                 {
-                    Kind = "Actor",
+                    ClassId = "Actor",
                     ActiveSpecIds = new System.Collections.Generic.List<ulong> { unregistered.Value }
                 }
             }
@@ -544,7 +633,7 @@ public sealed class RuntimeWorldEditorTests
             Name = "legacy",
             Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
             {
-                new RuntimeWorldEditorLayoutEntry { Kind = "Ball", OffsetX = 0, OffsetY = 0 }
+                new RuntimeWorldEditorLayoutEntry { ClassId = "Ball", OffsetX = 0, OffsetY = 0 }
             }
         };
 
@@ -562,11 +651,11 @@ public sealed class RuntimeWorldEditorTests
     {
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var pushBox = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
-        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        var move = CreateMoveRequest(actor, RuntimeWorldEditorDirection.Right);
         entityManager.AddComponentData(move, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Succeeded,
-            Reason = BehaviorRequestTerminalReason.PushRequestCreated,
+            ResultClassId = BehaviorResultClasses.Succeeded,
+            ReasonId = BehaviorMovePushResultReasons.PushRequestCreated,
             TerminalTick = 1
         });
         var push = CreatePushRequest(pushBox, move);
@@ -582,7 +671,7 @@ public sealed class RuntimeWorldEditorTests
         Assert.That(inspection.Selected.HasRigidBodyMemberOwner, Is.True);
         Assert.That(inspection.LatestMove.Entity, Is.EqualTo(move));
         Assert.That(inspection.LatestMove.HasTerminal, Is.True);
-        Assert.That(inspection.LatestMove.TerminalReason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(inspection.LatestMove.TerminalReason, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
         Assert.That(inspection.LatestPush.Entity, Is.EqualTo(push));
         Assert.That(inspection.LatestPush.HasReadyTick, Is.True);
         Assert.That(inspection.LatestPush.Direction, Is.EqualTo(new int2(1, 0)));
@@ -718,8 +807,8 @@ public sealed class RuntimeWorldEditorTests
             Name = "sample",
             Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
             {
-                new RuntimeWorldEditorLayoutEntry { Kind = "Actor", OffsetX = 0, OffsetY = 0 },
-                new RuntimeWorldEditorLayoutEntry { Kind = "Ball", OffsetX = 1, OffsetY = 0 }
+                new RuntimeWorldEditorLayoutEntry { ClassId = "Actor", OffsetX = 0, OffsetY = 0 },
+                new RuntimeWorldEditorLayoutEntry { ClassId = "Ball", OffsetX = 1, OffsetY = 0 }
             }
         }, "sample");
         var layoutGhosts = RuntimeWorldEditorUtility.BuildGhostCells(state);
@@ -878,6 +967,34 @@ public sealed class RuntimeWorldEditorTests
             SourceRequestId = sourceRequest.RequestId
         });
         return push;
+    }
+
+    private Entity CreateMoveRequest(Entity actor, RuntimeWorldEditorDirection direction)
+    {
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorRequest
+        {
+            RequestId = new BehaviorRequestId
+            {
+                RuntimeId = new BehaviorRuntimeId { Value = RuntimeWorldEditorUtility.BehaviorRuntimeId },
+                LocalSequence = 1
+            },
+            Actor = actor,
+            Target = actor,
+            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
+            CreatedTick = 1,
+            Priority = 1
+        });
+        entityManager.AddComponentData(request, new MoveDirection
+        {
+            Value = direction == RuntimeWorldEditorDirection.Left ? GridDirection.Left : GridDirection.Right
+        });
+        return request;
+    }
+
+    private static string ReadFile(string path)
+    {
+        return System.IO.File.ReadAllText(path);
     }
 }
 #endif

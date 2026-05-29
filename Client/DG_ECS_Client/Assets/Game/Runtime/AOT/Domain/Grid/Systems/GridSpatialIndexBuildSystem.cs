@@ -9,16 +9,24 @@ using Unity.Mathematics;
 [UpdateAfter(typeof(HealthBodyMemberOwnerIndexSystem))]
 public partial class GridSpatialIndexBuildSystem : SystemBase
 {
+    private const ulong FnvOffset = 14695981039346656037ul;
+    private const ulong FnvPrime = 1099511628211ul;
+
     private NativeParallelMultiHashMap<GridCellKey, GridOccupantRecord> cellOccupants;
     private NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord> chunkOccupants;
     private NativeParallelHashMap<GridCellKey, GridCellSummary> cellSummaries;
     private NativeList<GridSpatialIndexBuildInput> buildInputs;
     private EntityQuery stateQuery;
+    private EntityQuery fingerprintQuery;
+    private EntityQuery dirtyQuery;
 
     protected override void OnCreate()
     {
         stateQuery = GetEntityQuery(typeof(GridSpatialIndexState));
+        fingerprintQuery = GetEntityQuery(typeof(GridSpatialIndexInputFingerprint));
+        dirtyQuery = GetEntityQuery(typeof(GridSpatialIndexDirtyTag));
         EnsureStateEntity();
+        EnsureFingerprintEntity();
         CreateContainers(1);
         buildInputs = new NativeList<GridSpatialIndexBuildInput>(1, Allocator.Persistent);
         RequireForUpdate<TickPipelineEvent>();
@@ -38,7 +46,7 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
             return;
         }
 
-        Rebuild();
+        RebuildIfDirty();
     }
 
     public GridSpatialIndexReadOnly AsReadOnly()
@@ -71,9 +79,10 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         return AsReadOnly().TryGetCellSummary(cell, out summary);
     }
 
-    private void Rebuild()
+    private void RebuildIfDirty()
     {
         EnsureStateEntity();
+        EnsureFingerprintEntity();
         var stateEntity = stateQuery.GetSingletonEntity();
         var state = EntityManager.GetComponentData<GridSpatialIndexState>(stateEntity);
         var chunkSize = state.ChunkSize > 0
@@ -81,6 +90,20 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
             : GridSpatialIndexKeys.DefaultChunkSize;
 
         CollectInputs();
+
+        var nextFingerprint = ComputeFingerprint(chunkSize);
+        var fingerprintEntity = fingerprintQuery.GetSingletonEntity();
+        var currentFingerprint = EntityManager.GetComponentData<GridSpatialIndexInputFingerprint>(fingerprintEntity);
+
+        if (dirtyQuery.IsEmptyIgnoreFilter
+            && currentFingerprint.Count == nextFingerprint.Count
+            && currentFingerprint.Hash == nextFingerprint.Hash)
+        {
+            state.ChunkSize = chunkSize;
+            EntityManager.SetComponentData(stateEntity, state);
+            return;
+        }
+
         EnsureContainerCapacity(math.max(1, buildInputs.Length));
 
         using var resultArray = new NativeArray<GridSpatialIndexBuildResult>(1, Allocator.TempJob);
@@ -101,6 +124,8 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         state.OccupantCount = result.OccupantCount;
         state.CellCount = result.CellCount;
         EntityManager.SetComponentData(stateEntity, state);
+        EntityManager.SetComponentData(fingerprintEntity, nextFingerprint);
+        GridSpatialIndexDirty.Clear(EntityManager);
     }
 
     private void CollectInputs()
@@ -143,6 +168,70 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         return EntityManager.GetComponentData<GridLayer>(entity).Value;
     }
 
+    private GridSpatialIndexInputFingerprint ComputeFingerprint(int chunkSize)
+    {
+        SortBuildInputsForFingerprint();
+
+        var hash = EmptyFingerprintHash(chunkSize);
+
+        for (int i = 0; i < buildInputs.Length; i++)
+        {
+            var input = buildInputs[i];
+            hash = Mix(hash, (ulong)(uint)input.Entity.Index);
+            hash = Mix(hash, (ulong)(uint)input.Entity.Version);
+            hash = Mix(hash, (ulong)(uint)input.Cell.x);
+            hash = Mix(hash, (ulong)(uint)input.Cell.y);
+            hash = Mix(hash, (ulong)(uint)input.Layer);
+            hash = Mix(hash, input.StableEntityId);
+            hash = Mix(hash, input.IsBlocker);
+        }
+
+        return new GridSpatialIndexInputFingerprint
+        {
+            Hash = hash,
+            Count = buildInputs.Length
+        };
+    }
+
+    private void SortBuildInputsForFingerprint()
+    {
+        for (int i = 1; i < buildInputs.Length; i++)
+        {
+            var input = buildInputs[i];
+            var j = i - 1;
+
+            while (j >= 0 && CompareBuildInputs(buildInputs[j], input) > 0)
+            {
+                buildInputs[j + 1] = buildInputs[j];
+                j--;
+            }
+
+            buildInputs[j + 1] = input;
+        }
+    }
+
+    private static int CompareBuildInputs(GridSpatialIndexBuildInput left, GridSpatialIndexBuildInput right)
+    {
+        if (left.Entity.Index != right.Entity.Index)
+        {
+            return left.Entity.Index.CompareTo(right.Entity.Index);
+        }
+
+        return left.Entity.Version.CompareTo(right.Entity.Version);
+    }
+
+    private static ulong Mix(ulong hash, ulong value)
+    {
+        hash ^= value;
+        hash *= FnvPrime;
+        return hash;
+    }
+
+    private static ulong EmptyFingerprintHash(int chunkSize)
+    {
+        return Mix(FnvOffset, (ulong)(uint)chunkSize);
+    }
+
     private void EnsureStateEntity()
     {
         if (!stateQuery.IsEmptyIgnoreFilter)
@@ -154,6 +243,20 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         EntityManager.AddComponentData(entity, new GridSpatialIndexState
         {
             ChunkSize = GridSpatialIndexKeys.DefaultChunkSize
+        });
+    }
+
+    private void EnsureFingerprintEntity()
+    {
+        if (!fingerprintQuery.IsEmptyIgnoreFilter)
+        {
+            return;
+        }
+
+        var entity = EntityManager.CreateEntity();
+        EntityManager.AddComponentData(entity, new GridSpatialIndexInputFingerprint
+        {
+            Hash = EmptyFingerprintHash(GridSpatialIndexKeys.DefaultChunkSize)
         });
     }
 

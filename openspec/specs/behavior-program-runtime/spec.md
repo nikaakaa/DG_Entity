@@ -374,3 +374,250 @@ Behavior Program Runtime SHALL provide validation for configured result branch d
 - **AND** validation does not write authoritative world facts
 - **AND** validation does not advance behavior runtimes
 
+### Requirement: Behavior Program Tables Produce Runtime Definitions
+Behavior Program Runtime SHALL support Excel / Luban static configuration tables that generate runtime-consumable behavior definitions. The runtime execution loop SHALL consume generated runtime definition data and SHALL NOT parse table source formats during normal advancement.
+
+#### Scenario: Tables generate definition runtime data
+- **GIVEN** Excel tables define a behavior definition, program steps, and result transitions
+- **WHEN** the behavior static configuration generation pipeline runs
+- **THEN** it produces generated runtime catalog data for `BehaviorDefinition`
+- **AND** it produces generated runtime catalog data for `BehaviorStep`
+- **AND** it produces generated runtime catalog data for `BehaviorResultTransition`
+- **AND** the generated data uses numeric ids resolved from `IdRegistry`
+
+#### Scenario: Runtime does not read source tables
+- **WHEN** `BehaviorProgramRuntimeAdvanceSystem` advances a runtime
+- **THEN** it reads `BehaviorDefinition`, `BehaviorStep`, `BehaviorResultTransition`, or approved equivalent runtime data
+- **AND** it does not read Excel files
+- **AND** it does not read Luban JSON files
+- **AND** it does not parse string business ids
+- **AND** it does not use reflection metadata or editor objects to discover behavior definitions
+
+### Requirement: Behavior Starts Use Definition Ids
+Behavior Program Runtime SHALL start configured behaviors through stable `BehaviorDefinitionId` values rather than requiring external callers to provide a runtime `BehaviorDefinition` entity.
+
+#### Scenario: Start request resolves definition id
+- **GIVEN** a generated static configuration bootstrap has created a `BehaviorDefinition` entity for definition id X
+- **AND** a `BehaviorStartRequest` carries definition id X
+- **WHEN** the start request system processes the request
+- **THEN** it creates a behavior runtime
+- **AND** the runtime stores a `BehaviorDefinitionRef` pointing to the pre-created definition entity
+- **AND** the caller does not need to know the definition entity
+
+#### Scenario: Unknown definition id fails deterministically
+- **GIVEN** a `BehaviorStartRequest` carries definition id X
+- **AND** no generated definition entity exists for X
+- **WHEN** the start request system processes the request
+- **THEN** it does not create a behavior runtime
+- **AND** it reports a deterministic failure or diagnostic through the approved runtime-control path
+- **AND** it does not create behavior requests
+- **AND** it does not write authoritative world facts
+
+### Requirement: Static Config Bootstrap Owns Definition Entity Creation
+Behavior Program Runtime SHALL let the static configuration layer create generated `BehaviorDefinition` entities before normal runtime start processing. Runtime program systems SHALL NOT instantiate definitions from raw table rows on demand.
+
+#### Scenario: Bootstrap pre-creates definitions
+- **GIVEN** generated definition catalog data exists
+- **WHEN** the static configuration bootstrap runs
+- **THEN** it creates one runtime definition entity per enabled behavior definition
+- **AND** each entity has `BehaviorDefinition`
+- **AND** each entity has a `BehaviorStep` buffer
+- **AND** each entity has a `BehaviorResultTransition` buffer when transitions are configured
+- **AND** each entity can be looked up by `BehaviorDefinitionId`
+
+#### Scenario: Pipeline folder does not host generated definition catalog
+- **WHEN** generated behavior program catalog code is inspected
+- **THEN** generated definition catalog files live under `Service/Behavior/StaticConfig`
+- **AND** generated definition catalog files do not live under `Service/Behavior/Pipeline`
+
+### Requirement: Program Step Table Uses Numeric Step Indexes
+Behavior program step tables SHALL identify step positions with numeric `stepIndex` values that are converted directly to runtime step indexes. Step tables SHALL NOT require a separate string step id for runtime branch targets.
+
+#### Scenario: Step indexes are continuous
+- **GIVEN** a behavior definition has configured program steps
+- **WHEN** the table generation validation runs
+- **THEN** step indexes for that definition start at 0
+- **AND** step indexes are continuous
+- **AND** duplicate step indexes fail validation
+
+#### Scenario: Branch and jump targets use step indexes
+- **GIVEN** a configured jump or branch transition targets a step
+- **WHEN** the table generation validation runs
+- **THEN** the target is expressed as a numeric step index
+- **AND** the target step index must exist in the same behavior definition
+- **AND** the generated runtime data uses the existing `StepIndex`, `FromStepIndex`, and `NextStepIndex` fields
+
+### Requirement: Program Tables Preserve VM Instruction Boundary
+Behavior program tables SHALL use the existing stable VM instruction enums for step operations and branch fallback shape, while using ids for extendable behavior concepts.
+
+#### Scenario: Stable VM ops use enum values
+- **GIVEN** a configured step has an operation
+- **WHEN** table data is generated for runtime
+- **THEN** the operation maps to an existing `BehaviorStepAdvanceMode`
+- **AND** unknown operation names or values fail generation
+- **AND** the generated runtime data does not create a new module-specific VM operation
+
+#### Scenario: Extendable concepts use ids
+- **GIVEN** a configured request step references a request type
+- **WHEN** table data is generated for runtime
+- **THEN** the request reference resolves through `IdRegistry` as a `RequestType`
+- **AND** result transition reasons resolve through `IdRegistry` as `ResultReason`
+- **AND** behavior definitions resolve through `IdRegistry` as `BehaviorDefinition`
+- **AND** the runtime hot path consumes numeric ids only
+
+### Requirement: Program Table Validation Rejects Invalid Control Flow
+Behavior program table generation SHALL validate control-flow shape before runtime execution so invalid definitions are rejected or reported before normal behavior advancement.
+
+#### Scenario: Invalid request step fails validation
+- **GIVEN** a configured `WaitRequest` step has no request id
+- **WHEN** table generation validation runs
+- **THEN** validation fails
+
+#### Scenario: Invalid non-request step fails validation
+- **GIVEN** a configured `Finish`, `Fail`, `Jump`, `BranchOnLastResult`, `SameTick`, `NextTick`, or `WaitTicks` step carries a request id
+- **WHEN** table generation validation runs
+- **THEN** validation fails
+
+#### Scenario: Invalid transition source fails validation
+- **GIVEN** a configured result transition references a `fromStepIndex`
+- **AND** that step is not `BranchOnLastResult`
+- **WHEN** table generation validation runs
+- **THEN** validation fails
+
+#### Scenario: Duplicate transitions fail validation
+- **GIVEN** two configured transitions for the same behavior definition, same from step, same result class, and same exact reason id
+- **WHEN** table generation validation runs
+- **THEN** validation fails
+- **AND** two any-reason transitions for the same behavior definition, same from step, and same result class also fail validation
+
+### Requirement: Program Config Does Not Bypass Behavior Aggregation Points
+Behavior program configuration SHALL only decide runtime control flow. It SHALL NOT bypass request declaration, resolver, module reducer or solver, plan arbitration, commit, or result lifecycle.
+
+#### Scenario: Configured request enters existing pipeline
+- **GIVEN** a generated behavior definition contains a `WaitRequest` step for a request type
+- **WHEN** runtime advances that step
+- **THEN** it creates a standard `BehaviorRequest` envelope
+- **AND** that request still goes through request declaration
+- **AND** it still goes through resolver
+- **AND** it still goes through approved module reducer or solver stages when applicable
+- **AND** it still goes through plan arbitration and commit when applicable
+- **AND** request completion still reaches runtime through the request-result lifecycle
+
+#### Scenario: Config does not write authority
+- **WHEN** generated program configuration is bootstrapped or executed
+- **THEN** it does not write `GridPosition`
+- **AND** it does not write `TreeChild`
+- **AND** it does not write `GraphEdge`
+- **AND** it does not write `BodyMember`
+- **AND** it does not write authoritative gameplay tag facts
+- **AND** it does not create transient gameplay events
+
+### Requirement: Runtime Request Input Transfer
+Behavior Program Runtime SHALL transfer approved runtime input from a behavior start request to behavior requests emitted by configured request steps without reading static Excel/Luban data, without referencing concrete behavior-family typed inputs in Program Runtime core, and without writing authoritative world facts.
+
+#### Scenario: Command binding remains outside VM hot path
+- **GIVEN** static command bindings are generated from Excel / Luban data
+- **WHEN** Behavior Program Runtime advances a behavior runtime
+- **THEN** Program Runtime does not read the command binding catalog directly
+- **AND** Program Runtime only consumes the already-created `BehaviorStartRequest` and runtime input components
+- **AND** command binding generated code stays under `Service/Behavior/StaticConfig/Generated`
+
+#### Scenario: Move runtime input is transferred by module adapter
+- **GIVEN** a behavior start request starts the configured `尝试移动` behavior for actor A
+- **AND** the start request carries MovePush direction input D as runtime data
+- **WHEN** Program Runtime executes the configured `WaitRequest(移动请求)` step
+- **THEN** it creates a standard `BehaviorRequest(Move)` for actor A
+- **AND** an approved MovePush input transfer adapter or generated input transfer adapter attaches direction input D to the emitted request
+- **AND** the emitted request uses A as the Move target
+- **AND** direction D is not read from the behavior definition table
+- **AND** Program Runtime core does not directly reference `MoveDirection`
+
+#### Scenario: Input transfer does not write facts
+- **WHEN** runtime input is transferred to an emitted request
+- **THEN** it does not write `GridPosition`
+- **AND** it does not write resolver output
+- **AND** it does not write movement contribution
+- **AND** it does not write consequence plan
+- **AND** it does not create downstream requests
+- **AND** it does not commit authoritative world facts
+
+#### Scenario: Non-move requests do not receive Move input by default
+- **GIVEN** a runtime has MovePush direction input
+- **WHEN** Program Runtime emits a configured request whose request type is not `移动请求`
+- **THEN** the emitted request does not receive MovePush direction input solely because the runtime has it
+
+#### Scenario: Program Runtime remains typed-input agnostic
+- **WHEN** Program Runtime input transfer code is inspected
+- **THEN** it does not reference `MoveDirection`
+- **AND** it does not reference `BehaviorPushRequestInput`
+- **AND** it does not reference future concrete behavior-family typed input components
+- **AND** concrete typed input copying is owned by module adapters or approved generated adapters
+
+### Requirement: Configured Move Request Equivalence
+Behavior Program Runtime SHALL emit the configured first Move request of `尝试移动` with request data equivalent to the previous approved Move entry, before Runtime World Editor or Debug PlayerControl migrate to behavior start requests.
+
+#### Scenario: Configured first Move request matches old entry semantics
+- **GIVEN** the configured `尝试移动` behavior is started for actor A with direction Right
+- **WHEN** the VM emits its first Move request
+- **THEN** the request has `Actor = A`
+- **AND** the request has `Target = A`
+- **AND** the request has request type `移动请求`
+- **AND** the request carries direction Right
+- **AND** the request has priority 1
+- **AND** the request continues through the existing behavior request pipeline
+
+### Requirement: Behavior Config Owns Program Flow Only
+Behavior Program Runtime SHALL treat behavior configuration as program flow data for runtime advancement, request emission, waits, branches, jumps, finish, and fail states. Behavior configuration SHALL NOT directly perform resolver work, consequence solving, plan arbitration, commit, result lifecycle, or authoritative world fact writes.
+
+#### Scenario: Configured program emits request envelope only
+- **GIVEN** a configured behavior definition contains a request step with a `RequestTypeId`
+- **WHEN** Program Runtime advances that step
+- **THEN** it creates a standard `BehaviorRequest` envelope
+- **AND** it records runtime wait state according to the configured step
+- **AND** it does not add concrete resolver output
+- **AND** it does not add movement contribution
+- **AND** it does not add consequence plan data
+- **AND** it does not write authoritative world facts
+
+#### Scenario: Configured branch uses result register only
+- **GIVEN** a configured behavior definition contains `BranchOnLastResult`
+- **AND** the runtime has a matching `BehaviorLastResult`
+- **WHEN** Program Runtime advances the branch
+- **THEN** it selects the next step from configured result transitions
+- **AND** it does not inspect Movement reducer output
+- **AND** it does not inspect Plan Arbitration decisions directly
+- **AND** it does not inspect Commit internals directly
+
+#### Scenario: VM core remains concrete module agnostic
+- **WHEN** Program Runtime creates or advances configured steps
+- **THEN** Runtime core does not reference MovePush request type helpers, MoveDirection, BehaviorPushRequestInput, Movement contribution components, plan effect components, or concrete Commit systems
+
+### Requirement: Behavior Config Source Produces Validated Definitions
+Behavior configuration sources SHALL be converted into validated runtime definition data before normal runtime execution. The runtime execution loop SHALL consume `BehaviorDefinition`, `BehaviorStep`, `BehaviorResultTransition`, and approved equivalent definition data rather than parsing editor, table, or authoring formats directly on the hot path.
+
+#### Scenario: Config source is converted before execution
+- **GIVEN** a Luban-like behavior configuration source describes steps and result transitions
+- **WHEN** the configuration is prepared for runtime
+- **THEN** it produces `BehaviorDefinition`, `BehaviorStep`, `BehaviorResultTransition`, or approved equivalent runtime data
+- **AND** Program Runtime advances only the runtime data
+- **AND** Program Runtime does not parse raw table rows, text, editor objects, or reflection metadata during normal advancement
+
+#### Scenario: Test builder is not production source
+- **GIVEN** EditMode tests use a builder to create behavior definition data
+- **WHEN** the production behavior configuration path is inspected
+- **THEN** the test builder is not treated as the runtime configuration source
+- **AND** the production path remains oriented toward Luban-generated data, baked ECS entities, or approved equivalent runtime data
+
+#### Scenario: Invalid configured definition is reported before runtime
+- **GIVEN** a behavior configuration source contains an out-of-range branch target or duplicate transition
+- **WHEN** the definition validation path runs
+- **THEN** validation reports diagnostics before normal runtime execution
+- **AND** validation does not create behavior requests
+- **AND** validation does not write authoritative world facts
+
+#### Scenario: Runtime keeps safe failure path
+- **GIVEN** invalid definition data reaches Program Runtime despite validation
+- **WHEN** the runtime attempts an invalid jump or branch
+- **THEN** it fails deterministically using existing runtime safety behavior
+- **AND** it does not write authoritative world facts
+

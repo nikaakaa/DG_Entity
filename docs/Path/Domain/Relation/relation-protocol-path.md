@@ -119,6 +119,7 @@ RelationCrud.CreateEdge(a, b).WithEdgeTag<HardEdgeTag>()
 -> 创建 GraphCreateRequest(a, b)
 -> request entity 上携带 HardEdgeTag
 -> 不写 GraphEdge
+-> Body 模块的 graph dirty bridge 可在 GraphLifecycleSystem 前读取该 request 并标记对应 BodyDirtyTag<TScope>
 -> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge 并复制 edge tags
 ```
 
@@ -127,6 +128,7 @@ RelationCrud.RetagEdge(edge).WithEdgeTag<HardEdgeTag>()
 -> 创建 GraphRetagRequest(edge)
 -> request entity 上携带目标完整 edge semantic 集合
 -> 不直接改 edge entity
+-> Body 模块可按旧 edge tag 与 request 目标 tag 的差异标记对应 BodyDirtyTag<TScope>
 -> GraphLifecycleSystem 以 request 上的 edge tags 作为目标全集更新 Graph edge
 ```
 
@@ -134,6 +136,7 @@ RelationCrud.RetagEdge(edge).WithEdgeTag<HardEdgeTag>()
 RelationCrud.DestroyEdge(edge)
 -> 创建 GraphDestroyRequest(edge)
 -> 不写 PendingDestroy / DestroyRequest
+-> Body 模块可按当前 edge 上的 scope edge tag 标记对应 BodyDirtyTag<TScope>
 -> GraphLifecycleSystem 调用 EntityLifecycle.TryRequestDestroy
 -> DeferredDestroySystem 在 Cleanup 阶段标记 PendingDestroy 并最终销毁
 ```
@@ -241,6 +244,7 @@ Behavior Propagation Resolver v0 已接入这条只读边界：declaration valid
 Relation Protocol 不写 TreeChild
 Relation Protocol 不写 GraphEdge
 Relation Protocol 不写 BodyMember
+Relation Protocol 不写 BodyDirtyTag<TScope>，Graph request 对 Body 的 dirty 标记由 Body 模块完成
 Relation Protocol 不写 PendingDestroy
 Relation Protocol 不创建 transient event
 Relation Protocol 不新增 Behavior Resolver

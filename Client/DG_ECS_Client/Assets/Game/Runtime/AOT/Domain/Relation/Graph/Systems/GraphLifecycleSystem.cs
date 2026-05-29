@@ -41,6 +41,7 @@ public partial class GraphLifecycleSystem : SystemBase
             {
                 var edge = CreateGraphEdge(request);
                 CopyEdgeTags(requestEntity, edge);
+                GraphIncidentIndexDirty.Mark(EntityManager);
             }
 
             EntityManager.DestroyEntity(requestEntity);
@@ -82,7 +83,10 @@ public partial class GraphLifecycleSystem : SystemBase
 
             if (IsValidDestroyRequest(request.Edge))
             {
-                CreateDestroyRequest(request.Edge);
+                if (CreateDestroyRequest(request.Edge))
+                {
+                    GraphIncidentIndexDirty.Mark(EntityManager);
+                }
             }
 
             EntityManager.DestroyEntity(requestEntity);
@@ -151,8 +155,8 @@ public partial class GraphLifecycleSystem : SystemBase
         }
     }
 
-    private void CreateDestroyRequest(Entity edge)
+    private bool CreateDestroyRequest(Entity edge)
     {
-        EntityLifecycle.TryRequestDestroy(EntityManager, edge, GraphEdgeDestroyReason, out _);
+        return EntityLifecycle.TryRequestDestroy(EntityManager, edge, GraphEdgeDestroyReason, out _);
     }
 }

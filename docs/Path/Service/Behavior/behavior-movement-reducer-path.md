@@ -26,7 +26,7 @@ v0 只支持 cardinal movement 的最小聚合：
 
 Movement Core 只认识 movement contribution / reduction / outcome 契约，不认识 MovePush request type、PushRequest、dedupe、causality 或 `PushRequestCreated`。MovePush 的具体实现只放在 `Modules/Movement/MovePush/Request` 和 `Modules/Movement/MovePush`。
 
-`Modules/Movement/Core` 与 `Modules/Movement/Grid` 是 Movement 业务族的 typed module，不是未来 Rotate / Rope / Constraint 的默认归属。后续 Rotate / Rope 如果需要 resolver contract、plan effect、typed commit 或 relation constraint，必须新增自己的 module adapter 和 typed contracts，或通过单独 OpenSpec 批准共享抽象；不能把 Movement Grid / Core 临时扩成所有空间行为的通用承载层。
+`Modules/Movement/Core` 与 `Modules/Movement/Grid` 是 Movement 业务族的 typed module。RopeConstraint 当前已作为 `Modules/Movement/RopeConstraint` concrete module adapter 接入 reducer 前，只输出 rope correction `BehaviorMovementContribution` 或 terminal / Trace；它不把 reducer 扩成通用约束求解器，也不写 Graph / Grid 权威事实。后续 Rotate / Pull / Constraint 如果需要 resolver contract、plan effect、typed commit 或 relation constraint，必须新增自己的 module adapter 和 typed contracts，或通过单独 OpenSpec 批准共享抽象。
 
 在 Gameplay Pipeline Contract 中，Movement Reducer 属于 `Rule Producer / Rule Module` 内的 typed movement reducer。它可以消费 approved movement 参数或 contribution input，但不作为独立 Motion 层，也不复用成 GE / Attribute / Tag aggregator。
 
@@ -34,7 +34,9 @@ Movement Core 只认识 movement contribution / reduction / outcome 契约，不
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Components/BehaviorMovementComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceReadyComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorMovementGridPlanComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementGridPlanWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
@@ -45,6 +47,9 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/G
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Components/MovementSemanticCompatibilityComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/MovementCapabilityQuery.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Components/BehaviorRopeConstraintComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Semantics/RopeConstraintCapabilityQuery.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Systems/BehaviorRopeConstraintSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
@@ -65,6 +70,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Movement Contribution Reducer 按 resolver 输出的 Body<RigidBodyScopeTag> 聚合同 tick contribution，并读取 BodyMember 生成 grid displacement effect。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照，判断 CanMove、BlockedByObstacle、BlockedByPushable 或 Invalid。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Movement Contribution Reducer 复用 BehaviorRequest、ready tick gate、declaration、resolver output、terminal 和 request-result lifecycle 契约；Claim 不是默认 movement 合成入口。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 在 reducer 前读取 rope graph snapshot 并输出 rope correction movement contribution，后续 reduction / solve / plan / commit 仍由 Movement 路径处理。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Movement Plan Build 只把 CanMove outcome 转成现有 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey 和 BehaviorConsequencePlanSource。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Movement Contribution Reducer 只产出最终 GridDisplacement plan，真实 GridPosition 写入仍由 Behavior Commit 完成。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Movement Reducer / Solve / Plan Build 写入 Trace 解释 contribution、reduction、solve outcome 和 source association，不通过 Trace 驱动 movement。
@@ -76,6 +82,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Movement Reducer 作为当前 Rule Module / typed movement reducer 落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Movement contribution、reduction、solve outcome 和 source terminal 契约。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 依赖 Movement Reducer 处理 rope correction contribution，并依赖 Movement Solve / Plan / Commit 处理最终位移。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 Movement Contribution Reducer 完成 contribution 聚合、blocker solve、plan build 和 pushable outcome handling。
 
 ## 当前组件
@@ -88,6 +95,7 @@ BehaviorMovementReductionSource
 BehaviorMovementReductionGenerated
 BehaviorMovementSolveOutcome
 BehaviorMovementSolveOutcomeGenerated
+BehaviorMovementPlanBuildGenerated
 BehaviorMovementReductionInput
 BehaviorMovementSolveInput
 BehaviorMovementSolveMemberSnapshot
@@ -107,6 +115,7 @@ BehaviorMovementSolveOutcomeStatus
 ```
 
 `BehaviorMovementContributionSourceKind` 只表达 Core 通用来源分类，例如 `Request` 和 `Test`。MovePush 具体的 Move / Push 差异保留在 `Modules/Movement/MovePush/Request` 的 request type、source kind、dedupe 和 causality 数据里，Core 不反向依赖具体业务。
+`RopeConstraint` source kind 只用于标识 reducer 前的 rope correction contribution，避免 RopeConstraint 反复读取自己生成的 correction；它不是独立 request type。
 
 Contribution / reduction / outcome 都不是权威事实。它们是当前 tick 可重建的求解中间状态，不跨越 Commit 成为世界真相。
 
@@ -118,6 +127,7 @@ BehaviorConsequenceResolveSystemGroup
    -> BehaviorConsequenceRequestReadySystem
    -> BehaviorMovePushMovementContributionSystem
 -> BehaviorConsequenceReduceSystemGroup
+   -> BehaviorRopeConstraintSystem
    -> BehaviorMovementContributionReducerSystem
 -> BehaviorConsequenceRuleSystemGroup
    -> BehaviorMovementSolveSystem
@@ -154,6 +164,16 @@ BehaviorRequest + BehaviorResolveResult(Succeeded) + BehaviorConsequenceReady(�
 -> 不创建 downstream PushRequest
 ```
 
+RopeConstraint：
+
+```text
+Collect：从 current tick BehaviorMovementContribution、GraphEdge + RopeEdgeTag、endpoint GridPosition / capability snapshot 采样
+Decide：BehaviorRopeConstraintDecider 用 fixed budget 传播不可形变曼哈顿 rope correction
+Apply：把可移动 correction 写回 BehaviorMovementContribution(SourceKind = RopeConstraint)，冲突或不可移动通过 BehaviorRequestTerminalWriter + Trace 收口
+```
+
+RopeConstraint 不访问 Commit，不写 `GridPosition`，不创建 `BehaviorConsequencePlan`，不创建 `BehaviorResult`，不创建、删除或 retag `GraphEdge` / `RopeEdgeTag`。
+
 Reducer：
 
 ```text
@@ -174,17 +194,17 @@ Decide：BehaviorMovementSolveDecider 只读 BehaviorMovementSolveInput、member
 Apply：写 BehaviorMovementSolveOutcome、BehaviorMovementSolveBlocker、terminal 与 Trace
 ```
 
-Solve decide 阶段不读取 `OwnedGameplayTag`、`PushableTag`、`GridSpatialIndexBuildSystem` 或 `EntityManager`。`PushableTag` / `Movement.Pushable` / `Movement.TranslationLocked` 只在 collect 阶段通过 `MovementCapabilityQuery` 采样成 `CanBePushed` / `CanTranslate` 语义。
+Solve decide 阶段不读取 `OwnedGameplayTag`、`PushableTag`、`GridSpatialIndexBuildSystem` 或 `EntityManager`。`PushableTag` / `Movement.Pushable` / `Movement.TranslationLocked` 只在 collect 阶段通过 `MovementCapabilityQuery` 采样成 `CanBePushed` / `CanTranslate` 语义。Solve collect 只把当前 subject body 自己的 member 目标格视为内部移动；其他 body 即使同 tick 有同方向 movement reduction，也仍按当前 `GridSpatialIndex` 中的外部 blocker 处理，不能被乐观视为已经腾格。Commit 成功写入 `GridPosition` 后只标记 GridSpatialIndex dirty，新 blocker 快照由下一次授权的 GridSpatialIndexBuildSystem 发布。传递 push 必须通过 `BlockedByPushable -> ready tick PushRequest` 链逐 tick 重新读取当前事实，避免未提交位移造成同格重叠。
 
 Plan build：
 
 ```text
 Collect：读取 CanMove outcome、代表 request、BodyMember、GridPosition 和 reduction sources，形成 plan draft input / member input / source list
 Decide：BehaviorMovementPlanDraftBuilder 只生成 moved member effect draft，不写 ECS
-Apply：通过 BehaviorConsequenceGridDisplacementPlanWriter 写 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey、BehaviorConsequencePlanSource 和 Trace
+Apply：通过 BehaviorMovementGridPlanWriter 写 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey、BehaviorConsequencePlanSource 和 Trace
 ```
 
-Plan build 不提前把非代表 source request 标记 Succeeded；source request 的最终 terminal 由 Plan Arbitration rejected 或 Commit success / failed 传播。draft builder 会先完整校验 member grid snapshot，再生成 effects，避免半成品 draft。
+Plan build 不提前把非代表 source request 标记 Succeeded；source request 的最终 terminal 由 Plan Arbitration rejected 或 Commit success / failed 传播。draft builder 会先完整校验 member grid snapshot，再生成 effects，避免半成品 draft。当前 plan build 以 body 上的 `BehaviorMovementPlanBuildGenerated` 做本 tick 幂等；当 RopeConstraint 让同一个 request 对多个 body 产生 CanMove outcome 时，后续 body 的 displacement effect 会追加到该 request 当前 tick 已有的 GridDisplacement proposed plan，而不是创建 private plan 或第二条 commit path。
 
 Blocked-by-pushable handler：
 
@@ -207,6 +227,7 @@ BehaviorMovementContribution
 BehaviorMovementReduction
 BehaviorMovementReductionSource
 BehaviorMovementSolveOutcome
+BehaviorMovementPlanBuildGenerated
 BehaviorConsequenceReady
 BehaviorConsequencePlan
 BehaviorGridDisplacementEffect
@@ -223,6 +244,7 @@ TickPipelineEvent
 BehaviorMovementContribution
 BehaviorMovementReduction
 BehaviorConsequenceReady
+GraphEdge + RopeEdgeTag（只通过 RopeConstraint 模块读取）
 BehaviorResolvedBody
 BodyMember
 GridPosition
@@ -315,6 +337,7 @@ SameBodySameTickSameDirectionContributionsCreateOnePlanAndCommitCompletesSources
 SameBodyOpposingContributionsNeutralizeWithoutPlan
 SameBodyPerpendicularContributionsAreUnresolvedWithoutDiagonalWinner
 MovementCorePushableOutcomeDoesNotCreatePushRequestUntilMovePushHandlerRuns
+SameTickPushChainDoesNotMoveIntoUncommittedMovingBodyCell
 RequestCoreFolderDoesNotContainMovePushSpecificImplementation
 MovementCoreFolderDoesNotContainMovePushSpecificImplementation
 ConsequenceResolveGroupOrdersMovementProducerReducerSolveAndHandlers

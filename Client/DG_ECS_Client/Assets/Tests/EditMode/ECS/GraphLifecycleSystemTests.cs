@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 
@@ -8,6 +8,7 @@ public sealed class GraphLifecycleSystemTests
     private EntityManager entityManager;
     private GraphLifecycleSystem lifecycleSystem;
     private GraphIncidentIndexBuildSystem incidentIndexSystem;
+    private GraphIncidentIndexDirtyFromDestroySystem incidentDirtyFromDestroySystem;
     private DeferredDestroySystem destroySystem;
 
     [SetUp]
@@ -17,6 +18,7 @@ public sealed class GraphLifecycleSystemTests
         entityManager = world.EntityManager;
         lifecycleSystem = world.CreateSystemManaged<GraphLifecycleSystem>();
         incidentIndexSystem = world.CreateSystemManaged<GraphIncidentIndexBuildSystem>();
+        incidentDirtyFromDestroySystem = world.CreateSystemManaged<GraphIncidentIndexDirtyFromDestroySystem>();
         destroySystem = world.CreateSystemManaged<DeferredDestroySystem>();
     }
 
@@ -48,6 +50,18 @@ public sealed class GraphLifecycleSystemTests
         Assert.That(entityManager.HasComponent<ContactEdgeTag>(edge), Is.True);
         Assert.That(entityManager.HasComponent<DeleteBoundaryEdgeTag>(edge), Is.True);
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CreateRequest_MarksIncidentIndexDirty()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+
+        CreateGraphCreateRequest(a, b, hard: true);
+        UpdateLifecycle();
+
+        Assert.That(Count<GraphIncidentIndexDirtyTag>(), Is.EqualTo(1));
     }
 
     [Test]
@@ -120,6 +134,17 @@ public sealed class GraphLifecycleSystemTests
     }
 
     [Test]
+    public void DestroyRequest_MarksIncidentIndexDirtyWhenDestroyRequestIsCreated()
+    {
+        var edge = CreateGraphEdge(hard: true);
+
+        CreateGraphDestroyRequest(edge);
+        UpdateLifecycle();
+
+        Assert.That(Count<GraphIncidentIndexDirtyTag>(), Is.EqualTo(1));
+    }
+
+    [Test]
     public void DestroyRequest_ConsumesMissingEdgeRequest()
     {
         var missingEdge = entityManager.CreateEntity();
@@ -163,6 +188,17 @@ public sealed class GraphLifecycleSystemTests
         Assert.That(entityManager.HasComponent<HealthEdgeTag>(edge), Is.True);
         Assert.That(entityManager.HasComponent<DeleteBoundaryEdgeTag>(edge), Is.True);
         Assert.That(Count<GraphRetagRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GraphRetagRequest_DoesNotMarkIncidentIndexDirty()
+    {
+        var edge = CreateGraphEdge(hard: true);
+
+        CreateGraphRetagRequest(edge, health: true);
+        UpdateLifecycle();
+
+        Assert.That(Count<GraphIncidentIndexDirtyTag>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -232,6 +268,32 @@ public sealed class GraphLifecycleSystemTests
     }
 
     [Test]
+    public void IncidentIndex_ActiveGameplayWithoutDirtyKeepsExistingBuffers()
+    {
+        var a = entityManager.CreateEntity();
+        var stale = entityManager.CreateEntity();
+        entityManager.AddBuffer<GraphIncidentEdge>(a).Add(new GraphIncidentEdge { Edge = stale });
+
+        UpdateIncidentIndex(TickPipelineFlags.ActiveGameplay, markDirty: false);
+
+        Assert.That(IncidentCount(a), Is.EqualTo(1));
+        Assert.That(BufferContains(a, stale), Is.True);
+    }
+
+    [Test]
+    public void IncidentIndex_CleanupWithoutDirtyKeepsExistingBuffers()
+    {
+        var a = entityManager.CreateEntity();
+        var stale = entityManager.CreateEntity();
+        entityManager.AddBuffer<GraphIncidentEdge>(a).Add(new GraphIncidentEdge { Edge = stale });
+
+        UpdateIncidentIndex(TickPipelineFlags.Cleanup, markDirty: false);
+
+        Assert.That(IncidentCount(a), Is.EqualTo(1));
+        Assert.That(BufferContains(a, stale), Is.True);
+    }
+
+    [Test]
     public void IncidentIndex_ReplacesStaleBuffers()
     {
         var a = entityManager.CreateEntity();
@@ -245,6 +307,19 @@ public sealed class GraphLifecycleSystemTests
         Assert.That(IncidentCount(a), Is.EqualTo(1));
         Assert.That(BufferContains(a, edge), Is.True);
         Assert.That(BufferContains(a, stale), Is.False);
+    }
+
+    [Test]
+    public void IncidentIndex_DirtyRebuildClearsDirty()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        var edge = CreateGraphEdge(a, b, hard: true);
+
+        UpdateIncidentIndex();
+
+        Assert.That(BufferContains(a, edge), Is.True);
+        Assert.That(Count<GraphIncidentIndexDirtyTag>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -291,6 +366,30 @@ public sealed class GraphLifecycleSystemTests
 
         Assert.That(BufferContains(a, edge), Is.True);
         Assert.That(BufferContains(b, edge), Is.True);
+    }
+
+    [Test]
+    public void IncidentDirtyFromDestroy_GraphEdgeDestroyingEventMarksDirty()
+    {
+        var edge = CreateGraphEdge(hard: true);
+        CreateDestroyingEvent(edge);
+
+        UpdateIncidentDirtyFromDestroy();
+
+        Assert.That(Count<GraphIncidentIndexDirtyTag>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void IncidentDirtyFromDestroy_EndpointDestroyingEventMarksDirty()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        CreateGraphEdge(a, b, hard: true);
+        CreateDestroyingEvent(a);
+
+        UpdateIncidentDirtyFromDestroy();
+
+        Assert.That(Count<GraphIncidentIndexDirtyTag>(), Is.EqualTo(1));
     }
 
     [Test]
@@ -475,10 +574,22 @@ public sealed class GraphLifecycleSystemTests
         entityManager.DestroyEntity(tickEvent);
     }
 
-    private void UpdateIncidentIndex(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    private void UpdateIncidentIndex(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay, bool markDirty = true)
     {
+        if (markDirty)
+        {
+            MarkIncidentIndexDirty();
+        }
+
         var tickEvent = CreateTickPipelineEvent(flags);
         incidentIndexSystem.Update();
+        entityManager.DestroyEntity(tickEvent);
+    }
+
+    private void UpdateIncidentDirtyFromDestroy()
+    {
+        var tickEvent = CreateTickPipelineEvent(TickPipelineFlags.Cleanup);
+        incidentDirtyFromDestroySystem.Update();
         entityManager.DestroyEntity(tickEvent);
     }
 
@@ -498,6 +609,21 @@ public sealed class GraphLifecycleSystemTests
             Flags = flags
         });
         return tickEvent;
+    }
+
+    private void CreateDestroyingEvent(Entity target)
+    {
+        var eventEntity = entityManager.CreateEntity();
+        entityManager.AddComponentData(eventEntity, new TransientEventTag());
+        entityManager.AddComponentData(eventEntity, new EntityDestroyingEvent
+        {
+            Target = target
+        });
+    }
+
+    private void MarkIncidentIndexDirty()
+    {
+        GraphIncidentIndexDirty.Mark(entityManager);
     }
 
     private void CreateSimulationTick(uint value)

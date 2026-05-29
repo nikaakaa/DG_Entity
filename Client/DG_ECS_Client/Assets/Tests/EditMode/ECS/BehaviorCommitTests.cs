@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -47,7 +47,7 @@ public sealed class BehaviorCommitTests
         Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(request), Is.True);
         Assert.That(entityManager.GetComponentData<BehaviorCommitApplied>(request).EffectCount, Is.EqualTo(2));
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(request)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Applied));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
 
@@ -73,7 +73,7 @@ public sealed class BehaviorCommitTests
 
         var result = GetSingleBehaviorResult();
         Assert.That(result.RequestId.LocalSequence, Is.EqualTo(requestId.LocalSequence));
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(result.ClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultEmitted, Is.EqualTo((byte)1));
         Assert.That(entityManager.GetComponentData<BehaviorRuntime>(runtime).State, Is.EqualTo(BehaviorRuntimeState.WaitingForRequest));
     }
@@ -200,7 +200,7 @@ public sealed class BehaviorCommitTests
         lifecycleSystem.Update();
 
         var result = GetSingleBehaviorResult();
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(result.ClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
     }
 
     [Test]
@@ -220,8 +220,8 @@ public sealed class BehaviorCommitTests
 
         commitSystem.Update();
 
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
 
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -247,8 +247,8 @@ public sealed class BehaviorCommitTests
         commitSystem.Update();
 
         AssertCommitFailed(request);
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ReasonId, Is.EqualTo(BehaviorResultReasons.CommitFailed));
         Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(20, 20)));
     }
 
@@ -265,8 +265,8 @@ public sealed class BehaviorCommitTests
         AddPlanSource(request, planId, requestId, sourceId, source, BehaviorConsequencePlanSourceRole.Associated);
         entityManager.AddComponentData(source, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Rejected,
-            Reason = BehaviorRequestTerminalReason.ResolverFailed,
+            ResultClassId = BehaviorResultClasses.Rejected,
+            ReasonId = BehaviorResultReasons.ResolverFailed,
             Detail = new FixedString64Bytes("AlreadyTerminal"),
             ResultEmitted = 0,
             TerminalTick = 9
@@ -277,8 +277,8 @@ public sealed class BehaviorCommitTests
         commitSystem.Update();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(source);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Rejected));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ResolverFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ResolverFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("AlreadyTerminal"));
     }
 
@@ -366,8 +366,8 @@ public sealed class BehaviorCommitTests
         AddPlanArbitrated(request, 10);
         entityManager.AddComponentData(request, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Rejected,
-            Reason = BehaviorRequestTerminalReason.ResolverFailed,
+            ResultClassId = BehaviorResultClasses.Rejected,
+            ReasonId = BehaviorResultReasons.ResolverFailed,
             Detail = new FixedString64Bytes("AlreadyTerminal"),
             ResultEmitted = 0,
             TerminalTick = 8
@@ -377,8 +377,8 @@ public sealed class BehaviorCommitTests
         commitSystem.Update();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Rejected));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ResolverFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ResolverFailed));
         Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(12, 12)));
         Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(request), Is.False);
     }
@@ -427,12 +427,12 @@ public sealed class BehaviorCommitTests
         AssertCommitFailed(request);
 
         var firstTerminal = entityManager.GetComponentData<BehaviorRequestTerminal>(firstSource);
-        Assert.That(firstTerminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(firstTerminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+        Assert.That(firstTerminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(firstTerminal.ReasonId, Is.EqualTo(BehaviorResultReasons.CommitFailed));
 
         var secondTerminal = entityManager.GetComponentData<BehaviorRequestTerminal>(secondSource);
-        Assert.That(secondTerminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(secondTerminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+        Assert.That(secondTerminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(secondTerminal.ReasonId, Is.EqualTo(BehaviorResultReasons.CommitFailed));
 
         Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(30, 30)));
         Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(request), Is.False);
@@ -588,7 +588,7 @@ public sealed class BehaviorCommitTests
         {
             PlanId = planId,
             RequestId = requestId,
-            PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
+            PlanKindId = BehaviorMovementGridPlanStaticIds.GridDisplacementPlan,
             Status = status,
             Priority = priority,
             CreatedTick = planTick,
@@ -616,9 +616,9 @@ public sealed class BehaviorCommitTests
             FromCell = fromCell,
             ToCell = toCell
         });
-        AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.WriteGridPosition, target, default);
-        AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.OccupyGridCell, Entity.Null, toCell);
-        AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.MoveTarget, target, default);
+        AddConflictKey(conflictKeys, planId, BehaviorMovementGridPlanStaticIds.WriteGridPositionKey, target, default);
+        AddConflictKey(conflictKeys, planId, BehaviorMovementGridPlanStaticIds.OccupyGridCellKey, Entity.Null, toCell);
+        AddConflictKey(conflictKeys, planId, BehaviorMovementGridPlanStaticIds.MoveTargetKey, target, default);
     }
 
     private void AddPlanSource(
@@ -646,7 +646,7 @@ public sealed class BehaviorCommitTests
     private static void AddConflictKey(
         DynamicBuffer<BehaviorPlanConflictKey> conflictKeys,
         BehaviorConsequencePlanId planId,
-        BehaviorPlanConflictKeyKind kind,
+        BehaviorPlanConflictKeyKindId kind,
         Entity target,
         int2 cell)
     {
@@ -654,10 +654,32 @@ public sealed class BehaviorCommitTests
         {
             PlanId = planId,
             RequestId = planId.RequestId,
-            KeyKind = kind,
+            KeyKindId = kind,
+            FactKindId = BehaviorMovementGridPlanStaticIds.GridPositionFact,
+            EffectKindId = ToEffectKind(kind),
             TargetEntity = target,
             TargetCell = cell
         });
+    }
+
+    private static BehaviorFinalEffectKindId ToEffectKind(BehaviorPlanConflictKeyKindId kind)
+    {
+        if (kind.Value == BehaviorMovementGridPlanStaticIds.WriteGridPositionKey.Value)
+        {
+            return BehaviorMovementGridPlanStaticIds.WriteGridPositionEffect;
+        }
+
+        if (kind.Value == BehaviorMovementGridPlanStaticIds.OccupyGridCellKey.Value)
+        {
+            return BehaviorMovementGridPlanStaticIds.OccupyGridCellEffect;
+        }
+
+        if (kind.Value == BehaviorMovementGridPlanStaticIds.MoveTargetKey.Value)
+        {
+            return BehaviorMovementGridPlanStaticIds.MoveTargetEffect;
+        }
+
+        return default;
     }
 
     private void EnsureEffectBuffer(Entity request)
@@ -680,8 +702,8 @@ public sealed class BehaviorCommitTests
     {
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.True);
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.CommitFailed));
         Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(request), Is.False);
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
@@ -738,3 +760,5 @@ public sealed class BehaviorCommitTests
         };
     }
 }
+
+

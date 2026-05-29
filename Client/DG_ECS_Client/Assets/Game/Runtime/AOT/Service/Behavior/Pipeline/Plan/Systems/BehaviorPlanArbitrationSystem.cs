@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -42,7 +42,6 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
             typeof(BehaviorRequest),
             typeof(BehaviorConsequencePlanGenerated),
             typeof(BehaviorConsequencePlan),
-            typeof(BehaviorGridDisplacementEffect),
             typeof(BehaviorPlanConflictKey));
         using var requestEntities = query.ToEntityArray(Allocator.Temp);
 
@@ -66,7 +65,7 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
 
             var request = EntityManager.GetComponentData<BehaviorRequest>(requestEntity);
             var plans = EntityManager.GetBuffer<BehaviorConsequencePlan>(requestEntity);
-            var effects = EntityManager.GetBuffer<BehaviorGridDisplacementEffect>(requestEntity);
+            var keys = EntityManager.GetBuffer<BehaviorPlanConflictKey>(requestEntity);
 
             for (int j = 0; j < plans.Length; j++)
             {
@@ -74,9 +73,8 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
 
                 if (plan.CreatedTick == tick
                     && plan.Status == BehaviorConsequencePlanStatus.Proposed
-                    && plan.PlanKind == BehaviorConsequencePlanKind.GridDisplacement
                     && AreSameRequest(plan.RequestId, request.RequestId)
-                    && CountEffects(effects, plan.PlanId) > 0)
+                    && CountConflictKeys(keys, plan.PlanId) > 0)
                 {
                     AddPlanInput(new PlanRecord
                     {
@@ -121,7 +119,9 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
             {
                 InputIndex = inputIndex,
                 PlanId = key.PlanId,
-                KeyKind = key.KeyKind,
+                KeyKindId = key.KeyKindId,
+                FactKindId = key.FactKindId,
+                EffectKindId = key.EffectKindId,
                 TargetEntity = key.TargetEntity,
                 TargetCell = key.TargetCell
             });
@@ -150,7 +150,7 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
                     tick,
                     BehaviorTraceStage.PlanArbitration,
                     BehaviorTraceKind.PlanRejected,
-                    BehaviorRequestTerminalReason.PlanRejected,
+                    BehaviorResultReasons.PlanRejected,
                     BuildRejectedDetail(decision.Detail),
                     decision.Detail.ConflictingTarget,
                     decision.Detail.ConflictingCell,
@@ -163,8 +163,8 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
                     tick,
                     BehaviorTraceStage.PlanArbitration,
                     BehaviorTraceKind.PlanRejected,
-                    BehaviorResultKind.Rejected,
-                    BehaviorRequestTerminalReason.PlanRejected,
+                    BehaviorResultClasses.Rejected,
+                    BehaviorResultReasons.PlanRejected,
                     BuildRejectedDetail(decision.Detail));
             }
             else
@@ -192,8 +192,8 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
             EntityManager,
             requestEntity,
             tick,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.PlanRejected,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.PlanRejected,
             BuildRejectedDetail(detail));
     }
 
@@ -203,26 +203,26 @@ public partial class BehaviorPlanArbitrationSystem : SystemBase
         {
             case BehaviorPlanConflictKind.MultiplePlansForRequest:
                 return new FixedString64Bytes("PlanConflict:Request");
-            case BehaviorPlanConflictKind.WriteGridPosition:
-                return new FixedString64Bytes($"PlanConflict:WriteGridPosition:{detail.ConflictingTarget.Index}:{detail.ConflictingTarget.Version}");
-            case BehaviorPlanConflictKind.OccupyGridCell:
+            case BehaviorPlanConflictKind.TargetEntity:
+                return new FixedString64Bytes($"PlanConflict:TargetEntity:{detail.ConflictingTarget.Index}:{detail.ConflictingTarget.Version}");
+            case BehaviorPlanConflictKind.TargetCell:
                 return new FixedString64Bytes($"PlanConflict:Cell:{detail.ConflictingCell.x},{detail.ConflictingCell.y}");
-            case BehaviorPlanConflictKind.MoveTarget:
-                return new FixedString64Bytes($"PlanConflict:MoveTarget:{detail.ConflictingTarget.Index}:{detail.ConflictingTarget.Version}");
+            case BehaviorPlanConflictKind.EffectKey:
+                return new FixedString64Bytes("PlanConflict:EffectKey");
             default:
                 return new FixedString64Bytes("PlanConflict");
         }
     }
 
-    private static int CountEffects(
-        DynamicBuffer<BehaviorGridDisplacementEffect> effects,
+    private static int CountConflictKeys(
+        DynamicBuffer<BehaviorPlanConflictKey> keys,
         BehaviorConsequencePlanId planId)
     {
         var count = 0;
 
-        for (int i = 0; i < effects.Length; i++)
+        for (int i = 0; i < keys.Length; i++)
         {
-            if (AreSamePlan(effects[i].PlanId, planId))
+            if (AreSamePlan(keys[i].PlanId, planId))
             {
                 count++;
             }
@@ -397,7 +397,7 @@ public static class BehaviorPlanArbitrationDecider
                     continue;
                 }
 
-                kind = ToConflictKind(leftKey.KeyKind);
+                kind = ToConflictKind(leftKey);
                 target = leftKey.TargetEntity;
                 cell = leftKey.TargetCell;
                 return true;
@@ -468,36 +468,34 @@ public static class BehaviorPlanArbitrationDecider
         BehaviorPlanArbitrationConflictKey left,
         BehaviorPlanArbitrationConflictKey right)
     {
-        if (left.KeyKind != right.KeyKind)
+        if (left.FactKindId.Value != right.FactKindId.Value
+            || left.EffectKindId.Value != right.EffectKindId.Value
+            || left.KeyKindId.Value != right.KeyKindId.Value)
         {
             return false;
         }
 
-        switch (left.KeyKind)
+        if (left.TargetEntity != Entity.Null || right.TargetEntity != Entity.Null)
         {
-            case BehaviorPlanConflictKeyKind.WriteGridPosition:
-            case BehaviorPlanConflictKeyKind.MoveTarget:
-                return left.TargetEntity == right.TargetEntity;
-            case BehaviorPlanConflictKeyKind.OccupyGridCell:
-                return math.all(left.TargetCell == right.TargetCell);
-            default:
-                return false;
+            return left.TargetEntity == right.TargetEntity;
         }
+
+        return math.all(left.TargetCell == right.TargetCell);
     }
 
-    private static BehaviorPlanConflictKind ToConflictKind(BehaviorPlanConflictKeyKind keyKind)
+    private static BehaviorPlanConflictKind ToConflictKind(BehaviorPlanArbitrationConflictKey key)
     {
-        switch (keyKind)
+        if (key.TargetEntity != Entity.Null)
         {
-            case BehaviorPlanConflictKeyKind.WriteGridPosition:
-                return BehaviorPlanConflictKind.WriteGridPosition;
-            case BehaviorPlanConflictKeyKind.OccupyGridCell:
-                return BehaviorPlanConflictKind.OccupyGridCell;
-            case BehaviorPlanConflictKeyKind.MoveTarget:
-                return BehaviorPlanConflictKind.MoveTarget;
-            default:
-                return BehaviorPlanConflictKind.None;
+            return BehaviorPlanConflictKind.TargetEntity;
         }
+
+        if (!math.all(key.TargetCell == default))
+        {
+            return BehaviorPlanConflictKind.TargetCell;
+        }
+
+        return BehaviorPlanConflictKind.EffectKey;
     }
 
     private static bool AreSameRequest(BehaviorRequestId left, BehaviorRequestId right)

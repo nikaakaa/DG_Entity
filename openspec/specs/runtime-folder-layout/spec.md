@@ -74,7 +74,7 @@ Path and Goal documentation SHALL reflect the approved folder layout and preserv
 - **THEN** 姣忎釜 `渚濊禆浜嗚皝` 鍜?`琚皝渚濊禆` 閾炬帴閮戒繚鎸佸弻鍚戜竴鑷?- **AND** 涓嶅瓨鍦ㄧ己澶辨枃浠躲€佺浉瀵硅矾寰勬垨鍗曞悜閾炬帴閿欒
 
 ### Requirement: Behavior Pipeline Modules Folder Layout
-Behavior Service runtime code SHALL distinguish stable pipeline code from concrete behavior modules in folder layout. Stable behavior stage contracts and systems SHALL live under `Service/Behavior/Pipeline`, while concrete behavior-family adapters SHALL live under `Service/Behavior/Modules`.
+Behavior Service runtime code SHALL distinguish stable pipeline code from concrete behavior modules in folder layout. Stable behavior stage contracts and systems SHALL live under `Service/Behavior/Pipeline`, while concrete behavior-family adapters SHALL live under `Service/Behavior/Modules`. Concrete module adapters may use local subfolders such as `Request`, `Consequence`, `Presentation`, or `Debug` to describe the shared stage they plug into, but those subfolders SHALL NOT become private pipelines.
 
 #### Scenario: Behavior folder exposes Pipeline and Modules
 - **WHEN** developers inspect `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior`
@@ -91,6 +91,16 @@ Behavior Service runtime code SHALL distinguish stable pipeline code from concre
 - **THEN** it may place adapter systems under its module folder
 - **AND** those systems still run in the shared Behavior Pipeline system groups
 - **AND** the module does not create private Commit, private ResultLifecycle, or private TickPipeline groups
+
+#### Scenario: Pipeline folder does not host concrete request adapters
+- **WHEN** a concrete request family such as MovePush, future Rotate, or future Rope defines request ids and typed inputs
+- **THEN** those files live under `Service/Behavior/Modules/<Family>` or an approved concrete module subfolder
+- **AND** they do not live under `Service/Behavior/Pipeline/Request/Core`
+
+#### Scenario: Shared resolver helpers remain under Pipeline Resolver
+- **WHEN** a helper only writes generic resolver marker / scope / edge filter contract components
+- **THEN** it may live under `Service/Behavior/Pipeline/Resolver`
+- **AND** it remains business agnostic and non-authoritative
 
 ### Requirement: Infrastructure Runtime Math Utilities
 Shared runtime math utilities SHALL live under the Infrastructure layer when they are pure deterministic helpers, do not own gameplay facts, and can be reused by multiple higher layers.
@@ -131,7 +141,7 @@ Behavior Service runtime folders SHALL express approved module responsibilities 
 
 ### Requirement: Gameplay Tag Abstraction Folder Layout
 
-Runtime folder layout SHALL separate shared GameplayTag abstractions from concrete gameplay marker catalogs and their consuming systems.
+Runtime folder layout SHALL separate shared GameplayTag abstractions, concrete gameplay marker catalogs, legacy compatibility facts, request input data, and debug input data by current consumer boundary rather than by a catch-all Ability folder.
 
 #### Scenario: Shared gameplay tag abstractions are central
 - **WHEN** developers inspect shared gameplay tag runtime code
@@ -143,6 +153,11 @@ Runtime folder layout SHALL separate shared GameplayTag abstractions from concre
 - **THEN** its catalog lives near the adapter or query that consumes it
 - **AND** relation markers are not placed in GE core lifecycle folders
 - **AND** movement markers are not placed in Relation folders
+
+#### Scenario: Legacy ability component box is removed
+- **WHEN** runtime component folder layout is inspected
+- **THEN** `Domain/Ability/Components/AbilityComponents.cs` is not used as a mixed container for movement inputs, push compatibility tags, rope placeholders, facing facts, and debug player control source data
+- **AND** each retained component is located under its approved consumer boundary
 
 ### Requirement: Gameplay Relation Adapter Folder Layout
 
@@ -170,4 +185,31 @@ Runtime folder layout SHALL place concrete gameplay-to-relation adapters under `
 - **THEN** Movement semantic query files are located under `Service/Behavior/Modules/Movement/Semantics` or an equivalent Movement module subfolder
 - **AND** concrete movement marker catalogs are located under that Movement semantics folder
 - **AND** they are not placed under GE core lifecycle or Domain Relation folders
+
+### Requirement: Ability Component Boundary Cleanup
+
+Runtime folder layout SHALL place retained components from the legacy Ability component file under the module that owns their current semantics, while future-only concepts require separate approved changes before they become runtime authority.
+
+#### Scenario: Move request input lives with MovePush
+- **WHEN** `GridDirection` or `MoveDirection` is used for Move / Push
+- **THEN** the data lives under the MovePush request module or an equivalent movement request input boundary
+- **AND** it does not live in Behavior Request Core
+- **AND** it does not live in a catch-all Domain Ability folder
+
+#### Scenario: Pushable compatibility lives with Movement semantics
+- **WHEN** legacy `PushableTag` is retained for migration compatibility
+- **THEN** it lives under Movement semantics or an equivalent Movement compatibility boundary
+- **AND** the long-term gameplay tag catalog remains `Movement.Pushable`
+- **AND** direct movement business code reads pushability through `MovementCapabilityQuery`
+
+#### Scenario: Player control source lives with debug input
+- **WHEN** `PlayerControllerBodySource` is retained for Runtime World Editor or Debug PlayerControl
+- **THEN** it lives under Presentation debug input or an equivalent debug-only input bridge boundary
+- **AND** it is not represented as a Relation Body source
+- **AND** it is not represented as formal Ability runtime state
+
+#### Scenario: Future-only concepts do not remain in AbilityComponents
+- **WHEN** `PushWeight`, `PushPower`, `RopeableTag`, `Facing`, or `FacingDirection` has no approved current consumer
+- **THEN** the concept is removed from the mixed Ability component file or moved only with an approved owner boundary
+- **AND** future rope, rotation, facing, or push parameter behavior requires its own OpenSpec change
 

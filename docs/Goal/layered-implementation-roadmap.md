@@ -669,7 +669,7 @@ VM 程序是纯数据
 VM 输出请求可序列化
 VM 读 snapshot / context
 Result branch 是 Program Runtime 的 step / transition，不属于 Consequence Resolve
-运行时分支主键使用 ResultKind / ReasonMatchMode / ReasonId，不依赖字符串匹配，也不让 ReasonId=0 隐式承担 wildcard
+运行时分支主键使用 ResultClassId / ReasonMatchMode / ReasonId，不依赖字符串匹配，也不让 ReasonId=0 隐式承担 wildcard
 LastResult 是 BehaviorRuntimeEntity 上的 runtime-local latest request answer register，不是世界事实或多历史 result slot
 ```
 
@@ -687,7 +687,7 @@ LastResult 是 BehaviorRuntimeEntity 上的 runtime-local latest request answer 
 
 ```text
 Vm_CheckTag_BranchesCorrectly
-Vm_BranchOnLastResult_UsesResultKindAndReasonId
+Vm_BranchOnLastResult_UsesResultClassIdAndReasonId
 Vm_EmitsMoveRequest
 Vm_EmitsAbilityRequest
 Vm_DoesNotWriteFacts

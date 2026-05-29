@@ -53,8 +53,8 @@
 | `BehaviorRequest` | 保存一次行为请求的基本 envelope：request id、runtime、owner、actor、target、类型、优先级和创建 tick 等。 | 不表示已解析、已仲裁或已提交。 |
 | `BehaviorRequestDeclaration` | 表达 request 的声明信息，供后续策略和解析阶段补齐语义。 | 不成为新的行为入口。 |
 | `BehaviorRequestTerminal` | 标记 request 已经得到终局结果，等待统一生成 result。 | 不直接恢复 runtime，不直接写世界事实。 |
-| `BehaviorRequestTerminalReason` | 记录 request 终局原因，例如 resolve failed、claim failed、arbitration failed、commit failed。 | 不替代详细 Trace。 |
-| `BehaviorResultKind` | 表达 result 的大类，例如 succeeded、failed、blocked 或 rejected。 | 不表达所有调试细节。 |
+| `BehaviorResultReasonId` | 记录 request / result 的具体终局原因，例如 resolver failed、claim failed、arbitration failed、commit failed。 | 不替代详细 Trace，不再扩展中心 enum。 |
+| `BehaviorResultClassId` | 表达 result 的粗分类，例如 succeeded、failed、blocked 或 rejected。 | 不表达所有具体业务原因。 |
 | `BehaviorResult` | request-result lifecycle 统一产生的结果实体。 | 不应由各阶段随意绕过 lifecycle 创建。 |
 | `BehaviorResultConsumed` | 标记 result 已被匹配 runtime 消费。 | 不改变 request 原始事实。 |
 | `BehaviorResultClosed` | 标记 result 已关闭，避免长期堆积。 | 不代表 runtime 一定成功。 |

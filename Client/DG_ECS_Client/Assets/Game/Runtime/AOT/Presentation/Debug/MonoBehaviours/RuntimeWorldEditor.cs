@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+﻿#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -119,8 +119,8 @@ public struct RuntimeWorldEditorMovePushRequestSnapshot
     public Entity SourceEntity;
     public int2 Direction;
     public uint ReadyTick;
-    public BehaviorResultKind ResultKind;
-    public BehaviorRequestTerminalReason TerminalReason;
+    public BehaviorResultClassId ResultClassId;
+    public BehaviorResultReasonId TerminalReason;
     public int TraceCount;
     public RuntimeWorldEditorTraceSnapshot LatestTrace;
 }
@@ -131,13 +131,17 @@ public struct RuntimeWorldEditorTraceSnapshot
     public uint Tick;
     public BehaviorTraceStage Stage;
     public BehaviorTraceKind Kind;
-    public BehaviorRequestTerminalReason Reason;
+    public BehaviorModuleId ModuleId;
+    public BehaviorTraceStageId StageId;
+    public BehaviorTraceKindId KindId;
+    public BehaviorResultReasonId Reason;
     public BehaviorRequestId RelatedRequestId;
     public Entity RelatedRequestEntity;
     public BehaviorConsequencePlanId PlanId;
     public Entity TargetEntity;
     public int2 Cell;
     public FixedString64Bytes Detail;
+    public FixedString64Bytes Label;
 }
 
 public struct RuntimeWorldEditorMovePushInspection
@@ -160,17 +164,24 @@ public sealed class RuntimeWorldEditorLayoutDocument
 [Serializable]
 public sealed class RuntimeWorldEditorLayoutEntry
 {
+    public string ClassId = "";
     public string Kind = "";
     public int OffsetX;
     public int OffsetY;
     public string Direction = "";
     public List<ulong> ActiveSpecIds = new List<ulong>();
 
+    public string EffectClassId = "";
     public string EffectKind = "";
     public string PortDirection = "";
     public List<string> PortDirections = new List<string>();
 
     public bool ShouldSerializeEffectKind()
+    {
+        return false;
+    }
+
+    public bool ShouldSerializeKind()
     {
         return false;
     }
@@ -297,7 +308,7 @@ public sealed class RuntimeWorldEditorSelectionSet
 
             document.Entries.Add(new RuntimeWorldEditorLayoutEntry
             {
-                Kind = snapshot.Kind.ToString(),
+                ClassId = snapshot.Kind.ToString(),
                 OffsetX = snapshot.Cell.x - anchor.x,
                 OffsetY = snapshot.Cell.y - anchor.y,
                 Direction = snapshot.Direction.ToString(),
@@ -312,7 +323,7 @@ public sealed class RuntimeWorldEditorSelectionSet
 public sealed class RuntimeWorldEditorState
 {
     public RuntimeWorldEditorSlot CurrentSlot = RuntimeWorldEditorSlot.Select;
-    public RuntimeWorldEditorPaletteKind PaletteKind = RuntimeWorldEditorPaletteKind.None;
+    public RuntimeWorldEditorPaletteKind PaletteClassId = RuntimeWorldEditorPaletteKind.None;
     public RuntimeWorldEditorToolState ToolState = RuntimeWorldEditorToolState.SingleCellTool;
     public RuntimeWorldEditorDirection BuildDirection = RuntimeWorldEditorDirection.Right;
     public bool HasHoverCell;
@@ -334,7 +345,7 @@ public sealed class RuntimeWorldEditorState
 
         if (RuntimeWorldEditorUtility.IsBuildSlot(slot))
         {
-            PaletteKind = RuntimeWorldEditorPaletteKind.BaseEntity;
+            PaletteClassId = RuntimeWorldEditorPaletteKind.BaseEntity;
             LoadedLayout = null;
             LoadedLayoutPath = "";
             ToolState = RuntimeWorldEditorToolState.SingleCellTool;
@@ -342,7 +353,7 @@ public sealed class RuntimeWorldEditorState
             return;
         }
 
-        PaletteKind = RuntimeWorldEditorPaletteKind.None;
+        PaletteClassId = RuntimeWorldEditorPaletteKind.None;
 
         if (slot == RuntimeWorldEditorSlot.Drag)
         {
@@ -404,7 +415,7 @@ public sealed class RuntimeWorldEditorState
     {
         LoadedLayout = document;
         LoadedLayoutPath = path ?? "";
-        PaletteKind = RuntimeWorldEditorPaletteKind.SavedStructure;
+        PaletteClassId = RuntimeWorldEditorPaletteKind.SavedStructure;
         ToolState = RuntimeWorldEditorToolState.StructureGhostPlacement;
         LastResult = "loaded layout: " + Path.GetFileName(path);
     }
@@ -414,9 +425,10 @@ public static class RuntimeWorldEditorUtility
 {
     public const uint DebugSourceId = 9201;
     public const ulong BehaviorRuntimeId = 9201UL;
+    public const ulong DebugMoveCommandId = 4001UL;
     public const ulong StableIdBase = 3000000UL;
     public const string LayoutExtension = ".dgentitylayout.json";
-    public static bool LogDiagnostics = true;
+    public static bool LogDiagnostics;
     private static readonly BodySourceGrantKey StaticRigidBodySourceGrantKey = new BodySourceGrantKey { Value = 9201001 };
 
     public static bool IsBuildSlot(RuntimeWorldEditorSlot slot)
@@ -622,7 +634,7 @@ public static class RuntimeWorldEditorUtility
     public static Entity CreateEntity(EntityManager entityManager, RuntimeWorldEditorEntityKind kind, int2 cell, RuntimeWorldEditorDirection direction)
     {
         var entity = entityManager.CreateEntity();
-        Log("CreateEntity begin: entity=" + FormatEntityForLog(entity) + " kind=" + kind + " cell=(" + cell.x + "," + cell.y + ") direction=" + direction);
+        Log("CreateEntity begin: entity=" + FormatEntityForLog(entity) + " ClassId =" + kind + " cell=(" + cell.x + "," + cell.y + ") direction=" + direction);
         entityManager.AddComponentData(entity, new GridPosition { Value = cell });
         entityManager.AddComponentData(entity, new GridPresenceTag());
         entityManager.AddComponentData(entity, new StableEntityId { Value = NextStableId(entityManager) });
@@ -855,38 +867,53 @@ public static class RuntimeWorldEditorUtility
         return request;
     }
 
-    public static Entity CreateMoveRequest(EntityManager entityManager, Entity actor, RuntimeWorldEditorDirection direction)
+    public static Entity CreateMoveBehaviorStartRequest(EntityManager entityManager, Entity actor, RuntimeWorldEditorDirection direction)
     {
-        if (!CanCreateMoveRequest(entityManager, actor))
+        if (!TryGetMoveCommandBinding(out var binding) || !CanCreateMoveBehaviorStartRequest(entityManager, actor))
         {
-            Log("CreateMoveRequest skipped: actor=" + FormatEntityForLog(actor)
+            Log("CreateMoveBehaviorStartRequest skipped: actor=" + FormatEntityForLog(actor)
                 + " direction=" + direction
                 + " candidate=" + MovePushDebugPlayerControlUtility.DescribeControlledCandidate(entityManager, actor, 0UL));
             return Entity.Null;
         }
 
         var request = entityManager.CreateEntity();
-        entityManager.AddComponentData(request, new BehaviorRequest
+        entityManager.AddComponentData(request, new BehaviorStartRequest
         {
-            RequestId = CreateRequestId(NextRequestSequence(entityManager)),
-            Runtime = Entity.Null,
-            Owner = Entity.Null,
-            Anchor = Entity.Null,
-            Actor = actor,
-            Target = actor,
-            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
-            CreatedTick = ReadSimulationTick(entityManager),
-            Priority = 1
+            Owner = actor,
+            Anchor = actor,
+            RuntimeId = CreateRuntimeId(NextRuntimeSequence(entityManager)),
+            DefinitionId = binding.DefinitionId
         });
-        entityManager.AddComponentData(request, new MoveDirection { Value = ToGridDirection(direction) });
-        Log("CreateMoveRequest created: request=" + FormatEntityForLog(request)
+        entityManager.AddComponentData(request, new BehaviorRuntimeRequestInputTarget
+        {
+            RequestTypeId = binding.RequestTypeId,
+            Target = ResolveCommandTarget(binding, actor)
+        });
+        entityManager.AddComponentData(request, new MoveDirection
+        {
+            Value = ToGridDirection(direction)
+        });
+        Log("CreateMoveBehaviorStartRequest created: request=" + FormatEntityForLog(request)
             + " actor=" + FormatEntityForLog(actor)
             + " direction=" + direction
             + " gridDirection=" + ToGridDirection(direction));
         return request;
     }
 
-    public static bool CanCreateMoveRequest(EntityManager entityManager, Entity actor)
+    public static bool TryGetMoveCommandBinding(out BehaviorStaticCommandBinding binding)
+    {
+        return BehaviorGeneratedCommandBindingCatalog.TryGetBinding(
+            new BehaviorCommandId { Value = DebugMoveCommandId },
+            out binding);
+    }
+
+    private static Entity ResolveCommandTarget(BehaviorStaticCommandBinding binding, Entity owner)
+    {
+        return binding.TargetBindingId.Value == BehaviorCommandTargetBindings.Owner.Value ? owner : Entity.Null;
+    }
+
+    public static bool CanCreateMoveBehaviorStartRequest(EntityManager entityManager, Entity actor)
     {
         if (actor == Entity.Null
             || !entityManager.Exists(actor)
@@ -1050,6 +1077,16 @@ public static class RuntimeWorldEditorUtility
         {
             var entry = document.Entries[i];
 
+            if (string.IsNullOrEmpty(entry.ClassId) && !string.IsNullOrEmpty(entry.Kind))
+            {
+                entry.ClassId = entry.Kind;
+            }
+
+            if (string.IsNullOrEmpty(entry.EffectClassId) && !string.IsNullOrEmpty(entry.EffectKind))
+            {
+                entry.EffectClassId = entry.EffectKind;
+            }
+
             if (entry.PortDirections == null)
             {
                 entry.PortDirections = new List<string>();
@@ -1098,7 +1135,7 @@ public static class RuntimeWorldEditorUtility
         for (var i = 0; i < document.Entries.Count; i++)
         {
             var entry = document.Entries[i];
-            var kind = ParseEntityKind(entry.Kind);
+            var kind = ParseEntityKind(entry.ClassId);
             var direction = ParseEnum(entry.Direction, RuntimeWorldEditorDirection.Right);
             var entity = CreateEntity(entityManager, kind, anchor + new int2(entry.OffsetX, entry.OffsetY), direction);
             ApplyActiveSpecIds(entityManager, entity, ResolveActiveSpecIdsFromEntry(entry), "layout");
@@ -1157,7 +1194,7 @@ public static class RuntimeWorldEditorUtility
             return list;
         }
 
-        if (string.Equals(entry.EffectKind, "TemporaryPort", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(entry.EffectClassId, "TemporaryPort", StringComparison.OrdinalIgnoreCase))
         {
             AppendLegacyPortDirectionAsSpecId(entry.PortDirection, list);
 
@@ -1232,7 +1269,7 @@ public static class RuntimeWorldEditorUtility
             {
                 GameplayPortDiagnostics.Log("layout apply skipped: spec=" + GameplayPortDiagnostics.Format(specId)
                     + " target=" + GameplayPortDiagnostics.Format(entity)
-                    + " reason=unregistered label=" + (label ?? "")
+                    + " ReasonId =unregistered label=" + (label ?? "")
                     + "/" + specId.Value);
                 continue;
             }
@@ -1622,8 +1659,8 @@ public static class RuntimeWorldEditorUtility
         {
             var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(requestEntity);
             snapshot.HasTerminal = true;
-            snapshot.ResultKind = terminal.ResultKind;
-            snapshot.TerminalReason = terminal.Reason;
+            snapshot.ResultClassId = terminal.ResultClassId;
+            snapshot.TerminalReason = terminal.ReasonId;
         }
 
         if (entityManager.HasBuffer<BehaviorTraceRecord>(requestEntity))
@@ -1640,13 +1677,17 @@ public static class RuntimeWorldEditorUtility
                     Tick = trace.Tick,
                     Stage = trace.Stage,
                     Kind = trace.Kind,
-                    Reason = trace.Reason,
+                    ModuleId = trace.ModuleId,
+                    StageId = trace.StageId,
+                    KindId = trace.KindId,
+                    Reason = trace.ReasonId,
                     RelatedRequestId = trace.RelatedRequestId,
                     RelatedRequestEntity = trace.RelatedRequestEntity,
                     PlanId = trace.PlanId,
                     TargetEntity = trace.TargetEntity,
                     Cell = trace.Cell,
-                    Detail = trace.Detail
+                    Detail = trace.Detail,
+                    Label = trace.Label
                 };
             }
         }
@@ -1685,33 +1726,43 @@ public static class RuntimeWorldEditorUtility
         return stableId;
     }
 
-    private static uint NextRequestSequence(EntityManager entityManager)
+    private static uint NextRuntimeSequence(EntityManager entityManager)
     {
-        using var query = entityManager.CreateEntityQuery(typeof(BehaviorRequest));
-        using var entities = query.ToEntityArray(Allocator.Temp);
+        using var runtimeQuery = entityManager.CreateEntityQuery(typeof(BehaviorRuntimeId));
+        using var runtimeEntities = runtimeQuery.ToEntityArray(Allocator.Temp);
+        using var startQuery = entityManager.CreateEntityQuery(typeof(BehaviorStartRequest));
+        using var startRequests = startQuery.ToEntityArray(Allocator.Temp);
         uint sequence = 1;
 
-        for (var i = 0; i < entities.Length; i++)
+        for (var i = 0; i < runtimeEntities.Length; i++)
         {
-            var request = entityManager.GetComponentData<BehaviorRequest>(entities[i]);
+            var runtimeId = entityManager.GetComponentData<BehaviorRuntimeId>(runtimeEntities[i]).Value;
+            sequence = math.max(sequence, NextRuntimeSequenceAfter(runtimeId));
+        }
 
-            if (request.RequestId.RuntimeId.Value == BehaviorRuntimeId
-                && request.RequestId.LocalSequence >= sequence)
-            {
-                sequence = request.RequestId.LocalSequence + 1;
-            }
+        for (var i = 0; i < startRequests.Length; i++)
+        {
+            var request = entityManager.GetComponentData<BehaviorStartRequest>(startRequests[i]);
+            sequence = math.max(sequence, NextRuntimeSequenceAfter(request.RuntimeId.Value));
         }
 
         return sequence;
     }
 
-    private static BehaviorRequestId CreateRequestId(uint sequence)
+    private static uint NextRuntimeSequenceAfter(ulong runtimeId)
     {
-        return new BehaviorRequestId
+        if (runtimeId < BehaviorRuntimeId
+            || runtimeId >= BehaviorRuntimeId + uint.MaxValue)
         {
-            RuntimeId = new BehaviorRuntimeId { Value = BehaviorRuntimeId },
-            LocalSequence = sequence
-        };
+            return 1;
+        }
+
+        return (uint)(runtimeId - BehaviorRuntimeId + 2UL);
+    }
+
+    private static BehaviorRuntimeId CreateRuntimeId(uint sequence)
+    {
+        return new BehaviorRuntimeId { Value = BehaviorRuntimeId + sequence - 1UL };
     }
 
     private static uint ReadSimulationTick(EntityManager entityManager)
@@ -1834,7 +1885,7 @@ public static class RuntimeWorldEditorUtility
     {
         if (LogDiagnostics)
         {
-            Debug.Log(MovePushDebugPlayerControlUtility.DebugLogPrefix + " " + message);
+            Debug.Log(MovePushDebugPlayerControlUtility.LogPrefix + " " + message);
         }
     }
 }
@@ -1849,8 +1900,9 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
     private string saveName = "debug-selection";
     private bool contextMenuOpen;
 
+    public bool DebugEnabled = true;
     public bool Visible = true;
-    public bool LogInputDiagnostics = true;
+    public bool LogInputDiagnostics;
     public KeyCode ToggleKey = KeyCode.F4;
     public RuntimeWorldEditorGridPlane GridPlane = RuntimeWorldEditorGridPlane.XZ;
     public float CellSize = 1f;
@@ -1859,6 +1911,13 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
 
     private void Update()
     {
+        if (!DebugEnabled)
+        {
+            state.ClearHoverCell();
+            contextMenuOpen = false;
+            return;
+        }
+
         if (Input.GetKeyDown(ToggleKey))
         {
             Visible = !Visible;
@@ -1875,6 +1934,11 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
 
     private void OnGUI()
     {
+        if (!DebugEnabled)
+        {
+            return;
+        }
+
         if (!Visible)
         {
             return;
@@ -1892,7 +1956,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
     private void DrawWindow(int id)
     {
         var world = World.DefaultGameObjectInjectionWorld;
-        GUILayout.Label("Mode: Layout  Tool: " + state.CurrentSlot + "  Palette: " + state.PaletteKind);
+        GUILayout.Label("Mode: Layout  Tool: " + state.CurrentSlot + "  Palette: " + state.PaletteClassId);
         GUILayout.Label("Coord: " + (state.HasHoverCell ? FormatInt2(state.HoverCell) : "-") + "  Dir: " + state.BuildDirection + "  Selected: " + FormatEntity(state.SelectedEntity));
         GUILayout.Label("State: " + state.ToolState + "  Selection: " + state.Selection.Count);
         GUILayout.Label(state.LastResult);
@@ -1941,7 +2005,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         GUILayout.Space(8f);
         GUILayout.Label("Move / Push");
         GUILayout.BeginHorizontal();
-        GUI.enabled = RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, state.SelectedEntity);
+        GUI.enabled = RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, state.SelectedEntity);
 
         if (GUILayout.Button("Move Left"))
         {
@@ -2081,7 +2145,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             + " dir=" + FormatInt2(snapshot.Direction)
             + " ready=" + (snapshot.HasReadyTick ? snapshot.ReadyTick.ToString() : "none")
             + " waiting=" + YesNo(snapshot.IsWaitingForReadyTick)
-            + " terminal=" + (snapshot.HasTerminal ? snapshot.ResultKind + "/" + snapshot.TerminalReason : "none")
+            + " terminal=" + (snapshot.HasTerminal ? snapshot.ResultClassId + "/" + snapshot.TerminalReason : "none")
             + " trace=" + snapshot.TraceCount);
 
         if (snapshot.LatestTrace.Exists)
@@ -2089,13 +2153,16 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             var trace = snapshot.LatestTrace;
             GUILayout.Label("  last trace: " + trace.Tick
                 + " " + trace.Stage + "/" + trace.Kind
-                + " reason=" + trace.Reason
+                + " module=" + trace.ModuleId.Value
+                + " ids=" + trace.StageId.Value + "/" + trace.KindId.Value
+                + " ReasonId =" + trace.Reason
                 + " related=" + FormatEntity(trace.RelatedRequestEntity)
                 + "#" + trace.RelatedRequestId.LocalSequence
                 + " plan=" + FormatPlanId(trace.PlanId)
                 + " entity=" + FormatEntity(trace.TargetEntity)
                 + " cell=" + FormatInt2(trace.Cell)
-                + " detail=" + trace.Detail);
+                + " detail=" + trace.Detail
+                + " label=" + trace.Label);
         }
     }
 
@@ -2398,6 +2465,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             ComponentType.ReadOnly<GridPosition>(),
             ComponentType.ReadOnly<GridPresenceTag>());
         using var entities = query.ToEntityArray(Allocator.Temp);
+        var tagQuery = new GameplayTagViewQuery(entityManager);
 
         for (var i = 0; i < entities.Length; i++)
         {
@@ -2412,8 +2480,6 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             {
                 continue;
             }
-
-            var tagQuery = new GameplayTagViewQuery(entityManager);
 
             if (tagQuery.HasTag(entity, GameplayPortTagIds.Right))
             {
@@ -2713,8 +2779,8 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
 
     private void SubmitMove(EntityManager entityManager, RuntimeWorldEditorDirection direction)
     {
-        var request = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, state.SelectedEntity, direction);
-        state.LastResult = request == Entity.Null ? "move skipped: select Actor" : "move request: " + direction + " " + FormatEntity(request);
+        var request = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, state.SelectedEntity, direction);
+        state.LastResult = request == Entity.Null ? "move skipped: select Actor" : "move behavior: " + direction + " " + FormatEntity(request);
     }
 
     private void SubmitSetPlayer(EntityManager entityManager)
@@ -2725,7 +2791,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         state.LastResult = control == Entity.Null ? "player skipped: select Actor" : "player source: " + FormatEntity(state.SelectedEntity);
         Log("Set Player result: control=" + FormatEntity(control)
             + " selected=" + FormatEntity(state.SelectedEntity)
-            + " canMove=" + RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, state.SelectedEntity)
+            + " canMove=" + RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, state.SelectedEntity)
             + " sources=" + MovePushDebugPlayerControlUtility.BuildControlSourceDiagnostics(entityManager, 0UL));
     }
 
@@ -2826,8 +2892,9 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
     {
         if (LogInputDiagnostics)
         {
-            Debug.Log(MovePushDebugPlayerControlUtility.DebugLogPrefix + " " + message, this);
+            Debug.Log(MovePushDebugPlayerControlUtility.LogPrefix + " " + message, this);
         }
     }
+
 }
 #endif

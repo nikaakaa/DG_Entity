@@ -2,12 +2,13 @@
 
 ## 目的
 
-Move / Push v1 是当前 Behavior Service 的第一条可手动端到端验证业务链路。当前手动入口是 Runtime World Editor 和 Debug PlayerControl：Runtime World Editor 放置 `Actor / PushBox / Wall` 并提供按钮 / inspection；Debug PlayerControl 通过 `PlayerControllerBodySource` 收集所有被标记的受控 Actor，用方向键或 WASD 为每个可用 Actor 创建标准 MoveRequest，并可选自动发一个 Full Tick。
+Move / Push v1 是当前 Behavior Service 的第一条可手动端到端验证业务链路。当前手动入口是 Runtime World Editor 和 Debug PlayerControl：Runtime World Editor 放置 `Actor / PushBox / Wall` 并提供按钮 / inspection；Debug PlayerControl 通过 `PlayerControllerBodySource` 收集所有被标记的受控 Actor，用方向键或 WASD 为每个可用 Actor 启动配置行为 `尝试移动`，并可选自动发一个 Full Tick。配置 VM 随后发出标准 `BehaviorRequest(Move)`，Move / Push 下游仍走原有 declaration、resolver、Movement Reducer、Plan Arbitration、Commit 和 Result Lifecycle。
 
 它验证：
 
 ```text
 MoveRequest / PushRequest 都是标准 BehaviorRequest
+真实玩家 / 调试入口只创建 BehaviorStartRequest(尝试移动)，不直接创建 MoveRequest
 Request/Core 只保存通用 envelope / gate / stage filter
 Modules/Movement/MovePush/Request 保存 Move / Push request type、PushRequest input、dedupe 和 causality
 Move / Push declaration 只写 request declaration、direction input 和 resolver contract
@@ -27,7 +28,7 @@ Presentation bridge 只把 commit 成功和 blocked outcome 投影为 Body trans
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Components/BehaviorRequestComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Systems/BehaviorRequestReadyTickGateSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceReadyComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
@@ -48,9 +49,11 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/M
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Components/BehaviorPlanComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorMovementGridPlanComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementGridPlanWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorGridPositionCommitSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Components/PresentationBodyAnimationComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/PresentationBodyAnimationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/Components/DebugPlayerInputComponents.cs
@@ -72,7 +75,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Move / Push ready tick 链路不创建 transient event 或 EventBus；push-created、blocked、failed、neutralized、unresolved 和 causality 使用 request 组件、terminal detail 与 request-owned Trace 表达。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Move / Push 通过 TargetScopedBody + RigidBodyScopeTag 把 actor / push subject 解析为作用 Body 与成员，再进入 Movement contribution / aggregation / plan / commit。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照判断空格与 blocker；pushability 只通过 MovementCapabilityQuery 判断，downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Move / Push 复用标准 BehaviorRequest、request gate、declaration、resolver、可选显式 claim、terminal 和 request-result lifecycle 契约；默认不通过 MotionSlot claim 合成或剔除运动来源。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：真实 Move 入口通过 `BehaviorStartRequest(尝试移动)` 进入 Program Runtime；Program Runtime 只创建标准 BehaviorRequest envelope，MovePush 模块 adapter 负责把 `MoveDirection` 等运行时 typed input 转交给匹配的 Move request，后续复用 request gate、declaration、resolver、可选显式 claim、terminal 和 request-result lifecycle 契约；默认不通过 MotionSlot claim 合成或剔除运动来源。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Move / Push 通过 Movement Contribution Reducer 完成同 tick movement contribution 聚合、blocker solve、CanMove plan build 和 BlockedByPushable outcome handling。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Move / Push 的 CanMove outcome 复用当前 final plan / effect / conflict key 契约；downstream push 位移不写入当前 request plan。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Move / Push 的真实 GridPosition 写入只通过 accepted GridDisplacement plan 进入 Behavior Commit。
@@ -85,10 +88,23 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Move / Push 的 request type、push input、dedupe、causality 和 push-created terminal 契约。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Move selected`、Full Tick 和 request inspection 用于最小手动验证 Move / Push v1。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 为每个被标记的可用 Actor 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Move selected`、Full Tick 和 request inspection 用于最小手动验证 Move / Push v1；真实入口只启动 `尝试移动` 行为。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 为每个被标记的可用 Actor 启动 `尝试移动` 行为，并携带运行时 `MoveDirection`，Move / Push 结果仍由业务链路产生。
 
 ## 当前流程
+
+```text
+真实入口
+-> Runtime World Editor / Debug PlayerControl
+-> BehaviorStartRequest(DefinitionId = 尝试移动)
+-> BehaviorRuntimeRequestInputTarget(RequestTypeId = Move, Target = Actor)
+-> MoveDirection（运行时输入，不进 Excel 静态配置）
+-> Full Tick 的 BehaviorVm 阶段
+-> BehaviorMovePushStartInputTransferSystem 把 MoveDirection 复制到 runtime
+-> BehaviorProgramRuntimeAdvanceSystem 执行 WaitRequest(移动请求)
+-> 标准 BehaviorRequest(Move)
+-> BehaviorMovePushRequestInputTransferSystem 把 runtime 上的 MoveDirection 复制到 Move request
+```
 
 ```text
 Move 到空格
@@ -163,7 +179,7 @@ Movement.TranslationLocked
 -> 不 revoke BodySource、不删除 HardEdge、不拆 Body
 ```
 
-Move / Push request 输入归属于 `Modules/Movement/MovePush/Request/Components`，其中 `GridDirection` / `MoveDirection` 只作为标准 `BehaviorRequest(Move)` 的 typed input。legacy `PushableTag` 归属于 `Modules/Movement/Semantics/Components`，只作为 MovementCapabilityQuery 迁移期兼容事实；`PlayerControllerBodySource` 归属于 Presentation debug input，只决定 Debug PlayerControl 读哪些 Actor，不进入 Relation Body source。
+Move / Push request 输入归属于 `Modules/Movement/MovePush/Request/Components`，其中 `GridDirection` / `MoveDirection` 只作为本次运行时 typed input。真实入口先把 `MoveDirection` 挂在 `BehaviorStartRequest` carrier 上；`BehaviorStartRequestSystem` 创建 runtime 后不理解该具体类型，只留下 `BehaviorRuntimeInputCarrier`；MovePush input transfer adapter 在 `BehaviorRuntimeStartInputTransferSystemGroup` 和 `BehaviorRuntimeRequestInputTransferSystemGroup` 中把它转交到 runtime 与标准 `BehaviorRequest(Move)`。方向不写入 `BehaviorDefinition` / `BehaviorProgramStep` / Excel 配置表。legacy `PushableTag` 归属于 `Modules/Movement/Semantics/Components`，只作为 MovementCapabilityQuery 迁移期兼容事实；`PlayerControllerBodySource` 归属于 Presentation debug input，只决定 Debug PlayerControl 读哪些 Actor，不进入 Relation Body source。
 
 Move / Push 业务代码不比较 `GameplayEffectSpecId`，也不直接遍历 concrete relation tag catalog。GE 只先通过 Gameplay RigidBody relation adapter 影响标准 Relation facts，或通过 MovementCapabilityQuery 暴露运动语义。
 
@@ -242,6 +258,10 @@ PushRequest 后续失败，不自动回滚 MoveRequest
 
 同 Body 同 tick 多个同向 Move / Push source 合成一个 final movement plan 时，非代表 source 不在 plan build 阶段提前成功；Plan Arbitration rejected 或 Commit success / failed 会通过 `BehaviorConsequencePlanSource` 把最终 terminal 传播给所有 associated source。`BlockedByPushable` 是 MovePush downstream request 路径，仍以 `Succeeded / PushRequestCreated` 终结原 source，并且不等待 downstream PushRequest 成败。
 
+`PushRequestCreated` 是 MovePush-owned `ResultReasonId`，当前由 `BehaviorMovePushResultReasons.PushRequestCreated` 表达，数字值来自 `IdRegistry` 中 `推动请求已创建 = 9`。Pipeline common 的 `BehaviorResultReasons` 不再声明这个业务原因；request-result lifecycle 只透传数字 `BehaviorResultReasonId`，不需要认识 MovePush 的具体 reason 名称。
+
+第一版配置驱动边界保留 MovePush 自动 downstream push ownership。VM 配置可以观察 `PushRequestCreated` result 并跳到后续 step，但不能在同一 ownership 模式下再次发等价 `PushRequest`。如果未来要让 VM 显式 `Push` step 成为 downstream request owner，必须先通过 OpenSpec 明确禁用或改造当前自动 propagation。
+
 如果某个行为程序想等待下游 push 结果，需要显式的 wait-child-request / causality join 语义；这不是第一版默认。
 
 ## 当前未实现
@@ -266,6 +286,8 @@ MovePushDeclarationSystemsDoNotProduceConsequencesOrAuthorityFacts
 MovePushDeclarationUsesSharedResolverContractWriter
 MovePushProducerCreatesMovementContributionsWithoutFinalPlan
 DiagonalMoveDirectionFailsWithoutContribution
+MovePushInputTransferAdapterDoesNotProduceConsequencesOrAuthorityFacts
+BehaviorProgramRuntime_HotPathDoesNotReferenceMoveDirection
 ReadyTickGateRequiresBehaviorVmAndDoesNotReopenTerminalRequest
 CommitDoesNotConsumeReadyTickCausalityOrDedupeData
 MoveIntoEmptyCellCreatesPlanAndCommitMovesActor
@@ -277,6 +299,7 @@ PushIntoNonPushableBlockerIsBlocked
 PushIntoPushableBlockerCreatesNextReadyPush
 DownstreamPushUsesCurrentReadyTickFacts
 DownstreamBlockedDoesNotRollbackUpstreamPushCreatedSuccess
+SameTickPushChainDoesNotMoveIntoUncommittedMovingBodyCell
 EquivalentDownstreamPushRequestsAreDeduplicatedButOpposingDirectionsAreNotCancelled
 SameBodySameTickSameDirectionContributionsCreateOnePlanAndCommitCompletesSources
 SameBodyOpposingContributionsNeutralizeWithoutPlan
@@ -294,6 +317,7 @@ MovePushSystemsAttachOnlyToApprovedSharedStages
 MovePushProducerRequiresUnifiedConsequenceReadyInput
 GateAndConsequenceDoNotWriteAuthorityFacts
 MovePushDebugPlaytestTests
+ConfiguredMoveWithoutRuntimeDirectionUsesExistingMissingInputLifecycle
 RuntimeWorldEditorTests
 MovePushDebugPlayerControlTests
 GameplayRigidBodyRelationAdapterCompositeMovesTogetherThroughStandardMovePushPipeline
@@ -308,8 +332,8 @@ MovementTranslationLockedMemberBlocksWholeRigidBodyMovement
 1. 运行 `DG Entity/Debug/Setup Move Push Playtest`。
 2. Play `BootStrap` 进入 `MovePushDebug`。
 3. Runtime World Editor 放 `Actor(0,0)` 和 `PushBox(1,0)`。
-4. 选中 Actor 点 `Move Right`，确认只创建 MoveRequest 且 Actor / PushBox 不移动。
-5. 点 `Full Tick` 一次，确认 MoveRequest terminal 为 `PushRequestCreated`，出现 PushRequest，Actor 和 PushBox 仍不动。
+4. 选中 Actor 点 `Move Right`，确认只创建 `BehaviorStartRequest(尝试移动)`，不直接创建 MoveRequest，Actor / PushBox 不移动。
+5. 点 `Full Tick` 一次，确认 VM 发出标准 MoveRequest，MoveRequest terminal 为 `PushRequestCreated`，出现 PushRequest，Actor 和 PushBox 仍不动。
 6. 再点 `Full Tick` 一次，确认 PushBox 到 `(2,0)`，Actor 仍在 `(0,0)`。
 7. 把 PushBox 换成 `Wall(1,0)`，确认 MoveRequest blocked。
 8. Actor 前方留空，确认 Full Tick 后 Actor 到 `(1,0)`。

@@ -104,30 +104,49 @@ GridPresenceTag(A/B)
 
 source 与 edge 是两条独立输入。`BodySource.Rigid` 只让 adapter 提交 source grant；`Port.*` 只让 adapter提交 hard edge request。只有 entity 已经通过 grant resolution 获得最终 `BodySourceTag<RigidBodyScopeTag>`，且 hard edge 由 Graph lifecycle 落地后，RigidBody lifecycle 才能把它们合并到同一个 `Body<RigidBodyScopeTag>`。
 
-当前支持四方向互补匹配，并按 entity id 稳定排序；已有 hard edge 或 pending hard edge request 时不重复创建。
+当前支持四方向互补匹配，并按 entity id 稳定排序；已有 hard edge 或 pending hard edge request 时不重复创建。adapter 在每次 `OnUpdate` 内先构建本帧临时索引，再执行 source grant、port edge、missing grant release 三类提交。
+
+本帧临时索引只存活在当前 update 内：
+
+```text
+OwnedGameplayTag entity -> BodySource.Rigid / Port.* bits
+GridCellKey -> candidate index
+adapter-owned BodySourceGrant<RigidBodyScopeTag> source set
+pending BodySourceGrantRequest<RigidBodyScopeTag> source set
+pending BodySourceReleaseRequest<RigidBodyScopeTag> source set
+GraphEdge + HardEdgeTag / pending GraphCreateRequest + HardEdgeTag unordered endpoint pair set
+```
+
+这些索引只是当前帧查找结构，不是 component、singleton、static authority state 或跨 tick cache。Graph lifecycle 仍然是 `GraphEdge` 的唯一落地者，Body lifecycle 仍然是 `Body<RigidBodyScopeTag>` 的唯一落地者。
 
 adapter 分三步执行，全部受同一个 ActiveGameplay tick 授权：
 
 ```text
+0. CollectFrame
+   扫描 OwnedGameplayTag entity 一次，采样 BodySource.Rigid 和四方向 Port tag
+   对可用 GridPosition + GridPresenceTag entity 建立 cell -> candidate 临时索引
+   采样 adapter-owned grant / pending grant / pending release
+   采样现有 hard edge 与 pending hard edge request 的 unordered pair
+
 1. SubmitBodySourceGrants
-   扫描 OwnedGameplayTag entity
+   复用本帧 BodySource.Rigid / grant / pending grant 索引
    命中 BodySource.Rigid 且没有 adapter-owned grant / pending grant request 时提交 grant request
 
 2. SubmitPortEdges
-   扫描 OwnedGameplayTag + GridPosition + GridPresenceTag entity
-   只处理 EntityLifecycle.CanUse 的 candidate
+   复用本帧 candidate 与 cell 索引
    使用 entity id 稳定排序避免同一 pair 双向重复创建
-   按四方向查找相邻互补 port
+   按四方向只查相邻 cell 的 candidate，不再每个方向扫描全量 candidate
    已有 GraphEdge + HardEdgeTag 或 pending GraphCreateRequest + HardEdgeTag 时跳过
    命中时只创建 GraphCreateRequest + HardEdgeTag
+   创建 request 后立即把 unordered pair 写入本帧 pair set，避免同 tick 再次提交
 
 3. ReleaseMissingGrants
-   扫描 adapter-owned BodySourceGrant<RigidBodyScopeTag>
+   复用本帧 adapter-owned grant / BodySource.Rigid / pending release 索引
    source 不再拥有 BodySource.Rigid 且没有 pending release request 时提交 release
    不释放其他 key 的 grant
 ```
 
-`SubmitPortEdges` 会对携带 port 的 source 再调用一次 `SubmitGrantState`，因此带 `Port.*` 和 `BodySource.Rigid` 的 entity 即使从 port 分支进入，也会沿同一个 grant 入口补齐 source 资格。没有 `BodySource.Rigid` 的 port marker 只会作为 edge marker 被读取，不会自己让 entity 成为 body source。
+`BodySource.Rigid` 与 `Port.*` 在 `CollectFrame` 中一次读取。带 `Port.*` 和 `BodySource.Rigid` 的 entity 会沿 source grant 入口补齐 source 资格；没有 `BodySource.Rigid` 的 port marker 只会作为 edge marker 被读取，不会自己让 entity 成为 body source。
 
 adapter grant key 固定为 `411001`，只代表 `GameplayRigidBodyRelationAdapterSystem` 这一个来源。它只能释放自己创建的 grant，不会释放 Runtime World Editor 静态 fixture grant、authoring grant 或其他未来来源。新增 rigid source 来源必须使用自己的 grant key，并在对应 Path 和测试中写清楚释放语义。
 
@@ -142,14 +161,17 @@ GameplayEffectSystemGroup
    -> RigidBodySourceReleaseRequestSystem
    -> RigidBodySourceGrantResolutionSystem
    -> RigidBodySourceCommandSystem
+   -> RigidBodyGraphDirtySystem
    -> GraphLifecycleSystem
-   -> RigidBodySourceDirtySystem / RigidBodyGraphDirtySystem / RigidBodyLifecycleSystem
+   -> RigidBodySourceDirtySystem / RigidBodyLifecycleSystem
    -> RigidBodyMemberOwnerIndexSystem
    -> GridSpatialIndexBuildSystem
 -> Behavior request / resolver / movement stages
 ```
 
 因此同一个 ActiveGameplay tick 内授予 `BodySource.Rigid` 和互补 `Port.*` 时，Behavior resolver 前可以读到已落地的 rigid Body 前提事实。
+
+`RigidBodyGraphDirtySystem` 在这里是 Body 模块的 graph request dirty bridge：它读取本 tick 的 `GraphCreateRequest + HardEdgeTag`，先标记 `BodyDirtyTag<RigidBodyScopeTag>`，再由 `GraphLifecycleSystem` 写入 `GraphEdge + HardEdgeTag`。随后 `RigidBodyLifecycleSystem` 在同 tick reconcile Body，`RigidBodyMemberOwnerIndexSystem` 只在 lifecycle 写出 `BodyMemberOwnerIndexDirtyTag<RigidBodyScopeTag>` 后重建 owner index。空 Cleanup 或没有 graph/source/destroy 输入变化的稳定帧不会触发这两个重系统的全量工作。
 
 ## 设计边界
 
@@ -188,7 +210,9 @@ Presentation state
 persistent port cache
 ```
 
-adapter 也不能把 `OwnedGameplayTag` 当作长期缓存。每次 ActiveGameplay 运行时都从当前 GE 派生视图、Grid facts、Graph facts 和 pending request 重新判断；去重只检查当前已有或 pending 的 hard edge / grant request，不引入持久 port connection authority。
+adapter 也不能把 `OwnedGameplayTag` 或本帧临时索引当作长期缓存。每次 ActiveGameplay 运行时都从当前 GE 派生视图、Grid facts、Graph facts、BodySource grant facts 和 pending request 重新判断；去重只检查当前已有或 pending 的 hard edge / grant request，以及本 update 内刚刚创建的 hard edge request，不引入持久 port connection authority。
+
+本轮热路径优化没有引入局部 Body dirty、Graph 增量维护、新 relation layer、新 pipeline stage 或持久 port cache。若后续 profiler 显示 Body dirty / lifecycle 仍是瓶颈，需要另开 OpenSpec 变更。
 
 ## 测试清单
 
@@ -203,6 +227,10 @@ Adapter_MissingGridPresenceDoesNotCreateRequest
 Adapter_PendingDestroyEndpointDoesNotCreateRequest
 Adapter_ExistingHardEdgePreventsDuplicateRequest
 Adapter_PendingHardEdgeRequestPreventsDuplicateRequest
+Adapter_ManyPortTilesCreateOnlyAdjacentComplementaryRequests
+Adapter_SamePairDiscoveredFromBothPortDirectionsCreatesOneRequest
+Adapter_MultiTileSceneStillWritesOnlyRelationProtocolRequests
+RigidSourceGrantRequestSkipsExistingAdapterGrantAndPendingRequest
 RigidBodySourceGameplayTagMaterializesRigidBody
 AdapterDoesNotDirectlyWriteAuthorityFacts
 RigidPortAndSourceTagsComposeRigidBodyInOneRelationRun

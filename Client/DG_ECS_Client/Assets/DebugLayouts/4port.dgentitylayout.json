@@ -1,0 +1,17 @@
+{
+  "Name": "4port",
+  "Entries": [
+    {
+      "Kind": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420002,
+        420003,
+        420004
+      ]
+    }
+  ]
+}

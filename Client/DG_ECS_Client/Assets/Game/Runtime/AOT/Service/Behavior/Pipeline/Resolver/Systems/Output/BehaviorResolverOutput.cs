@@ -33,8 +33,8 @@ public static class BehaviorResolverOutput
             BehaviorTraceStage.Resolver,
             status == BehaviorResolveStatus.Succeeded ? BehaviorTraceKind.Resolved : BehaviorTraceKind.Failed,
             status == BehaviorResolveStatus.Succeeded
-                ? BehaviorRequestTerminalReason.None
-                : BehaviorRequestTerminalReason.ResolverFailed,
+                ? BehaviorResultReasons.None
+                : BehaviorResultReasons.ResolverFailed,
             new FixedString64Bytes(status.ToString()));
 
         if (isTerminal != 0)
@@ -42,8 +42,8 @@ public static class BehaviorResolverOutput
             SetTerminal(
                 entityManager,
                 requestEntity,
-                BehaviorResultKind.Rejected,
-                BehaviorRequestTerminalReason.ResolverFailed,
+                BehaviorResultClasses.Rejected,
+                BehaviorResultReasons.ResolverFailed,
                 new FixedString64Bytes(status.ToString()));
         }
     }
@@ -145,14 +145,14 @@ public static class BehaviorResolverOutput
     private static void SetTerminal(
         EntityManager entityManager,
         Entity requestEntity,
-        BehaviorResultKind kind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId kind,
+        BehaviorResultReasonId reason,
         FixedString64Bytes detail)
     {
         var terminal = new BehaviorRequestTerminal
         {
-            ResultKind = kind,
-            Reason = reason,
+            ResultClassId = kind,
+            ReasonId = reason,
             Detail = detail,
             ResultEmitted = 0,
             TerminalTick = ReadSimulationTick(entityManager)

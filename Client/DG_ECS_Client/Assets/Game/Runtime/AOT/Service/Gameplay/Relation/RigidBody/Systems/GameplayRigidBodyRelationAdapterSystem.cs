@@ -7,6 +7,10 @@ using Unity.Mathematics;
 public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
 {
     private static readonly BodySourceGrantKey GrantKey = new BodySourceGrantKey { Value = 411001 };
+    private const byte PortRight = 1 << 0;
+    private const byte PortLeft = 1 << 1;
+    private const byte PortUp = 1 << 2;
+    private const byte PortDown = 1 << 3;
 
     protected override void OnCreate()
     {
@@ -22,139 +26,215 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
             return;
         }
 
-        SubmitBodySourceGrants();
-        SubmitPortEdges();
-        ReleaseMissingGrants();
+        var frame = CollectFrame();
+
+        try
+        {
+            SubmitBodySourceGrants(ref frame);
+            SubmitPortEdges(ref frame);
+            ReleaseMissingGrants(ref frame);
+        }
+        finally
+        {
+            frame.Dispose();
+        }
     }
 
-    private void SubmitBodySourceGrants()
+    private AdapterFrame CollectFrame()
     {
         using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<OwnedGameplayTag>());
         using var entities = query.ToEntityArray(Allocator.Temp);
+        var frame = new AdapterFrame(CalculateFrameCapacity(entities.Length));
 
         for (int i = 0; i < entities.Length; i++)
         {
-            var source = entities[i];
+            var entity = entities[i];
+            var tags = EntityManager.GetBuffer<OwnedGameplayTag>(entity);
+            var portMask = ReadPortMask(tags, out var hasRigidSource);
 
-            if (EntityLifecycle.CanUse(EntityManager, source))
+            if (hasRigidSource && frame.RigidSources.Add(entity))
             {
-                SubmitGrantState(source);
+                frame.RigidSourceOrder.Add(entity);
             }
-        }
-    }
 
-    private void SubmitPortEdges()
-    {
-        using var query = EntityManager.CreateEntityQuery(
-            ComponentType.ReadOnly<OwnedGameplayTag>(),
-            ComponentType.ReadOnly<GridPosition>(),
-            ComponentType.ReadOnly<GridPresenceTag>());
-        using var entities = query.ToEntityArray(Allocator.Temp);
-        SortEntities(entities);
-
-        for (int i = 0; i < entities.Length; i++)
-        {
-            var source = entities[i];
-
-            if (!IsCandidate(source))
+            if (!EntityLifecycle.CanUse(EntityManager, entity)
+                || !EntityManager.HasComponent<GridPosition>(entity)
+                || !EntityManager.HasComponent<GridPresenceTag>(entity))
             {
                 continue;
             }
 
-            SubmitGrantState(source);
-            TryCreateForDirection(source, new int2(1, 0), RigidBodyRelationTagIds.PortRight, RigidBodyRelationTagIds.PortLeft, entities);
-            TryCreateForDirection(source, new int2(-1, 0), RigidBodyRelationTagIds.PortLeft, RigidBodyRelationTagIds.PortRight, entities);
-            TryCreateForDirection(source, new int2(0, 1), RigidBodyRelationTagIds.PortUp, RigidBodyRelationTagIds.PortDown, entities);
-            TryCreateForDirection(source, new int2(0, -1), RigidBodyRelationTagIds.PortDown, RigidBodyRelationTagIds.PortUp, entities);
+            frame.Candidates.Add(new CandidateRecord
+            {
+                Entity = entity,
+                Cell = GridSpatialIndexKeys.ToCellKey(EntityManager.GetComponentData<GridPosition>(entity).Value),
+                PortMask = portMask
+            });
         }
+
+        SortEntities(frame.RigidSourceOrder);
+        SortCandidates(frame.Candidates);
+
+        for (int i = 0; i < frame.Candidates.Length; i++)
+        {
+            frame.CellCandidates.Add(frame.Candidates[i].Cell, i);
+        }
+
+        CollectAdapterGrants(ref frame);
+        CollectPendingGrantRequests(ref frame);
+        CollectPendingReleaseRequests(ref frame);
+        CollectHardEdgePairs(ref frame);
+        CollectPendingHardEdgePairs(ref frame);
+        return frame;
     }
 
-    private void SubmitGrantState(Entity source)
+    private int CalculateFrameCapacity(int ownedTagCount)
     {
-        var tagQuery = new GameplayTagViewQuery(EntityManager);
+        var capacity = ownedTagCount;
 
-        if (!tagQuery.HasTag(source, RigidBodyRelationTagIds.BodySourceRigid))
+        using (var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrant<RigidBodyScopeTag>>()))
         {
-            return;
+            capacity += query.CalculateEntityCount();
         }
 
-        if (!HasGrantOrRequest(source))
+        using (var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrantRequest<RigidBodyScopeTag>>()))
         {
-            new RelationCrud(EntityManager).GrantBodySource<RigidBodyScopeTag>(source, GrantKey);
+            capacity += query.CalculateEntityCount();
         }
+
+        using (var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceReleaseRequest<RigidBodyScopeTag>>()))
+        {
+            capacity += query.CalculateEntityCount();
+        }
+
+        using (var query = EntityManager.CreateEntityQuery(
+            ComponentType.ReadOnly<GraphEdge>(),
+            ComponentType.ReadOnly<HardEdgeTag>()))
+        {
+            capacity += query.CalculateEntityCount();
+        }
+
+        using (var query = EntityManager.CreateEntityQuery(
+            ComponentType.ReadOnly<GraphCreateRequest>(),
+            ComponentType.ReadOnly<HardEdgeTag>()))
+        {
+            capacity += query.CalculateEntityCount();
+        }
+
+        return math.max(16, capacity + ownedTagCount * 4);
     }
 
-    private void ReleaseMissingGrants()
+    private void SubmitBodySourceGrants(ref AdapterFrame frame)
     {
-        using var grantQuery = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrant<RigidBodyScopeTag>>());
-        using var grants = grantQuery.ToEntityArray(Allocator.Temp);
-        var tagQuery = new GameplayTagViewQuery(EntityManager);
+        var crud = new RelationCrud(EntityManager);
 
-        for (int i = 0; i < grants.Length; i++)
+        for (int i = 0; i < frame.RigidSourceOrder.Length; i++)
         {
-            var grant = EntityManager.GetComponentData<BodySourceGrant<RigidBodyScopeTag>>(grants[i]);
+            var source = frame.RigidSourceOrder[i];
 
-            if (grant.Key.Value != GrantKey.Value
-                || HasPendingReleaseRequest(grant.Source)
-                || tagQuery.HasTag(grant.Source, RigidBodyRelationTagIds.BodySourceRigid))
+            if (!EntityLifecycle.CanUse(EntityManager, source)
+                || frame.AdapterGrants.Contains(source)
+                || frame.PendingGrantRequests.Contains(source))
             {
                 continue;
             }
 
-            new RelationCrud(EntityManager).ReleaseBodySource<RigidBodyScopeTag>(grant.Source, GrantKey);
+            crud.GrantBodySource<RigidBodyScopeTag>(source, GrantKey);
+            frame.PendingGrantRequests.Add(source);
+        }
+    }
+
+    private void SubmitPortEdges(ref AdapterFrame frame)
+    {
+        var crud = new RelationCrud(EntityManager);
+
+        for (int i = 0; i < frame.Candidates.Length; i++)
+        {
+            var source = frame.Candidates[i];
+
+            TryCreateForDirection(ref frame, crud, source, new int2(1, 0), PortRight, PortLeft);
+            TryCreateForDirection(ref frame, crud, source, new int2(-1, 0), PortLeft, PortRight);
+            TryCreateForDirection(ref frame, crud, source, new int2(0, 1), PortUp, PortDown);
+            TryCreateForDirection(ref frame, crud, source, new int2(0, -1), PortDown, PortUp);
+        }
+    }
+
+    private void ReleaseMissingGrants(ref AdapterFrame frame)
+    {
+        var crud = new RelationCrud(EntityManager);
+
+        for (int i = 0; i < frame.AdapterGrantOrder.Length; i++)
+        {
+            var source = frame.AdapterGrantOrder[i];
+
+            if (frame.PendingReleaseRequests.Contains(source)
+                || frame.RigidSources.Contains(source))
+            {
+                continue;
+            }
+
+            crud.ReleaseBodySource<RigidBodyScopeTag>(source, GrantKey);
+            frame.PendingReleaseRequests.Add(source);
         }
     }
 
     private void TryCreateForDirection(
-        Entity source,
+        ref AdapterFrame frame,
+        RelationCrud crud,
+        CandidateRecord source,
         int2 offset,
-        GameplayTagId sourceTag,
-        GameplayTagId targetTag,
-        NativeArray<Entity> candidates)
+        byte sourcePort,
+        byte targetPort)
     {
-        var tagQuery = new GameplayTagViewQuery(EntityManager);
-
-        if (!tagQuery.HasTag(source, sourceTag))
+        if ((source.PortMask & sourcePort) == 0)
         {
             return;
         }
 
-        var sourceCell = EntityManager.GetComponentData<GridPosition>(source).Value;
-        var targetCell = sourceCell + offset;
+        var targetCell = GridSpatialIndexKeys.ToCellKey(source.Cell.Value + offset);
+        var selected = Entity.Null;
 
-        for (int i = 0; i < candidates.Length; i++)
+        if (!frame.CellCandidates.TryGetFirstValue(targetCell, out var candidateIndex, out var iterator))
         {
-            var target = candidates[i];
+            return;
+        }
 
-            if (target == source
-                || CompareEntity(source, target) > 0
-                || !IsCandidate(target)
-                || !math.all(EntityManager.GetComponentData<GridPosition>(target).Value == targetCell)
-                || !tagQuery.HasTag(target, targetTag)
-                || HasHardEdgeOrRequest(source, target))
+        do
+        {
+            var target = frame.Candidates[candidateIndex];
+
+            if (target.Entity == source.Entity
+                || CompareEntity(source.Entity, target.Entity) > 0
+                || (target.PortMask & targetPort) == 0)
             {
                 continue;
             }
 
-            new RelationCrud(EntityManager).CreateEdge(source, target).WithEdgeTag<HardEdgeTag>();
+            var pair = EntityPairKey.Create(source.Entity, target.Entity);
+
+            if (frame.HardEdgePairs.Contains(pair))
+            {
+                continue;
+            }
+
+            if (selected == Entity.Null || CompareEntity(target.Entity, selected) < 0)
+            {
+                selected = target.Entity;
+            }
+        }
+        while (frame.CellCandidates.TryGetNextValue(out candidateIndex, ref iterator));
+
+        if (selected == Entity.Null)
+        {
             return;
         }
+
+        var selectedPair = EntityPairKey.Create(source.Entity, selected);
+        crud.CreateEdge(source.Entity, selected).WithEdgeTag<HardEdgeTag>();
+        frame.HardEdgePairs.Add(selectedPair);
     }
 
-    private bool IsCandidate(Entity entity)
-    {
-        return EntityLifecycle.CanUse(EntityManager, entity)
-            && EntityManager.HasBuffer<OwnedGameplayTag>(entity)
-            && EntityManager.HasComponent<GridPosition>(entity)
-            && EntityManager.HasComponent<GridPresenceTag>(entity);
-    }
-
-    private bool HasGrantOrRequest(Entity source)
-    {
-        return HasGrant(source) || HasPendingGrantRequest(source);
-    }
-
-    private bool HasGrant(Entity source)
+    private void CollectAdapterGrants(ref AdapterFrame frame)
     {
         using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrant<RigidBodyScopeTag>>());
         using var grants = query.ToEntityArray(Allocator.Temp);
@@ -163,16 +243,17 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         {
             var grant = EntityManager.GetComponentData<BodySourceGrant<RigidBodyScopeTag>>(grants[i]);
 
-            if (grant.Source == source && grant.Key.Value == GrantKey.Value)
+            if (grant.Key.Value == GrantKey.Value)
             {
-                return true;
+                frame.AdapterGrants.Add(grant.Source);
+                frame.AdapterGrantOrder.Add(grant.Source);
             }
         }
 
-        return false;
+        SortEntities(frame.AdapterGrantOrder);
     }
 
-    private bool HasPendingGrantRequest(Entity source)
+    private void CollectPendingGrantRequests(ref AdapterFrame frame)
     {
         using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrantRequest<RigidBodyScopeTag>>());
         using var requests = query.ToEntityArray(Allocator.Temp);
@@ -181,16 +262,14 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         {
             var request = EntityManager.GetComponentData<BodySourceGrantRequest<RigidBodyScopeTag>>(requests[i]);
 
-            if (request.Source == source && request.Key.Value == GrantKey.Value)
+            if (request.Key.Value == GrantKey.Value)
             {
-                return true;
+                frame.PendingGrantRequests.Add(request.Source);
             }
         }
-
-        return false;
     }
 
-    private bool HasPendingReleaseRequest(Entity source)
+    private void CollectPendingReleaseRequests(ref AdapterFrame frame)
     {
         using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceReleaseRequest<RigidBodyScopeTag>>());
         using var requests = query.ToEntityArray(Allocator.Temp);
@@ -199,21 +278,14 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         {
             var request = EntityManager.GetComponentData<BodySourceReleaseRequest<RigidBodyScopeTag>>(requests[i]);
 
-            if (request.Source == source && request.Key.Value == GrantKey.Value)
+            if (request.Key.Value == GrantKey.Value)
             {
-                return true;
+                frame.PendingReleaseRequests.Add(request.Source);
             }
         }
-
-        return false;
     }
 
-    private bool HasHardEdgeOrRequest(Entity a, Entity b)
-    {
-        return HasHardEdge(a, b) || HasHardEdgeRequest(a, b);
-    }
-
-    private bool HasHardEdge(Entity a, Entity b)
+    private void CollectHardEdgePairs(ref AdapterFrame frame)
     {
         using var query = EntityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphEdge>(),
@@ -231,18 +303,15 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
 
             var graphEdge = EntityManager.GetComponentData<GraphEdge>(edge);
 
-            if (IsSamePair(graphEdge.A, graphEdge.B, a, b)
-                && EntityLifecycle.CanUse(EntityManager, graphEdge.A)
+            if (EntityLifecycle.CanUse(EntityManager, graphEdge.A)
                 && EntityLifecycle.CanUse(EntityManager, graphEdge.B))
             {
-                return true;
+                frame.HardEdgePairs.Add(EntityPairKey.Create(graphEdge.A, graphEdge.B));
             }
         }
-
-        return false;
     }
 
-    private bool HasHardEdgeRequest(Entity a, Entity b)
+    private void CollectPendingHardEdgePairs(ref AdapterFrame frame)
     {
         using var query = EntityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphCreateRequest>(),
@@ -252,23 +321,50 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         for (int i = 0; i < requests.Length; i++)
         {
             var request = EntityManager.GetComponentData<GraphCreateRequest>(requests[i]);
+            frame.HardEdgePairs.Add(EntityPairKey.Create(request.A, request.B));
+        }
+    }
 
-            if (IsSamePair(request.A, request.B, a, b))
+    private static byte ReadPortMask(DynamicBuffer<OwnedGameplayTag> tags, out bool hasRigidSource)
+    {
+        var mask = (byte)0;
+        hasRigidSource = false;
+
+        for (int i = 0; i < tags.Length; i++)
+        {
+            if (tags[i].Count <= 0)
             {
-                return true;
+                continue;
+            }
+
+            var tag = tags[i].Tag;
+
+            if (tag.Value == RigidBodyRelationTagIds.BodySourceRigid.Value)
+            {
+                hasRigidSource = true;
+            }
+            else if (tag.Value == RigidBodyRelationTagIds.PortRight.Value)
+            {
+                mask |= PortRight;
+            }
+            else if (tag.Value == RigidBodyRelationTagIds.PortLeft.Value)
+            {
+                mask |= PortLeft;
+            }
+            else if (tag.Value == RigidBodyRelationTagIds.PortUp.Value)
+            {
+                mask |= PortUp;
+            }
+            else if (tag.Value == RigidBodyRelationTagIds.PortDown.Value)
+            {
+                mask |= PortDown;
             }
         }
 
-        return false;
+        return mask;
     }
 
-    private static bool IsSamePair(Entity leftA, Entity leftB, Entity rightA, Entity rightB)
-    {
-        return (leftA == rightA && leftB == rightB)
-            || (leftA == rightB && leftB == rightA);
-    }
-
-    private static void SortEntities(NativeArray<Entity> entities)
+    private static void SortEntities(NativeList<Entity> entities)
     {
         for (int i = 0; i < entities.Length - 1; i++)
         {
@@ -291,6 +387,29 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         }
     }
 
+    private static void SortCandidates(NativeList<CandidateRecord> candidates)
+    {
+        for (int i = 0; i < candidates.Length - 1; i++)
+        {
+            var selected = i;
+
+            for (int j = i + 1; j < candidates.Length; j++)
+            {
+                if (CompareEntity(candidates[j].Entity, candidates[selected].Entity) < 0)
+                {
+                    selected = j;
+                }
+            }
+
+            if (selected != i)
+            {
+                var temp = candidates[i];
+                candidates[i] = candidates[selected];
+                candidates[selected] = temp;
+            }
+        }
+    }
+
     private static int CompareEntity(Entity left, Entity right)
     {
         if (left.Index != right.Index)
@@ -304,5 +423,79 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         }
 
         return 0;
+    }
+
+    private struct CandidateRecord
+    {
+        public Entity Entity;
+        public GridCellKey Cell;
+        public byte PortMask;
+    }
+
+    private struct EntityPairKey : System.IEquatable<EntityPairKey>
+    {
+        public Entity A;
+        public Entity B;
+
+        public static EntityPairKey Create(Entity a, Entity b)
+        {
+            return CompareEntity(a, b) <= 0
+                ? new EntityPairKey { A = a, B = b }
+                : new EntityPairKey { A = b, B = a };
+        }
+
+        public bool Equals(EntityPairKey other)
+        {
+            return A == other.A && B == other.B;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is EntityPairKey other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            return unchecked((int)math.hash(new int4(A.Index, A.Version, B.Index, B.Version)));
+        }
+    }
+
+    private struct AdapterFrame : System.IDisposable
+    {
+        public NativeList<CandidateRecord> Candidates;
+        public NativeParallelMultiHashMap<GridCellKey, int> CellCandidates;
+        public NativeHashSet<Entity> RigidSources;
+        public NativeList<Entity> RigidSourceOrder;
+        public NativeHashSet<Entity> AdapterGrants;
+        public NativeList<Entity> AdapterGrantOrder;
+        public NativeHashSet<Entity> PendingGrantRequests;
+        public NativeHashSet<Entity> PendingReleaseRequests;
+        public NativeHashSet<EntityPairKey> HardEdgePairs;
+
+        public AdapterFrame(int capacity)
+        {
+            Candidates = new NativeList<CandidateRecord>(capacity, Allocator.Temp);
+            CellCandidates = new NativeParallelMultiHashMap<GridCellKey, int>(capacity, Allocator.Temp);
+            RigidSources = new NativeHashSet<Entity>(capacity, Allocator.Temp);
+            RigidSourceOrder = new NativeList<Entity>(capacity, Allocator.Temp);
+            AdapterGrants = new NativeHashSet<Entity>(capacity, Allocator.Temp);
+            AdapterGrantOrder = new NativeList<Entity>(capacity, Allocator.Temp);
+            PendingGrantRequests = new NativeHashSet<Entity>(capacity, Allocator.Temp);
+            PendingReleaseRequests = new NativeHashSet<Entity>(capacity, Allocator.Temp);
+            HardEdgePairs = new NativeHashSet<EntityPairKey>(capacity, Allocator.Temp);
+        }
+
+        public void Dispose()
+        {
+            Candidates.Dispose();
+            CellCandidates.Dispose();
+            RigidSources.Dispose();
+            RigidSourceOrder.Dispose();
+            AdapterGrants.Dispose();
+            AdapterGrantOrder.Dispose();
+            PendingGrantRequests.Dispose();
+            PendingReleaseRequests.Dispose();
+            HardEdgePairs.Dispose();
+        }
     }
 }

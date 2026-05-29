@@ -7,6 +7,7 @@ public abstract partial class ScopedBodyMemberOwnerIndexSystem<TScope> : SystemB
     protected override void OnCreate()
     {
         RequireForUpdate<TickPipelineEvent>();
+        RequireForUpdate<BodyMemberOwnerIndexDirtyTag<TScope>>();
     }
 
     protected override void OnUpdate()
@@ -20,6 +21,7 @@ public abstract partial class ScopedBodyMemberOwnerIndexSystem<TScope> : SystemB
 
         ClearIndex();
         RebuildIndex();
+        ClearDirtyTags();
     }
 
     private void ClearIndex()
@@ -88,5 +90,16 @@ public abstract partial class ScopedBodyMemberOwnerIndexSystem<TScope> : SystemB
 
         owner.IsAmbiguous = 1;
         EntityManager.SetComponentData(member, owner);
+    }
+
+    private void ClearDirtyTags()
+    {
+        using var query = EntityManager.CreateEntityQuery(typeof(BodyMemberOwnerIndexDirtyTag<TScope>));
+        using var dirtyTags = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < dirtyTags.Length; i++)
+        {
+            EntityManager.DestroyEntity(dirtyTags[i]);
+        }
     }
 }

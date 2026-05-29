@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -136,9 +136,9 @@ public sealed class BehaviorClaimArbitrationTests
         var result = GetSingleBehaviorResult();
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(loser);
         Assert.That(result.RequestId.LocalSequence, Is.EqualTo(2));
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Rejected));
+        Assert.That(result.ClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
         Assert.That(result.Reason.ToString(), Does.StartWith("ResourceKey:"));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ArbitrationFailed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ArbitrationFailed));
         Assert.That(terminal.Detail.ToString(), Does.StartWith("ResourceKey:"));
         Assert.That(terminal.ResultEmitted, Is.EqualTo((byte)1));
     }
@@ -303,7 +303,9 @@ public sealed class BehaviorClaimArbitrationTests
         {
             PlanId = planId,
             RequestId = requestId,
-            KeyKind = BehaviorPlanConflictKeyKind.OccupyGridCell,
+            KeyKindId = BehaviorMovementGridPlanStaticIds.OccupyGridCellKey,
+            FactKindId = BehaviorMovementGridPlanStaticIds.GridPositionFact,
+            EffectKindId = BehaviorMovementGridPlanStaticIds.OccupyGridCellEffect,
             TargetEntity = Entity.Null,
             TargetCell = cell
         });
@@ -329,7 +331,7 @@ public sealed class BehaviorClaimArbitrationTests
     private void AssertRejected(Entity request)
     {
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.True);
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).Reason, Is.EqualTo(BehaviorRequestTerminalReason.ArbitrationFailed));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ReasonId, Is.EqualTo(BehaviorResultReasons.ArbitrationFailed));
         Assert.That(entityManager.HasComponent<BehaviorClaimArbitrated>(request), Is.True);
         Assert.That(entityManager.GetComponentData<BehaviorClaimArbitrated>(request).Accepted, Is.EqualTo((byte)0));
 
@@ -385,3 +387,4 @@ public sealed class BehaviorClaimArbitrationTests
         };
     }
 }
+

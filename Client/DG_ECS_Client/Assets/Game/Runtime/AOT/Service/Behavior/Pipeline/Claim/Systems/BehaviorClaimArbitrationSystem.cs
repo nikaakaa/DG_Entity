@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -225,8 +225,8 @@ public partial class BehaviorClaimArbitrationSystem : SystemBase
                 EntityManager,
                 requestEntity,
                 tick,
-                BehaviorResultKind.Rejected,
-                BehaviorRequestTerminalReason.ArbitrationFailed,
+                BehaviorResultClasses.Rejected,
+                BehaviorResultReasons.ArbitrationFailed,
                 BuildRejectedDetail(rejectedCandidate));
         }
 
@@ -236,7 +236,7 @@ public partial class BehaviorClaimArbitrationSystem : SystemBase
             tick,
             BehaviorTraceStage.ClaimArbitration,
             BehaviorTraceKind.Loser,
-            BehaviorRequestTerminalReason.ArbitrationFailed,
+            BehaviorResultReasons.ArbitrationFailed,
             BuildRejectedDetail(rejectedCandidate),
             rejectedCandidate.ResourceEntity,
             rejectedCandidate.ResourceCell);

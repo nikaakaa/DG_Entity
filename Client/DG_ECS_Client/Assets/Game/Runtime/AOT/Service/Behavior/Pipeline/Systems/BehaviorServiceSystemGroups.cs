@@ -1,6 +1,30 @@
 using Unity.Entities;
 
 [UpdateInGroup(typeof(TickServiceSystemGroup))]
+[UpdateAfter(typeof(BehaviorStartRequestSystem))]
+[UpdateBefore(typeof(BehaviorProgramRuntimeAdvanceSystem))]
+public partial class BehaviorRuntimeStartInputTransferSystemGroup : ComponentSystemGroup
+{
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        RequireForUpdate<TickPipelineEvent>();
+    }
+}
+
+[UpdateInGroup(typeof(TickServiceSystemGroup))]
+[UpdateAfter(typeof(BehaviorProgramRuntimeAdvanceSystem))]
+[UpdateBefore(typeof(BehaviorRequestGateSystemGroup))]
+public partial class BehaviorRuntimeRequestInputTransferSystemGroup : ComponentSystemGroup
+{
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        RequireForUpdate<TickPipelineEvent>();
+    }
+}
+
+[UpdateInGroup(typeof(TickServiceSystemGroup))]
 [UpdateAfter(typeof(BehaviorProgramRuntimeAdvanceSystem))]
 [UpdateAfter(typeof(BehaviorRequestGateSystemGroup))]
 [UpdateBefore(typeof(BehaviorResolverDeclarationCountResetSystem))]

@@ -11,6 +11,37 @@ public struct GraphIncidentEdge : IBufferElementData
     public Entity Edge;
 }
 
+public struct GraphIncidentIndexDirtyTag : IComponentData
+{
+}
+
+public static class GraphIncidentIndexDirty
+{
+    public static void Mark(EntityManager entityManager)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(GraphIncidentIndexDirtyTag));
+
+        if (!query.IsEmptyIgnoreFilter)
+        {
+            return;
+        }
+
+        var entity = entityManager.CreateEntity();
+        entityManager.AddComponentData(entity, new GraphIncidentIndexDirtyTag());
+    }
+
+    public static void Clear(EntityManager entityManager)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(GraphIncidentIndexDirtyTag));
+        using var entities = query.ToEntityArray(Unity.Collections.Allocator.Temp);
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            entityManager.DestroyEntity(entities[i]);
+        }
+    }
+}
+
 public struct StructureEdgeTag : IComponentData
 {
 }

@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -55,7 +55,7 @@ public sealed class BehaviorStructuredTraceTests
                 (uint)i,
                 BehaviorTraceStage.Commit,
                 BehaviorTraceKind.Applied,
-                BehaviorRequestTerminalReason.CommitFailed,
+                BehaviorResultReasons.CommitFailed,
                 new FixedString64Bytes("detail"),
                 target,
                 new int2(i, -i),
@@ -75,7 +75,7 @@ public sealed class BehaviorStructuredTraceTests
         Assert.That(last.RelatedRequestId.LocalSequence, Is.EqualTo(2));
         Assert.That(last.TargetEntity, Is.EqualTo(target));
         Assert.That(last.PlanId.LocalSequence, Is.EqualTo(7));
-        Assert.That(last.Reason, Is.EqualTo(BehaviorRequestTerminalReason.CommitFailed));
+        Assert.That(last.ReasonId, Is.EqualTo(BehaviorResultReasons.CommitFailed));
         Assert.That(math.all(last.Cell == new int2(BehaviorTraceCapacity.MaxRecords, -BehaviorTraceCapacity.MaxRecords)), Is.True);
     }
 
@@ -108,7 +108,7 @@ public sealed class BehaviorStructuredTraceTests
         claimArbitrationSystem.Update();
 
         Assert.That(entityManager.HasBuffer<BehaviorAcceptedClaimIntent>(winner), Is.True);
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(loser).Reason, Is.EqualTo(BehaviorRequestTerminalReason.ArbitrationFailed));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(loser).ReasonId, Is.EqualTo(BehaviorResultReasons.ArbitrationFailed));
         Assert.That(HasTrace(winner, BehaviorTraceStage.ClaimArbitration, BehaviorTraceKind.Winner), Is.True);
         Assert.That(HasTrace(loser, BehaviorTraceStage.ClaimArbitration, BehaviorTraceKind.Loser), Is.True);
     }
@@ -128,7 +128,7 @@ public sealed class BehaviorStructuredTraceTests
 
         Assert.That(HasTrace(right, BehaviorTraceStage.MovementReducer, BehaviorTraceKind.Neutralized), Is.True);
         Assert.That(HasTrace(left, BehaviorTraceStage.MovementReducer, BehaviorTraceKind.Neutralized), Is.True);
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(right).Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceBlocked));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(right).ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
 
@@ -170,9 +170,13 @@ public sealed class BehaviorStructuredTraceTests
 
         var push = FindPushRequest(blocker, new int2(1, 0));
         Assert.That(push, Is.Not.EqualTo(Entity.Null));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
-        Assert.That(TraceRelatedEntity(source, BehaviorTraceStage.MovePush, BehaviorTraceKind.PushRequestCreated), Is.EqualTo(push));
-        Assert.That(TraceRelatedEntity(push, BehaviorTraceStage.MovePush, BehaviorTraceKind.PushRequestCreated), Is.EqualTo(source));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        Assert.That(
+            TraceRelatedEntity(source, BehaviorTraceStage.Module, BehaviorTraceKind.ModuleDiagnostic, BehaviorMovePushStaticIds.PushRequestCreatedTraceKind),
+            Is.EqualTo(push));
+        Assert.That(
+            TraceRelatedEntity(push, BehaviorTraceStage.Module, BehaviorTraceKind.ModuleDiagnostic, BehaviorMovePushStaticIds.PushRequestCreatedTraceKind),
+            Is.EqualTo(source));
     }
 
     [Test]
@@ -240,6 +244,43 @@ public sealed class BehaviorStructuredTraceTests
     }
 
     [Test]
+    public void TraceWriter_DisabledDoesNotCreateTraceBuffer()
+    {
+        var target = CreateGridTarget(new int2(2, 2));
+        var request = CreateRequest(16, target, TestRequestType);
+        var settings = entityManager.CreateEntity();
+        entityManager.AddComponentData(settings, new BehaviorTraceSettings { Enabled = 0 });
+
+        BehaviorTraceWriter.Append(
+            entityManager,
+            request,
+            19,
+            BehaviorTraceStage.Commit,
+            BehaviorTraceKind.Applied,
+            targetEntity: target);
+
+        Assert.That(entityManager.HasBuffer<BehaviorTraceRecord>(request), Is.False);
+    }
+
+    [Test]
+    public void TraceDisabled_DoesNotChangeCommitOutcome()
+    {
+        var target = CreateGridTarget(new int2(12, 12));
+        var request = CreateRequest(17, target, TestRequestType);
+        var settings = entityManager.CreateEntity();
+        entityManager.AddComponentData(settings, new BehaviorTraceSettings { Enabled = 0 });
+        AddAcceptedPlan(request, CreateRequestId(17), target, new int2(12, 12), new int2(13, 12), 20);
+        SetTick(20, TickPipelineFlags.Commit);
+
+        commitSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorTraceRecord>(request), Is.False);
+        Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(13, 12)));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void RuntimeWorldEditorInspection_DisplaysLatestTraceAndToleratesMissingTrace()
     {
         var target = CreateGridTarget(new int2(0, 1));
@@ -277,7 +318,7 @@ public sealed class BehaviorStructuredTraceTests
         commitSystem.Update();
 
         Assert.That(entityManager.GetComponentData<GridPosition>(target).Value, Is.EqualTo(new int2(11, 10)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
     }
 
     private Entity CreateClaimRequest(uint sequence, Entity resource, int priority)
@@ -380,7 +421,9 @@ public sealed class BehaviorStructuredTraceTests
         {
             PlanId = planId,
             RequestId = requestId,
-            KeyKind = BehaviorPlanConflictKeyKind.OccupyGridCell,
+            KeyKindId = BehaviorMovementGridPlanStaticIds.OccupyGridCellKey,
+            FactKindId = BehaviorMovementGridPlanStaticIds.GridPositionFact,
+            EffectKindId = BehaviorMovementGridPlanStaticIds.OccupyGridCellEffect,
             TargetEntity = Entity.Null,
             TargetCell = toCell
         });
@@ -417,7 +460,7 @@ public sealed class BehaviorStructuredTraceTests
         {
             PlanId = planId,
             RequestId = requestId,
-            PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
+            PlanKindId = BehaviorMovementGridPlanStaticIds.GridDisplacementPlan,
             Status = status,
             Priority = priority,
             CreatedTick = tick,
@@ -484,13 +527,19 @@ public sealed class BehaviorStructuredTraceTests
         return false;
     }
 
-    private Entity TraceRelatedEntity(Entity request, BehaviorTraceStage stage, BehaviorTraceKind kind)
+    private Entity TraceRelatedEntity(
+        Entity request,
+        BehaviorTraceStage stage,
+        BehaviorTraceKind kind,
+        BehaviorTraceKindId kindId = default)
     {
         var traces = entityManager.GetBuffer<BehaviorTraceRecord>(request);
 
         for (var i = 0; i < traces.Length; i++)
         {
-            if (traces[i].Stage == stage && traces[i].Kind == kind)
+            if (traces[i].Stage == stage
+                && traces[i].Kind == kind
+                && (kindId.Value == 0 || traces[i].KindId.Value == kindId.Value))
             {
                 return traces[i].RelatedRequestEntity;
             }
@@ -537,3 +586,4 @@ public sealed class BehaviorStructuredTraceTests
         };
     }
 }
+

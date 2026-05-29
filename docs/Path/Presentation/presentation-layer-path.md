@@ -42,9 +42,9 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/Pres
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/PresentationBodyAnimationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Authoring/PresentationPrefabCatalogAuthoring.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Bakers/PresentationPrefabCatalogBaker.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationNodeEmissionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Materialization/Systems/PresentationMaterializationSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
 Client/DG_ECS_Client/Assets/Game/Editor/MovePushDebugPlaytestSetup.cs
@@ -75,7 +75,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationSystemTests.cs
 
 ```text
 GridPosition + GridPresenceTag + StableEntityId
--> BehaviorPresentationNodeEmissionSystem
+-> BehaviorPresentationNodeEmissionSystem（Movement/Grid presentation adapter）
 -> BehaviorPresentationNodeView
 -> PresentationMaterializationSystem
 -> PresentationSource / PresentationNodeState / LocalTransform
@@ -83,11 +83,15 @@ GridPosition + GridPresenceTag + StableEntityId
 
 `PresentationMaterializationSystem` materialize node view 后会检查已有 `PresentationSource + PresentationNodeState`。如果 source 不存在、进入 PendingDestroy、不可用，或已经没有任何可用 `BehaviorPresentationNodeView` 指向该 source，它会销毁对应 node presentation，避免 Cleanup-only 删除后留下可见但不可选的 stale presentation。
 
+当前 materialization 在单次 `OnUpdate` 内为 node、relation、`RigidBodyScopeTag` body debug、`HealthBodyScopeTag` body debug 分别构建本帧临时 `PresentationSource.Source -> presentation entity` 索引；node stale cleanup 同帧收集可用 `BehaviorPresentationNodeView.Source` 集合。view materialization 先查本帧索引，缺失时才 instantiate prefab，并在写入 `PresentationSource` 后立即把新 presentation 写回本帧索引，避免同一帧重复 source view 生成重复 presentation。`PresentationDestroyedCue` cleanup 先收集本帧 destroyed source，再单次扫描 `PresentationSource` 删除匹配 presentation。
+
+这些索引只存在于 `PresentationMaterializationSystem.OnUpdate` 的 `Allocator.Temp` 生命周期内，不是长期 registry、缓存、Domain / Service / Relation / Gameplay 权威事实，也不会被其他系统读取。屏幕外 tile 可见性、camera culling、interest set、chunk streaming 或“屏幕外逻辑 tile 不物化”的规则不属于当前实现路径；node view eligible 条件仍由 `BehaviorPresentationNodeEmissionSystem` 的现有契约决定。
+
 ## 当前 Body 动画流程
 
 ```text
 BehaviorCommitApplied + BehaviorGridDisplacementEffect
--> BehaviorPresentationBodyMotionBridgeSystem
+-> BehaviorPresentationBodyMotionBridgeSystem（Movement/Grid presentation adapter）
 -> PresentationBodyMotionCue(Translate) + PresentationBodyMotionMember buffer
 -> PresentationMaterializationSystem 先同步最新 node presentation
 -> PresentationBodyAnimationSystem 创建 presentation-only root

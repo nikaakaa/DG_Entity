@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 
 [UpdateInGroup(typeof(TickServiceSystemGroup))]
@@ -91,7 +91,7 @@ public partial class BehaviorResultResolveSystem : SystemBase
         var lastResult = new BehaviorLastResult
         {
             RequestId = result.RequestId,
-            Kind = result.Kind,
+            ClassId = result.ClassId,
             ReasonId = result.ReasonId,
             Tick = currentTick
         };

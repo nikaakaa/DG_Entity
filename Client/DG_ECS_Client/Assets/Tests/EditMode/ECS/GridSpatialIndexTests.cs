@@ -40,6 +40,42 @@ public sealed class GridSpatialIndexTests
     }
 
     [Test]
+    public void GridSpatialIndex_ActiveGameplayWithoutInputChangeDoesNotIncrementVersion()
+    {
+        CreateGridEntity(new int2(2, 3), stableId: 1);
+        UpdateIndex();
+        var before = GetSingleton<GridSpatialIndexState>().Version;
+
+        UpdateIndex();
+
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.EqualTo(before));
+    }
+
+    [Test]
+    public void GridSpatialIndex_CommitWithoutInputChangeDoesNotIncrementVersion()
+    {
+        CreateGridEntity(new int2(2, 3), stableId: 1);
+        UpdateIndex();
+        var before = GetSingleton<GridSpatialIndexState>().Version;
+
+        UpdateIndex(TickPipelineFlags.Commit);
+
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.EqualTo(before));
+    }
+
+    [Test]
+    public void GridSpatialIndex_CleanupWithoutInputChangeDoesNotIncrementVersion()
+    {
+        CreateGridEntity(new int2(2, 3), stableId: 1);
+        UpdateIndex();
+        var before = GetSingleton<GridSpatialIndexState>().Version;
+
+        UpdateIndex(TickPipelineFlags.Cleanup);
+
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.EqualTo(before));
+    }
+
+    [Test]
     public void GridSpatialIndexBuilder_BuildsCellChunkAndSummaryFromInputs()
     {
         var inputs = new NativeArray<GridSpatialIndexBuildInput>(2, Allocator.Temp);
@@ -304,6 +340,122 @@ public sealed class GridSpatialIndexTests
     }
 
     [Test]
+    public void GridSpatialIndex_PositionChangeIncrementsVersionAndMovesRecord()
+    {
+        var entity = CreateGridEntity(new int2(1, 1), stableId: 1);
+        UpdateIndex();
+        var before = GetSingleton<GridSpatialIndexState>().Version;
+
+        entityManager.SetComponentData(entity, new GridPosition { Value = new int2(2, 2) });
+        UpdateIndex();
+
+        using var oldCell = gridSpatialIndexSystem.GetEntitiesAt(new int2(1, 1), Allocator.Temp);
+        using var newCell = gridSpatialIndexSystem.GetEntitiesAt(new int2(2, 2), Allocator.Temp);
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.GreaterThan(before));
+        Assert.That(Contains(oldCell, entity), Is.False);
+        Assert.That(Contains(newCell, entity), Is.True);
+    }
+
+    [Test]
+    public void GridSpatialIndex_PresenceChangeIncrementsVersion()
+    {
+        var entity = CreateGridEntity(new int2(3, 3), stableId: 1, presence: false);
+        UpdateIndex();
+        var beforeAdd = GetSingleton<GridSpatialIndexState>().Version;
+
+        entityManager.AddComponentData(entity, new GridPresenceTag());
+        UpdateIndex();
+        var afterAdd = GetSingleton<GridSpatialIndexState>().Version;
+
+        entityManager.RemoveComponent<GridPresenceTag>(entity);
+        UpdateIndex();
+
+        using var records = gridSpatialIndexSystem.GetEntitiesAt(new int2(3, 3), Allocator.Temp);
+        Assert.That(afterAdd, Is.GreaterThan(beforeAdd));
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.GreaterThan(afterAdd));
+        Assert.That(records.Length, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GridSpatialIndex_BlockerChangeIncrementsVersionAndUpdatesSummary()
+    {
+        var entity = CreateGridEntity(new int2(4, 4), stableId: 1);
+        UpdateIndex();
+        var beforeAdd = GetSingleton<GridSpatialIndexState>().Version;
+
+        entityManager.AddComponentData(entity, new GridBlockerTag());
+        UpdateIndex();
+        var afterAdd = GetSingleton<GridSpatialIndexState>().Version;
+
+        Assert.That(afterAdd, Is.GreaterThan(beforeAdd));
+        Assert.That(gridSpatialIndexSystem.HasAnyBlocker(new int2(4, 4)), Is.True);
+
+        entityManager.RemoveComponent<GridBlockerTag>(entity);
+        UpdateIndex();
+
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.GreaterThan(afterAdd));
+        Assert.That(gridSpatialIndexSystem.HasAnyBlocker(new int2(4, 4)), Is.False);
+    }
+
+    [Test]
+    public void GridSpatialIndex_LayerAndStableIdChangeIncrementVersionAndUpdateOrdering()
+    {
+        var first = CreateGridEntity(new int2(5, 5), stableId: 20, layer: 1);
+        var second = CreateGridEntity(new int2(5, 5), stableId: 10, layer: 1);
+        UpdateIndex();
+        var beforeLayer = GetSingleton<GridSpatialIndexState>().Version;
+
+        entityManager.SetComponentData(first, new GridLayer { Value = 0 });
+        UpdateIndex();
+        var afterLayer = GetSingleton<GridSpatialIndexState>().Version;
+
+        using (var records = gridSpatialIndexSystem.GetEntitiesAt(new int2(5, 5), Allocator.Temp))
+        {
+            Assert.That(afterLayer, Is.GreaterThan(beforeLayer));
+            Assert.That(records[0].Entity, Is.EqualTo(first));
+            Assert.That(records[1].Entity, Is.EqualTo(second));
+        }
+
+        entityManager.SetComponentData(first, new GridLayer { Value = 1 });
+        entityManager.SetComponentData(first, new StableEntityId { Value = 5 });
+        UpdateIndex();
+
+        using var reordered = gridSpatialIndexSystem.GetEntitiesAt(new int2(5, 5), Allocator.Temp);
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.GreaterThan(afterLayer));
+        Assert.That(reordered[0].Entity, Is.EqualTo(first));
+        Assert.That(reordered[1].Entity, Is.EqualTo(second));
+    }
+
+    [Test]
+    public void GridSpatialIndex_CleanupPendingDestroyIncrementsVersionAndExcludesEntity()
+    {
+        var entity = CreateGridEntity(new int2(6, 6), stableId: 1);
+        UpdateIndex();
+        var before = GetSingleton<GridSpatialIndexState>().Version;
+
+        AddPendingDestroy(entity);
+        UpdateIndex(TickPipelineFlags.Cleanup);
+
+        using var records = gridSpatialIndexSystem.GetEntitiesAt(new int2(6, 6), Allocator.Temp);
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.GreaterThan(before));
+        Assert.That(records.Length, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GridSpatialIndex_ExplicitDirtyRebuildsAndClearsDirty()
+    {
+        CreateGridEntity(new int2(7, 7), stableId: 1);
+        UpdateIndex();
+        var before = GetSingleton<GridSpatialIndexState>().Version;
+
+        MarkSpatialIndexDirty();
+        UpdateIndex();
+
+        Assert.That(GetSingleton<GridSpatialIndexState>().Version, Is.GreaterThan(before));
+        Assert.That(Count<GridSpatialIndexDirtyTag>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void GridSpatialIndex_CellSummaryCountsOccupantsAndBlockers()
     {
         CreateGridEntity(new int2(9, 9), stableId: 1);
@@ -452,6 +604,11 @@ public sealed class GridSpatialIndexTests
         {
             RequestedTick = 0
         });
+    }
+
+    private void MarkSpatialIndexDirty()
+    {
+        GridSpatialIndexDirty.Mark(entityManager);
     }
 
     private bool Contains(NativeList<GridOccupantRecord> records, Entity entity)

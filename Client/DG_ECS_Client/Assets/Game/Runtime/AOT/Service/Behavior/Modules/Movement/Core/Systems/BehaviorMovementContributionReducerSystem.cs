@@ -93,11 +93,11 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
 
             if (reduction.Status == BehaviorMovementReductionStatus.Neutralized)
             {
-                TerminalSources(subjectBody, tick, BehaviorResultKind.Blocked, BehaviorRequestTerminalReason.ConsequenceBlocked, "MovementNeutralized", BehaviorTraceKind.Neutralized);
+                TerminalSources(subjectBody, tick, BehaviorResultClasses.Blocked, BehaviorResultReasons.ConsequenceBlocked, "MovementNeutralized", BehaviorTraceKind.Neutralized);
             }
             else if (reduction.Status == BehaviorMovementReductionStatus.Unresolved)
             {
-                TerminalSources(subjectBody, tick, BehaviorResultKind.Failed, BehaviorRequestTerminalReason.ConsequenceFailed, "MovementUnresolved", BehaviorTraceKind.Unresolved);
+                TerminalSources(subjectBody, tick, BehaviorResultClasses.Failed, BehaviorResultReasons.ConsequenceFailed, "MovementUnresolved", BehaviorTraceKind.Unresolved);
             }
 
             SetReductionGenerated(subjectBody, tick);
@@ -153,8 +153,8 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
     private void TerminalSources(
         Entity subjectBody,
         uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId ResultClassId,
+        BehaviorResultReasonId reason,
         string detail,
         BehaviorTraceKind traceKind)
     {
@@ -178,7 +178,7 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
 
         for (int i = 0; i < requests.Length; i++)
         {
-            TerminalRequest(requests[i], tick, resultKind, reason, detail, traceKind);
+            TerminalRequest(requests[i], tick, ResultClassId, reason, detail, traceKind);
         }
 
         requests.Dispose();
@@ -187,8 +187,8 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
     private void TerminalRequest(
         Entity requestEntity,
         uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId ResultClassId,
+        BehaviorResultReasonId reason,
         string detail,
         BehaviorTraceKind traceKind)
     {
@@ -198,7 +198,7 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
             tick,
             BehaviorTraceStage.MovementReducer,
             traceKind,
-            resultKind,
+            ResultClassId,
             reason,
             new FixedString64Bytes(detail));
     }

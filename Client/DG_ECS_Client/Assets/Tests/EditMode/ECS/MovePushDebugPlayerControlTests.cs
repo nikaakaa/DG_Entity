@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+﻿#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using NUnit.Framework;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -40,6 +40,38 @@ public sealed class MovePushDebugPlayerControlTests
     }
 
     [Test]
+    public void Diagnostics_AreDisabledByDefault()
+    {
+        var playerControl = new UnityEngine.GameObject("MovePushDebugPlayerControlTest").AddComponent<MovePushDebugPlayerControl>();
+
+        try
+        {
+            Assert.That(playerControl.DebugEnabled, Is.True);
+            Assert.That(playerControl.LogInputDiagnostics, Is.False);
+            Assert.That(MovePushDebugPlayerControlUtility.LogDiagnostics, Is.False);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(playerControl.gameObject);
+        }
+    }
+
+    [Test]
+    public void DebugSwitch_IsEnabledByDefault()
+    {
+        var playerControl = new UnityEngine.GameObject("MovePushDebugPlayerControlTest").AddComponent<MovePushDebugPlayerControl>();
+
+        try
+        {
+            Assert.That(playerControl.DebugEnabled, Is.True);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(playerControl.gameObject);
+        }
+    }
+
+    [Test]
     public void TryMove_WithoutPlayerControllerBodySourceCreatesNoRequests()
     {
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
@@ -56,7 +88,7 @@ public sealed class MovePushDebugPlayerControlTests
     }
 
     [Test]
-    public void TryMove_PlayerControllerBodySourceCreatesMoveRequestWithoutMovingActor()
+    public void TryMove_PlayerControllerBodySourceCreatesBehaviorStartRequestWithoutMovingActor()
     {
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, actor);
@@ -65,15 +97,11 @@ public sealed class MovePushDebugPlayerControlTests
         var result = MovePushDebugPlayerControlUtility.TryMove(entityManager, 0UL, RuntimeWorldEditorDirection.Right, false);
 
         Assert.That(result.Actor, Is.EqualTo(actor));
-        Assert.That(result.MoveRequest, Is.Not.EqualTo(Entity.Null));
+        Assert.That(result.BehaviorStartRequest, Is.Not.EqualTo(Entity.Null));
         Assert.That(result.TickRequest, Is.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
-        Assert.That(entityManager.HasComponent<MoveDirection>(result.MoveRequest), Is.True);
-        Assert.That(entityManager.GetComponentData<MoveDirection>(result.MoveRequest).Value, Is.EqualTo(GridDirection.Right));
-        var request = entityManager.GetComponentData<BehaviorRequest>(result.MoveRequest);
-        Assert.That(request.Actor, Is.EqualTo(actor));
-        Assert.That(request.Target, Is.EqualTo(actor));
-        Assert.That(request.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        AssertBehaviorStartFor(result.BehaviorStartRequest, actor, GridDirection.Right);
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
         Assert.That(Count<TickDriverRequest>(), Is.EqualTo(0));
     }
 
@@ -87,7 +115,7 @@ public sealed class MovePushDebugPlayerControlTests
         var result = MovePushDebugPlayerControlUtility.TryMove(entityManager, 0UL, RuntimeWorldEditorDirection.Right, false);
 
         Assert.That(result.Actor, Is.EqualTo(actor));
-        Assert.That(result.MoveRequest, Is.Not.EqualTo(Entity.Null));
+        Assert.That(result.BehaviorStartRequest, Is.Not.EqualTo(Entity.Null));
         Assert.That(result.FailureReason, Is.EqualTo(MovePushDebugPlayerControlFailureReason.None));
         Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(actor), Is.True);
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
@@ -101,7 +129,7 @@ public sealed class MovePushDebugPlayerControlTests
 
         var result = MovePushDebugPlayerControlUtility.TryMove(entityManager, 0UL, RuntimeWorldEditorDirection.Left, true);
 
-        Assert.That(result.CreatedMoveRequest, Is.True);
+        Assert.That(result.CreatedBehaviorStartRequest, Is.True);
         Assert.That(result.CreatedTickRequest, Is.True);
         Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
         using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
@@ -113,7 +141,7 @@ public sealed class MovePushDebugPlayerControlTests
     }
 
     [Test]
-    public void TryMove_MultiplePlayerControllerBodySourcesCreateMoveRequestForEachActor()
+    public void TryMove_MultiplePlayerControllerBodySourcesCreateBehaviorStartForEachActor()
     {
         var first = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var second = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(2, 0), RuntimeWorldEditorDirection.Right);
@@ -123,12 +151,13 @@ public sealed class MovePushDebugPlayerControlTests
         var result = MovePushDebugPlayerControlUtility.TryMove(entityManager, 0UL, RuntimeWorldEditorDirection.Up, true);
 
         Assert.That(result.FoundActor, Is.True);
-        Assert.That(result.MoveRequestCount, Is.EqualTo(2));
+        Assert.That(result.BehaviorStartRequestCount, Is.EqualTo(2));
         Assert.That(result.CreatedTickRequest, Is.True);
-        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(2));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(2));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
         Assert.That(Count<TickDriverRequest>(), Is.EqualTo(1));
-        AssertMoveRequestFor(first, GridDirection.Up);
-        AssertMoveRequestFor(second, GridDirection.Up);
+        AssertBehaviorStartFor(first, GridDirection.Up);
+        AssertBehaviorStartFor(second, GridDirection.Up);
         Assert.That(entityManager.GetComponentData<GridPosition>(first).Value, Is.EqualTo(new int2(0, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(second).Value, Is.EqualTo(new int2(2, 0)));
     }
@@ -145,9 +174,10 @@ public sealed class MovePushDebugPlayerControlTests
         var result = MovePushDebugPlayerControlUtility.TryMove(entityManager, stableId, RuntimeWorldEditorDirection.Left, true);
 
         Assert.That(result.Actor, Is.EqualTo(second));
-        Assert.That(result.MoveRequestCount, Is.EqualTo(1));
-        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(1));
-        AssertMoveRequestFor(second, GridDirection.Left);
+        Assert.That(result.BehaviorStartRequestCount, Is.EqualTo(1));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(1));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+        AssertBehaviorStartFor(second, GridDirection.Left);
     }
 
     [Test]
@@ -256,8 +286,8 @@ public sealed class MovePushDebugPlayerControlTests
         RemoveAllTickDriverRequests();
         entityManager.AddComponentData(move, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Succeeded,
-            Reason = BehaviorRequestTerminalReason.None,
+            ResultClassId = BehaviorResultClasses.Succeeded,
+            ReasonId = BehaviorResultReasons.None,
             TerminalTick = 1
         });
         var state = new MovePushDebugPlayerControlChainTickState
@@ -290,11 +320,8 @@ public sealed class MovePushDebugPlayerControlTests
 
         MovePushDebugPlayerControlUtility.TryMove(entityManager, 0UL, RuntimeWorldEditorDirection.Right, false);
 
-        using var query = entityManager.CreateEntityQuery(typeof(BehaviorRequest));
-        using var requests = query.ToEntityArray(Unity.Collections.Allocator.Temp);
-        Assert.That(requests.Length, Is.EqualTo(1));
-        var request = entityManager.GetComponentData<BehaviorRequest>(requests[0]);
-        Assert.That(request.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(1));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -422,6 +449,48 @@ public sealed class MovePushDebugPlayerControlTests
         }
 
         Assert.Fail("Missing Move request for actor " + actor + " direction " + direction);
+    }
+
+    private void AssertBehaviorStartFor(Entity actor, GridDirection direction)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BehaviorStartRequest), typeof(BehaviorRuntimeRequestInputTarget), typeof(MoveDirection));
+        using var requests = query.ToEntityArray(Unity.Collections.Allocator.Temp);
+
+        for (var i = 0; i < requests.Length; i++)
+        {
+            var start = entityManager.GetComponentData<BehaviorStartRequest>(requests[i]);
+            var target = entityManager.GetComponentData<BehaviorRuntimeRequestInputTarget>(requests[i]);
+            var moveDirection = entityManager.GetComponentData<MoveDirection>(requests[i]);
+
+            Assert.That(RuntimeWorldEditorUtility.TryGetMoveCommandBinding(out var binding), Is.True);
+
+            if (start.Owner == actor
+                && start.Anchor == actor
+                && start.DefinitionId.Value == binding.DefinitionId.Value
+                && target.RequestTypeId.Value == binding.RequestTypeId.Value
+                && target.Target == actor
+                && moveDirection.Value.Equals(direction))
+            {
+                return;
+            }
+        }
+
+        Assert.Fail("Missing behavior start for actor " + actor + " direction " + direction);
+    }
+
+    private void AssertBehaviorStartFor(Entity requestEntity, Entity actor, GridDirection direction)
+    {
+        var start = entityManager.GetComponentData<BehaviorStartRequest>(requestEntity);
+        var target = entityManager.GetComponentData<BehaviorRuntimeRequestInputTarget>(requestEntity);
+        var moveDirection = entityManager.GetComponentData<MoveDirection>(requestEntity);
+
+        Assert.That(start.Owner, Is.EqualTo(actor));
+        Assert.That(start.Anchor, Is.EqualTo(actor));
+        Assert.That(RuntimeWorldEditorUtility.TryGetMoveCommandBinding(out var binding), Is.True);
+        Assert.That(start.DefinitionId.Value, Is.EqualTo(binding.DefinitionId.Value));
+        Assert.That(target.RequestTypeId.Value, Is.EqualTo(binding.RequestTypeId.Value));
+        Assert.That(target.Target, Is.EqualTo(actor));
+        Assert.That(moveDirection.Value, Is.EqualTo(direction));
     }
 
     private void RemoveAllPlayerControllerBodySources()

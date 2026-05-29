@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -55,16 +55,16 @@ public sealed class BehaviorConsequencePlanTests
         var conflictKeys = entityManager.GetBuffer<BehaviorPlanConflictKey>(request);
 
         Assert.That(plan.RequestId.LocalSequence, Is.EqualTo(requestId.LocalSequence));
-        Assert.That(plan.PlanKind, Is.EqualTo(BehaviorConsequencePlanKind.GridDisplacement));
+        Assert.That(plan.PlanKindId.Value, Is.EqualTo(BehaviorMovementGridPlanStaticIds.GridDisplacementPlan.Value));
         Assert.That(plan.Status, Is.EqualTo(BehaviorConsequencePlanStatus.Proposed));
         Assert.That(plan.Priority, Is.EqualTo(7));
         Assert.That(effect.Target, Is.EqualTo(target));
         Assert.That(effect.FromCell, Is.EqualTo(new int2(1, 1)));
         Assert.That(effect.ToCell, Is.EqualTo(new int2(2, 1)));
         Assert.That(conflictKeys.Length, Is.EqualTo(3));
-        Assert.That(conflictKeys[0].KeyKind, Is.EqualTo(BehaviorPlanConflictKeyKind.WriteGridPosition));
-        Assert.That(conflictKeys[1].KeyKind, Is.EqualTo(BehaviorPlanConflictKeyKind.OccupyGridCell));
-        Assert.That(conflictKeys[2].KeyKind, Is.EqualTo(BehaviorPlanConflictKeyKind.MoveTarget));
+        Assert.That(conflictKeys[0].KeyKindId.Value, Is.EqualTo(BehaviorMovementGridPlanStaticIds.WriteGridPositionKey.Value));
+        Assert.That(conflictKeys[1].KeyKindId.Value, Is.EqualTo(BehaviorMovementGridPlanStaticIds.OccupyGridCellKey.Value));
+        Assert.That(conflictKeys[2].KeyKindId.Value, Is.EqualTo(BehaviorMovementGridPlanStaticIds.MoveTargetKey.Value));
         Assert.That(conflictKeys[0].TargetEntity, Is.EqualTo(target));
         Assert.That(conflictKeys[1].TargetCell, Is.EqualTo(new int2(2, 1)));
         Assert.That(conflictKeys[2].TargetEntity, Is.EqualTo(target));
@@ -306,8 +306,8 @@ public sealed class BehaviorConsequencePlanTests
         RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceBlocked));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("ExternalGridBlocker"));
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
         Assert.That(entityManager.GetComponentData<GridPosition>(blocker).Value, Is.EqualTo(new int2(2, 0)));
@@ -327,8 +327,8 @@ public sealed class BehaviorConsequencePlanTests
         RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingDirection"));
     }
 
@@ -346,8 +346,8 @@ public sealed class BehaviorConsequencePlanTests
         RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingDirection"));
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorGridDisplacementEffect>(request), Is.False);
@@ -372,8 +372,8 @@ public sealed class BehaviorConsequencePlanTests
         RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingMemberGridPosition"));
     }
 
@@ -390,8 +390,8 @@ public sealed class BehaviorConsequencePlanTests
         var secondTarget = new Entity { Index = 202, Version = 1 };
         var firstPlanId = AddArbitrationInput(inputs, firstRequest, firstId, priority: 1, stableSortKey: 1);
         var secondPlanId = AddArbitrationInput(inputs, secondRequest, secondId, priority: 1, stableSortKey: 2);
-        AddArbitrationKey(conflictKeys, 0, firstPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, firstTarget, default);
-        AddArbitrationKey(conflictKeys, 1, secondPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, secondTarget, default);
+        AddArbitrationKey(conflictKeys, 0, firstPlanId, BehaviorMovementGridPlanStaticIds.WriteGridPositionKey, firstTarget, default);
+        AddArbitrationKey(conflictKeys, 1, secondPlanId, BehaviorMovementGridPlanStaticIds.WriteGridPositionKey, secondTarget, default);
 
         using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
 
@@ -410,16 +410,42 @@ public sealed class BehaviorConsequencePlanTests
         var target = new Entity { Index = 203, Version = 1 };
         var highPlanId = AddArbitrationInput(inputs, new Entity { Index = 103, Version = 1 }, highId, priority: 5, stableSortKey: 9);
         var lowPlanId = AddArbitrationInput(inputs, new Entity { Index = 104, Version = 1 }, lowId, priority: 1, stableSortKey: 1);
-        AddArbitrationKey(conflictKeys, 0, highPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, target, default);
-        AddArbitrationKey(conflictKeys, 1, lowPlanId, BehaviorPlanConflictKeyKind.WriteGridPosition, target, default);
+        AddArbitrationKey(conflictKeys, 0, highPlanId, BehaviorMovementGridPlanStaticIds.WriteGridPositionKey, target, default);
+        AddArbitrationKey(conflictKeys, 1, lowPlanId, BehaviorMovementGridPlanStaticIds.WriteGridPositionKey, target, default);
 
         using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
 
         Assert.That(decisions[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
         Assert.That(decisions[1].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
-        Assert.That(decisions[1].Detail.ConflictKind, Is.EqualTo(BehaviorPlanConflictKind.WriteGridPosition));
+        Assert.That(decisions[1].Detail.ConflictKind, Is.EqualTo(BehaviorPlanConflictKind.TargetEntity));
         Assert.That(decisions[1].Detail.ConflictingTarget, Is.EqualTo(target));
         Assert.That(decisions[1].Detail.PlanId.LocalSequence, Is.EqualTo(lowPlanId.LocalSequence));
+    }
+
+    [Test]
+    public void BehaviorConsequencePlan_ArbitrationKeysUseFactAndEffectIds()
+    {
+        using var inputs = new NativeList<BehaviorPlanArbitrationInput>(Allocator.Temp);
+        using var conflictKeys = new NativeList<BehaviorPlanArbitrationConflictKey>(Allocator.Temp);
+        var firstId = CreateRequestId(205);
+        var secondId = CreateRequestId(206);
+        var target = new Entity { Index = 303, Version = 1 };
+        var firstPlanId = AddArbitrationInput(inputs, new Entity { Index = 205, Version = 1 }, firstId, priority: 1, stableSortKey: 1);
+        var secondPlanId = AddArbitrationInput(inputs, new Entity { Index = 206, Version = 1 }, secondId, priority: 1, stableSortKey: 2);
+        AddArbitrationKey(conflictKeys, 0, firstPlanId, BehaviorMovementGridPlanStaticIds.WriteGridPositionKey, target, default);
+        AddArbitrationKey(
+            conflictKeys,
+            1,
+            secondPlanId,
+            BehaviorMovementGridPlanStaticIds.WriteGridPositionKey,
+            target,
+            default,
+            BehaviorMovementGridPlanStaticIds.MoveTargetEffect);
+
+        using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
+
+        Assert.That(decisions[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
+        Assert.That(decisions[1].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
     }
 
     [Test]
@@ -479,9 +505,9 @@ public sealed class BehaviorConsequencePlanTests
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(high)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(low)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(low);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Rejected));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.PlanRejected));
-        Assert.That(terminal.Detail.ToString().StartsWith("PlanConflict:WriteGridPosition"), Is.True);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.PlanRejected));
+        Assert.That(terminal.Detail.ToString().StartsWith("PlanConflict:TargetEntity"), Is.True);
     }
 
     [Test]
@@ -507,8 +533,8 @@ public sealed class BehaviorConsequencePlanTests
         arbitrationSystem.Update();
 
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(loser)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(loser).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PlanRejected));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PlanRejected));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(loser).ReasonId, Is.EqualTo(BehaviorResultReasons.PlanRejected));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(source).ReasonId, Is.EqualTo(BehaviorResultReasons.PlanRejected));
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }
 
@@ -529,8 +555,8 @@ public sealed class BehaviorConsequencePlanTests
         AddPlanSource(loser, loserPlanId, loserId, sourceId, source, BehaviorConsequencePlanSourceRole.Associated);
         entityManager.AddComponentData(source, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Failed,
-            Reason = BehaviorRequestTerminalReason.ResolverFailed,
+            ResultClassId = BehaviorResultClasses.Failed,
+            ReasonId = BehaviorResultReasons.ResolverFailed,
             Detail = new FixedString64Bytes("AlreadyTerminal"),
             ResultEmitted = 0,
             TerminalTick = 9
@@ -542,8 +568,8 @@ public sealed class BehaviorConsequencePlanTests
         arbitrationSystem.Update();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(source);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ResolverFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ResolverFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("AlreadyTerminal"));
     }
 
@@ -579,8 +605,8 @@ public sealed class BehaviorConsequencePlanTests
         var secondPlanId = AddPlan(second, secondId, BehaviorConsequencePlanStatus.Proposed, priority: 1, stableSortKey: 1);
         AddEffect(first, firstPlanId, target, new int2(0, 0), new int2(1, 0), addKeys: false);
         AddEffect(second, secondPlanId, target, new int2(2, 0), new int2(3, 0), addKeys: false);
-        AddConflictKey(first, firstPlanId, BehaviorPlanConflictKeyKind.MoveTarget, target, default);
-        AddConflictKey(second, secondPlanId, BehaviorPlanConflictKeyKind.MoveTarget, target, default);
+        AddConflictKey(first, firstPlanId, BehaviorMovementGridPlanStaticIds.MoveTargetKey, target, default);
+        AddConflictKey(second, secondPlanId, BehaviorMovementGridPlanStaticIds.MoveTargetKey, target, default);
         entityManager.AddComponentData(first, new BehaviorConsequencePlanGenerated { Tick = 10 });
         entityManager.AddComponentData(second, new BehaviorConsequencePlanGenerated { Tick = 10 });
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -589,7 +615,7 @@ public sealed class BehaviorConsequencePlanTests
 
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(first)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(second)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(second).Detail.ToString().StartsWith("PlanConflict:MoveTarget"), Is.True);
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(second).Detail.ToString().StartsWith("PlanConflict:TargetEntity"), Is.True);
     }
 
     [Test]
@@ -660,8 +686,8 @@ public sealed class BehaviorConsequencePlanTests
         arbitrationSystem.Update();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Rejected));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.PlanRejected));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.PlanRejected));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("PlanConflict:Request"));
     }
 
@@ -685,7 +711,7 @@ public sealed class BehaviorConsequencePlanTests
 
         var result = GetSingleBehaviorResult();
         Assert.That(result.RequestId.LocalSequence, Is.EqualTo(loserId.LocalSequence));
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Rejected));
+        Assert.That(result.ClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(loser).ResultEmitted, Is.EqualTo((byte)1));
     }
 
@@ -709,7 +735,7 @@ public sealed class BehaviorConsequencePlanTests
 
         Assert.That(entityManager.GetComponentData<GridPosition>(first).Value, Is.EqualTo(new int2(1, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(second).Value, Is.EqualTo(new int2(2, 0)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
     }
 
     [Test]
@@ -845,7 +871,7 @@ public sealed class BehaviorConsequencePlanTests
         {
             PlanId = planId,
             RequestId = requestId,
-            PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
+            PlanKindId = BehaviorMovementGridPlanStaticIds.GridDisplacementPlan,
             Status = status,
             Priority = priority,
             CreatedTick = 10,
@@ -882,16 +908,16 @@ public sealed class BehaviorConsequencePlanTests
         if (addKeys)
         {
             var conflictKeys = entityManager.GetBuffer<BehaviorPlanConflictKey>(request);
-            AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.WriteGridPosition, target, default);
-            AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.OccupyGridCell, Entity.Null, toCell);
-            AddConflictKey(conflictKeys, planId, BehaviorPlanConflictKeyKind.MoveTarget, target, default);
+            AddConflictKey(conflictKeys, planId, BehaviorMovementGridPlanStaticIds.WriteGridPositionKey, target, default);
+            AddConflictKey(conflictKeys, planId, BehaviorMovementGridPlanStaticIds.OccupyGridCellKey, Entity.Null, toCell);
+            AddConflictKey(conflictKeys, planId, BehaviorMovementGridPlanStaticIds.MoveTargetKey, target, default);
         }
     }
 
     private void AddConflictKey(
         Entity request,
         BehaviorConsequencePlanId planId,
-        BehaviorPlanConflictKeyKind kind,
+        BehaviorPlanConflictKeyKindId kind,
         Entity target,
         int2 cell)
     {
@@ -925,7 +951,7 @@ public sealed class BehaviorConsequencePlanTests
     private static void AddConflictKey(
         DynamicBuffer<BehaviorPlanConflictKey> conflictKeys,
         BehaviorConsequencePlanId planId,
-        BehaviorPlanConflictKeyKind kind,
+        BehaviorPlanConflictKeyKindId kind,
         Entity target,
         int2 cell)
     {
@@ -933,7 +959,9 @@ public sealed class BehaviorConsequencePlanTests
         {
             PlanId = planId,
             RequestId = planId.RequestId,
-            KeyKind = kind,
+            KeyKindId = kind,
+            FactKindId = BehaviorMovementGridPlanStaticIds.GridPositionFact,
+            EffectKindId = ToEffectKind(kind),
             TargetEntity = target,
             TargetCell = cell
         });
@@ -968,18 +996,52 @@ public sealed class BehaviorConsequencePlanTests
         NativeList<BehaviorPlanArbitrationConflictKey> conflictKeys,
         int inputIndex,
         BehaviorConsequencePlanId planId,
-        BehaviorPlanConflictKeyKind kind,
+        BehaviorPlanConflictKeyKindId kind,
         Entity target,
         int2 cell)
+    {
+        AddArbitrationKey(conflictKeys, inputIndex, planId, kind, target, cell, ToEffectKind(kind));
+    }
+
+    private static void AddArbitrationKey(
+        NativeList<BehaviorPlanArbitrationConflictKey> conflictKeys,
+        int inputIndex,
+        BehaviorConsequencePlanId planId,
+        BehaviorPlanConflictKeyKindId kind,
+        Entity target,
+        int2 cell,
+        BehaviorFinalEffectKindId effectKindId)
     {
         conflictKeys.Add(new BehaviorPlanArbitrationConflictKey
         {
             InputIndex = inputIndex,
             PlanId = planId,
-            KeyKind = kind,
+            KeyKindId = kind,
+            FactKindId = BehaviorMovementGridPlanStaticIds.GridPositionFact,
+            EffectKindId = effectKindId,
             TargetEntity = target,
             TargetCell = cell
         });
+    }
+
+    private static BehaviorFinalEffectKindId ToEffectKind(BehaviorPlanConflictKeyKindId kind)
+    {
+        if (kind.Value == BehaviorMovementGridPlanStaticIds.WriteGridPositionKey.Value)
+        {
+            return BehaviorMovementGridPlanStaticIds.WriteGridPositionEffect;
+        }
+
+        if (kind.Value == BehaviorMovementGridPlanStaticIds.OccupyGridCellKey.Value)
+        {
+            return BehaviorMovementGridPlanStaticIds.OccupyGridCellEffect;
+        }
+
+        if (kind.Value == BehaviorMovementGridPlanStaticIds.MoveTargetKey.Value)
+        {
+            return BehaviorMovementGridPlanStaticIds.MoveTargetEffect;
+        }
+
+        return default;
     }
 
     private void EnsureEffectBuffer(Entity request)
@@ -1073,3 +1135,5 @@ public sealed class BehaviorConsequencePlanTests
         };
     }
 }
+
+

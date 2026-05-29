@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 
 [UpdateInGroup(typeof(BehaviorRequestGateSystemGroup))]
@@ -62,8 +62,8 @@ public partial class BehaviorRequestTagGateSystem : SystemBase
                     tick,
                     BehaviorTraceStage.RequestGate,
                     BehaviorTraceKind.Blocked,
-                    BehaviorResultKind.Blocked,
-                    BehaviorRequestTerminalReason.TagBlocked,
+                    BehaviorResultClasses.Blocked,
+                    BehaviorResultReasons.TagBlocked,
                     detail);
             }
         }

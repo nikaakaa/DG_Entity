@@ -1,0 +1,47 @@
+[
+  {
+    "behaviorId": "尝试移动",
+    "fromStepIndex": 1,
+    "resultClassId": "Succeeded",
+    "reasonMatchMode": "Any",
+    "reasonId": "",
+    "nextStepIndex": 2,
+    "desc": "Move 成功则结束"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "fromStepIndex": 1,
+    "resultClassId": "Succeeded",
+    "reasonMatchMode": "Exact",
+    "reasonId": "推动请求已创建",
+    "nextStepIndex": 2,
+    "desc": "Move 已派生 Push request 时结束"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "fromStepIndex": 1,
+    "resultClassId": "Blocked",
+    "reasonMatchMode": "Exact",
+    "reasonId": "后果阻塞",
+    "nextStepIndex": 3,
+    "desc": "被可推动对象阻挡则发 Push request"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "fromStepIndex": 1,
+    "resultClassId": "Rejected",
+    "reasonMatchMode": "Any",
+    "reasonId": "",
+    "nextStepIndex": 4,
+    "desc": "Move 被拒绝则失败"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "fromStepIndex": 1,
+    "resultClassId": "Failed",
+    "reasonMatchMode": "Any",
+    "reasonId": "",
+    "nextStepIndex": 4,
+    "desc": "Move 失败则失败"
+  }
+]

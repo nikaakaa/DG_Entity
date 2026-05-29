@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Core;
 using Unity.Entities;
@@ -254,6 +254,24 @@ public sealed class PresentationBodyAnimationTests
     }
 
     [Test]
+    public void Bridge_TraceDisabledStillProjectsTranslateCue()
+    {
+        CreateTimingConfig();
+        var request = CreateCommittedRequest(8, out var first, out var second);
+        CreatePresentation(first, new int2(0, 0));
+        CreatePresentation(second, new int2(1, 0));
+        var settings = entityManager.CreateEntity();
+        entityManager.AddComponentData(settings, new BehaviorTraceSettings { Enabled = 0 });
+
+        SetTick(8, TickPipelineFlags.Commit);
+        bridgeSystem.Update();
+
+        Assert.That(Count<PresentationBodyMotionCue>(), Is.EqualTo(1));
+        Assert.That(GetSingle<PresentationBodyMotionCue>().MotionKind, Is.EqualTo(PresentationBodyMotionKind.Translate));
+        Assert.That(entityManager.HasBuffer<BehaviorTraceRecord>(request), Is.False);
+    }
+
+    [Test]
     public void Bridge_BlockedObstacleProjectsReboundCue()
     {
         CreateTimingConfig();
@@ -463,7 +481,7 @@ public sealed class PresentationBodyAnimationTests
         {
             PlanId = planId,
             RequestId = requestId,
-            PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
+            PlanKindId = BehaviorMovementGridPlanStaticIds.GridDisplacementPlan,
             Status = BehaviorConsequencePlanStatus.Applied,
             CreatedTick = tick
         });
@@ -601,3 +619,4 @@ public sealed class PresentationBodyAnimationTests
         Assert.That(actual.w, Is.EqualTo(expected.w).Within(Tolerance));
     }
 }
+

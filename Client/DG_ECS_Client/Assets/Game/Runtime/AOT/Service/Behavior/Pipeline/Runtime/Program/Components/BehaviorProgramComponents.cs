@@ -1,4 +1,4 @@
-using Unity.Entities;
+﻿using Unity.Entities;
 
 public enum BehaviorStepAdvanceMode : byte
 {
@@ -27,6 +27,11 @@ public enum BehaviorResultReasonMatchMode : byte
 public struct BehaviorDefinitionRef : IComponentData
 {
     public Entity Definition;
+}
+
+public struct BehaviorDefinitionId : IComponentData
+{
+    public ulong Value;
 }
 
 public struct BehaviorRequestSequence : IComponentData
@@ -61,17 +66,17 @@ public struct BehaviorStep : IBufferElementData
 public struct BehaviorResultTransition : IBufferElementData
 {
     public int FromStepIndex;
-    public BehaviorResultKind ResultKind;
+    public BehaviorResultClassId ResultClassId;
     public BehaviorResultReasonMatchMode ReasonMatchMode;
-    public uint ReasonId;
+    public BehaviorResultReasonId ReasonId;
     public int NextStepIndex;
 }
 
 public struct BehaviorLastResult : IComponentData
 {
     public BehaviorRequestId RequestId;
-    public BehaviorResultKind Kind;
-    public uint ReasonId;
+    public BehaviorResultClassId ClassId;
+    public BehaviorResultReasonId ReasonId;
     public uint Tick;
 }
 

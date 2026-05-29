@@ -274,16 +274,18 @@ Behavior Request Core SHALL contain only generic request envelope, request decla
 - **AND** it does not produce movement contributions, consequence plans, request results, or authoritative facts
 
 ### Requirement: Behavior Pipeline And Module Ownership
-Behavior Service SHALL use `Pipeline` folders for stable stage contracts and `Modules` folders for concrete behavior-family adapters. Concrete modules may attach systems to approved pipeline stages, but they SHALL NOT own private behavior pipelines or bypass shared authority boundaries.
+Behavior Service SHALL use `Pipeline` folders for stable stage contracts and `Modules` folders for concrete behavior-family adapters. Concrete modules may attach systems to approved pipeline stages, but they SHALL NOT own private behavior pipelines or bypass shared authority boundaries. Stable Pipeline code SHALL NOT depend on concrete behavior-family request ids, typed business inputs, input transfer components, or module-owned static ids such as MovePush, Rotate, Rope, Movement, RigidBody, or future module-specific contracts.
 
 #### Scenario: Pipeline owns stable stage contracts
 - **WHEN** code defines standard runtime, request, resolver, claim, plan, commit, or result lifecycle contracts
 - **THEN** it lives under `Service/Behavior/Pipeline`
 - **AND** it does not depend on concrete module types such as MovePush request ids
+- **AND** it does not depend on future Rotate / Rope request ids or typed business inputs
+- **AND** it does not copy concrete typed runtime inputs such as `MoveDirection`
 
 #### Scenario: Modules own concrete adapters
-- **WHEN** a concrete behavior family defines behavior-specific request ids, typed request inputs, contribution producers, outcome handlers, or debug helpers
-- **THEN** that code lives under `Service/Behavior/Modules/<Family>`
+- **WHEN** a concrete behavior family defines behavior-specific request ids, typed request inputs, input transfer adapters, contribution producers, outcome handlers, or debug helpers
+- **THEN** that code lives under `Service/Behavior/Modules/<Family>` or another approved module-owned boundary
 - **AND** it connects to the shared pipeline through approved component contracts and system groups
 
 #### Scenario: Module stage folders are local adapters
@@ -296,8 +298,18 @@ Behavior Service SHALL use `Pipeline` folders for stable stage contracts and `Mo
 - **THEN** shared Commit and request-result lifecycle systems process the final authority write and result emission
 - **AND** the module does not create `BehaviorResult` directly
 
+#### Scenario: Future modules do not modify primary stage order
+- **WHEN** a future Rotate, Rope, Pull, Constraint, or other behavior-family module is added
+- **THEN** it adds concrete adapter systems under approved module folders
+- **AND** it does not modify the primary Behavior Service stage order unless a separate approved OpenSpec change changes the pipeline itself
+
+#### Scenario: Static id ownership follows modules
+- **WHEN** a concrete input slot, resolver contract, result reason, plan effect, or conflict key belongs to a behavior family
+- **THEN** its named constant or generated lookup is owned by that module or generated static config
+- **AND** stable Pipeline / Core static id containers do not become central stores for concrete module business ids
+
 ### Requirement: Consequence Modules Use ECS Data Contracts
-Concrete Behavior modules SHALL attach to Consequence Resolve through ECS component and buffer contracts, concrete systems, closed generic systems, approved system groups, and optional compile-time generated static catalogs rather than through runtime mutable handler registries, runtime reflection scans, hidden queues, or object references.
+Concrete Behavior modules SHALL attach to Consequence Resolve through ECS component and buffer contracts, concrete systems, closed generic systems, approved system groups, optional reusable contract writers, and optional compile-time generated static catalogs rather than through runtime mutable handler registries, runtime reflection scans, hidden queues, or object references.
 
 #### Scenario: Module extension uses concrete ECS system
 - **WHEN** a new concrete behavior-family module is added to Consequence Resolve
@@ -321,6 +333,12 @@ Concrete Behavior modules SHALL attach to Consequence Resolve through ECS compon
 - **WHEN** a concrete module contains folders such as `Request`, `Consequence`, or `Presentation`
 - **THEN** those folders describe adapters into shared pipeline stages
 - **AND** they do not define a private behavior pipeline or private commit path
+
+#### Scenario: Reusable contract writer is non-authoritative
+- **WHEN** a module uses a shared writer helper to add standard resolver or consequence contract markers
+- **THEN** the helper writes only the approved contract components for that seam
+- **AND** the helper does not inspect concrete request type ids
+- **AND** the helper does not write authority facts, resolver output, plan status, terminal result, or `BehaviorResult`
 
 ### Requirement: Consequence Module Contract Regression Tests
 Behavior Service modularization SHALL include EditMode regression tests that prove Consequence modules can extend behavior through approved inputs and outputs without bypassing shared authority boundaries.
@@ -357,4 +375,77 @@ Behavior Service folders and Path documents SHALL name modules by their approved
 - **WHEN** future GE / Effect support is reserved in documentation
 - **THEN** the reservation does not create runtime effect facts, modifier application, duration ticking, empty Effect module folders, or authoritative tag / attribute writes
 - **AND** implementation of GE behavior requires a separate approved OpenSpec change
+
+### Requirement: Request Declaration Config Boundary
+Behavior Service SHALL allow request declaration semantics to be driven by approved request configuration or generated catalogs, but those semantics SHALL be applied only in the request declaration stage. Runtime core SHALL emit only request envelopes, and concrete resolver, claim, policy, typed input, and module adapter setup SHALL remain outside Runtime core.
+
+#### Scenario: Config maps request type to declarations
+- **GIVEN** an approved request declaration configuration maps a `RequestTypeId` to resolver strategy, scope, claim, policy, or typed module input declarations
+- **WHEN** request declaration systems process an eligible request of that type
+- **THEN** they may add the configured declaration components
+- **AND** they run inside the approved request declaration stage
+- **AND** Runtime core does not need to know the concrete declaration mapping
+
+#### Scenario: Declaration config does not execute modules
+- **GIVEN** a request declaration configuration exists for a request type
+- **WHEN** the declaration stage applies it
+- **THEN** it does not resolve targets
+- **AND** it does not create movement contributions
+- **AND** it does not create consequence plans
+- **AND** it does not create downstream requests
+- **AND** it does not create `BehaviorResult`
+- **AND** it does not write authoritative world facts
+
+#### Scenario: Config catalog is not runtime handler registry
+- **WHEN** request declaration configuration is implemented
+- **THEN** it does not introduce a runtime mutable handler registry
+- **AND** it does not rely on runtime reflection scans to execute modules
+- **AND** it does not create hidden queues or an EventBus
+- **AND** module execution still occurs through approved ECS systems and system groups
+
+#### Scenario: First version declaration config scope is narrow
+- **WHEN** the first request declaration configuration slice is implemented
+- **THEN** it covers resolver strategy, resolver scope, and typed movement or module adapter input declarations
+- **AND** it does not configure claim resources, tag policy, cooldown, cost, or interrupt policy in the same slice
+- **AND** those policy and resource concerns require later approved expansion
+
+### Requirement: Behavior Config Does Not Collapse Module Boundaries
+Behavior configuration SHALL describe which request or module input is desired, but concrete modules SHALL remain responsible for converting approved inputs into module-specific reducer inputs, outcomes, downstream requests, terminal states, or final plan effects through ECS component contracts.
+
+#### Scenario: Config selects request not concrete execution path
+- **GIVEN** a behavior configuration step selects a request type
+- **WHEN** the request reaches Behavior Service stages
+- **THEN** concrete module adapter systems decide whether they support that request through approved component contracts
+- **AND** the behavior configuration does not call module systems directly
+- **AND** the behavior configuration does not bypass request gate, declaration, resolver, consequence, plan, commit, or result lifecycle
+
+#### Scenario: Module adapter remains concrete ECS system
+- **WHEN** a configured request type needs Move, Push, Rotate, Rope, Damage, Tag, Relation, or another behavior-family implementation
+- **THEN** that implementation is provided by concrete ECS systems or approved closed generic systems in module folders
+- **AND** shared Runtime, Plan Arbitration, Commit, and Result Lifecycle systems do not become aware of concrete module names
+
+#### Scenario: Config cannot write authority through adapter
+- **WHEN** a module adapter consumes configured request data
+- **THEN** it may write only approved request declaration data, typed reducer inputs, typed outcomes, final plan data, downstream requests, terminal state, or Trace according to its stage
+- **AND** it does not write authoritative world facts unless a separate approved Commit boundary owns that fact
+
+### Requirement: Behavior Hot Path Burst-friendly Boundary
+
+Behavior Service modules MAY introduce Burst-friendly deciders or jobs behind existing ECS component contracts and system group stages. These deciders or jobs SHALL NOT become new runtime module registries, private pipelines, or authority owners.
+
+#### Scenario: Decider sits behind component contract
+- **WHEN** a Behavior module needs Burst-friendly logic
+- **THEN** collect stage reads approved ECS components and buffers into unmanaged inputs
+- **AND** the decider or job consumes those inputs behind the existing module contract
+- **AND** shared Runtime, Resolver, Claim, Plan Arbitration, Commit, and Result Lifecycle systems do not need runtime knowledge of the decider type
+
+#### Scenario: Decider does not own side effects
+- **WHEN** a Burst-friendly decider produces output
+- **THEN** existing ECS systems apply that output through approved buffers, components, terminal writer, plan writer, or Trace writer
+- **AND** the decider does not create `BehaviorResult`, write authority facts, or invoke EntityLifecycle
+
+#### Scenario: No private scheduler is introduced
+- **WHEN** Burst-friendly hot paths are implemented
+- **THEN** they use Unity DOTS / Burst / Jobs patterns inside approved system updates
+- **AND** they do not introduce a custom gameplay scheduler, hidden singleton queue, runtime reflection scan, or EventBus
 

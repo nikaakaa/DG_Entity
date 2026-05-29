@@ -1,10 +1,12 @@
 using NUnit.Framework;
+using System.IO;
 using Unity.Collections;
 using Unity.Entities;
 
 public sealed class BehaviorProgramRuntimeFoundationTests
 {
     private static readonly BehaviorRequestTypeId TestRequestType = new BehaviorRequestTypeId { Value = 1 };
+    private ulong nextDefinitionId = 900000;
 
     private World world;
     private EntityManager entityManager;
@@ -12,6 +14,8 @@ public sealed class BehaviorProgramRuntimeFoundationTests
     private BehaviorControlRequestSystem controlSystem;
     private BehaviorResultResolveSystem resultSystem;
     private BehaviorProgramRuntimeAdvanceSystem advanceSystem;
+    private BehaviorMovePushStartInputTransferSystem movePushStartInputTransferSystem;
+    private BehaviorMovePushRequestInputTransferSystem movePushRequestInputTransferSystem;
 
     [SetUp]
     public void SetUp()
@@ -22,6 +26,9 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         controlSystem = world.CreateSystemManaged<BehaviorControlRequestSystem>();
         resultSystem = world.CreateSystemManaged<BehaviorResultResolveSystem>();
         advanceSystem = world.CreateSystemManaged<BehaviorProgramRuntimeAdvanceSystem>();
+        movePushStartInputTransferSystem = world.CreateSystemManaged<BehaviorMovePushStartInputTransferSystem>();
+        movePushRequestInputTransferSystem = world.CreateSystemManaged<BehaviorMovePushRequestInputTransferSystem>();
+        nextDefinitionId = 900000;
     }
 
     [TearDown]
@@ -173,6 +180,52 @@ public sealed class BehaviorProgramRuntimeFoundationTests
     }
 
     [Test]
+    public void BehaviorProgramRuntime_StartRequestUsesDefinitionId()
+    {
+        var owner = entityManager.CreateEntity();
+        var definition = CreateDefinition(new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.Finish });
+        var definitionId = entityManager.GetComponentData<BehaviorDefinitionId>(definition);
+
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorStartRequest
+        {
+            Owner = owner,
+            Anchor = owner,
+            RuntimeId = new BehaviorRuntimeId { Value = 100 },
+            DefinitionId = definitionId
+        });
+        SetTick(0, TickPipelineFlags.BehaviorVm);
+        startSystem.Update();
+
+        var runtime = FindRuntime(100);
+
+        Assert.That(entityManager.GetComponentData<BehaviorDefinitionRef>(runtime).Definition, Is.EqualTo(definition));
+        Assert.That(entityManager.GetBuffer<BehaviorStackFrame>(runtime)[0].Program, Is.EqualTo(definition));
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_UnknownDefinitionIdDoesNotCreateRuntime()
+    {
+        var owner = entityManager.CreateEntity();
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorStartRequest
+        {
+            Owner = owner,
+            Anchor = owner,
+            RuntimeId = new BehaviorRuntimeId { Value = 101 },
+            DefinitionId = new BehaviorDefinitionId { Value = 999999 }
+        });
+        SetTick(0, TickPipelineFlags.BehaviorVm);
+
+        startSystem.Update();
+
+        Assert.That(Count<BehaviorRuntime>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
     public void BehaviorProgramRuntime_RequestIdUsesRuntimeLocalSequence()
     {
         var runtime = CreateRuntime(
@@ -223,6 +276,408 @@ public sealed class BehaviorProgramRuntimeFoundationTests
     }
 
     [Test]
+    public void BehaviorDefinitionConfigWriter_CreatesRuntimeDefinitionFromGeneratedData()
+    {
+        using var steps = new NativeArray<BehaviorStep>(
+            new[]
+            {
+                new BehaviorStep
+                {
+                    AdvanceMode = BehaviorStepAdvanceMode.WaitRequest,
+                    RequestTypeId = TestRequestType
+                },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.BranchOnLastResult },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.Finish },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.Fail }
+            },
+            Allocator.Temp);
+        using var transitions = new NativeArray<BehaviorResultTransition>(
+            new[]
+            {
+                new BehaviorResultTransition
+                {
+                    FromStepIndex = 1,
+                    ResultClassId = BehaviorResultClasses.Succeeded,
+                    ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
+                    NextStepIndex = 2
+                },
+                new BehaviorResultTransition
+                {
+                    FromStepIndex = 1,
+                    ResultClassId = BehaviorResultClasses.Failed,
+                    ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
+                    NextStepIndex = 3
+                }
+            },
+            Allocator.Temp);
+        using var diagnostics = new NativeList<BehaviorDefinitionValidationDiagnostic>(Allocator.Temp);
+
+        var result = BehaviorDefinitionConfigWriter.CreateDefinition(
+            entityManager,
+            steps,
+            transitions,
+            16,
+            diagnostics);
+
+        Assert.That(result.DiagnosticCount, Is.EqualTo(0));
+        Assert.That(entityManager.HasComponent<BehaviorDefinition>(result.Definition), Is.True);
+        Assert.That(entityManager.GetBuffer<BehaviorStep>(result.Definition).Length, Is.EqualTo(4));
+        Assert.That(entityManager.GetBuffer<BehaviorResultTransition>(result.Definition).Length, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void BehaviorDefinitionConfigWriter_ValidationReportsInvalidTargetsWithoutRuntimeWork()
+    {
+        using var steps = new NativeArray<BehaviorStep>(
+            new[]
+            {
+                new BehaviorStep
+                {
+                    AdvanceMode = BehaviorStepAdvanceMode.Jump,
+                    TargetStepIndex = 9
+                },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.BranchOnLastResult }
+            },
+            Allocator.Temp);
+        using var transitions = new NativeArray<BehaviorResultTransition>(
+            new[]
+            {
+                new BehaviorResultTransition
+                {
+                    FromStepIndex = 1,
+                    ResultClassId = BehaviorResultClasses.Succeeded,
+                    ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
+                    NextStepIndex = 8
+                }
+            },
+            Allocator.Temp);
+        using var diagnostics = new NativeList<BehaviorDefinitionValidationDiagnostic>(Allocator.Temp);
+
+        BehaviorDefinitionConfigWriter.CreateDefinition(entityManager, steps, transitions, 16, diagnostics);
+
+        AssertHasDiagnostic(diagnostics, BehaviorDefinitionValidationCode.JumpTargetOutOfRange);
+        AssertHasDiagnostic(diagnostics, BehaviorDefinitionValidationCode.TransitionNextStepOutOfRange);
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_ConfiguredDefinitionEmitsEnvelopeAndDoesNotWriteAuthorityFacts()
+    {
+        using var steps = new NativeArray<BehaviorStep>(
+            new[]
+            {
+                new BehaviorStep
+                {
+                    AdvanceMode = BehaviorStepAdvanceMode.WaitRequest,
+                    RequestTypeId = TestRequestType,
+                    ResultContinuationDelayTicks = 0
+                },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.BranchOnLastResult },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.Finish },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.Fail }
+            },
+            Allocator.Temp);
+        using var transitions = new NativeArray<BehaviorResultTransition>(
+            new[]
+            {
+                new BehaviorResultTransition
+                {
+                    FromStepIndex = 1,
+                    ResultClassId = BehaviorResultClasses.Succeeded,
+                    ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
+                    NextStepIndex = 2
+                },
+                new BehaviorResultTransition
+                {
+                    FromStepIndex = 1,
+                    ResultClassId = BehaviorResultClasses.Failed,
+                    ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
+                    NextStepIndex = 3
+                }
+            },
+            Allocator.Temp);
+        using var diagnostics = new NativeList<BehaviorDefinitionValidationDiagnostic>(Allocator.Temp);
+        var definition = BehaviorDefinitionConfigWriter.CreateDefinition(
+            entityManager,
+            steps,
+            transitions,
+            16,
+            diagnostics).Definition;
+        var runtime = CreateRuntime(definition, 7);
+        SetTick(3, TickPipelineFlags.BehaviorVm);
+
+        advanceSystem.Update();
+
+        var request = GetSingleBehaviorRequest();
+        Assert.That(request.RequestTypeId.Value, Is.EqualTo(TestRequestType.Value));
+        Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.WaitingForRequest));
+        AssertWorldFactsAreEmpty();
+
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Succeeded);
+        resultSystem.Update();
+        advanceSystem.Update();
+
+        Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.Finished));
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_GeneratedDefinitionBootstrapCreatesRuntimeDefinitions()
+    {
+        var bootstrapSystem = world.CreateSystemManaged<BehaviorGeneratedDefinitionBootstrapSystem>();
+        SetTick(3, TickPipelineFlags.BehaviorVm);
+
+        bootstrapSystem.Update();
+
+        var definition = FindDefinition(new BehaviorDefinitionId { Value = 3001 });
+
+        Assert.That(definition, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetBuffer<BehaviorStep>(definition).Length, Is.EqualTo(5));
+        Assert.That(entityManager.GetBuffer<BehaviorResultTransition>(definition).Length, Is.EqualTo(5));
+        Assert.That(entityManager.HasBuffer<BehaviorGeneratedDefinitionValidationDiagnostic>(definition), Is.False);
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_GeneratedDefinitionStartsByIdAndEmitsEnvelopeOnly()
+    {
+        var bootstrapSystem = world.CreateSystemManaged<BehaviorGeneratedDefinitionBootstrapSystem>();
+        var owner = entityManager.CreateEntity();
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorStartRequest
+        {
+            Owner = owner,
+            Anchor = owner,
+            RuntimeId = new BehaviorRuntimeId { Value = 3001 },
+            DefinitionId = new BehaviorDefinitionId { Value = 3001 }
+        });
+        SetTick(4, TickPipelineFlags.BehaviorVm);
+
+        bootstrapSystem.Update();
+        startSystem.Update();
+        advanceSystem.Update();
+
+        var runtime = FindRuntime(3001);
+        var behaviorRequest = GetSingleBehaviorRequest();
+
+        Assert.That(entityManager.GetComponentData<BehaviorDefinitionRef>(runtime).Definition, Is.EqualTo(FindDefinition(new BehaviorDefinitionId { Value = 3001 })));
+        Assert.That(behaviorRequest.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.WaitingForRequest));
+        Assert.That(Count<BehaviorResolveResult>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorMovementContribution>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorConsequencePlan>(), Is.EqualTo(0));
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_GeneratedMoveTransfersRuntimeInputEquivalentToOldMoveEntry()
+    {
+        var bootstrapSystem = world.CreateSystemManaged<BehaviorGeneratedDefinitionBootstrapSystem>();
+        var actor = entityManager.CreateEntity();
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorStartRequest
+        {
+            Owner = actor,
+            Anchor = actor,
+            RuntimeId = new BehaviorRuntimeId { Value = 3101 },
+            DefinitionId = new BehaviorDefinitionId { Value = 3001 }
+        });
+        entityManager.AddComponentData(request, new BehaviorRuntimeRequestInputTarget
+        {
+            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
+            Target = actor
+        });
+        entityManager.AddComponentData(request, new MoveDirection { Value = GridDirection.Right });
+        SetTick(4, TickPipelineFlags.BehaviorVm);
+
+        bootstrapSystem.Update();
+        startSystem.Update();
+        movePushStartInputTransferSystem.Update();
+        advanceSystem.Update();
+        movePushRequestInputTransferSystem.Update();
+
+        var behaviorRequestEntity = GetSingleBehaviorRequestEntity();
+        var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(behaviorRequestEntity);
+
+        Assert.That(behaviorRequest.Actor, Is.EqualTo(actor));
+        Assert.That(behaviorRequest.Target, Is.EqualTo(actor));
+        Assert.That(behaviorRequest.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        Assert.That(behaviorRequest.Priority, Is.EqualTo(1));
+        Assert.That(entityManager.HasComponent<MoveDirection>(behaviorRequestEntity), Is.True);
+        Assert.That(entityManager.GetComponentData<MoveDirection>(behaviorRequestEntity).Value, Is.EqualTo(GridDirection.Right));
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_HotPathDoesNotReferenceMoveDirection()
+    {
+        var transferText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorRuntimeRequestInputTransfer.cs");
+        var advanceText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs");
+        var combined = transferText + advanceText;
+
+        Assert.That(combined, Does.Not.Contain("MoveDirection"));
+        Assert.That(combined, Does.Not.Contain("BehaviorPushRequestInput"));
+        Assert.That(combined, Does.Not.Contain("BehaviorGridDisplacementInput"));
+        Assert.That(combined, Does.Not.Contain("BehaviorMovementContribution"));
+        Assert.That(combined, Does.Not.Contain("BehaviorGridDisplacementEffect"));
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_DoesNotTransferMoveInputToOtherRequestTypes()
+    {
+        var definition = CreateDefinition(
+            new BehaviorStep
+            {
+                AdvanceMode = BehaviorStepAdvanceMode.WaitRequest,
+                RequestTypeId = new BehaviorRequestTypeId { Value = 9901 }
+            });
+        var owner = entityManager.CreateEntity();
+        var startRequest = entityManager.CreateEntity();
+        entityManager.AddComponentData(startRequest, new BehaviorStartRequest
+        {
+            Owner = owner,
+            Anchor = owner,
+            RuntimeId = new BehaviorRuntimeId { Value = 3102 },
+            DefinitionId = entityManager.GetComponentData<BehaviorDefinitionId>(definition)
+        });
+        entityManager.AddComponentData(startRequest, new BehaviorRuntimeRequestInputTarget
+        {
+            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
+            Target = owner
+        });
+        entityManager.AddComponentData(startRequest, new MoveDirection { Value = GridDirection.Right });
+        SetTick(4, TickPipelineFlags.BehaviorVm);
+
+        startSystem.Update();
+        movePushStartInputTransferSystem.Update();
+        advanceSystem.Update();
+        movePushRequestInputTransferSystem.Update();
+
+        var behaviorRequestEntity = GetSingleBehaviorRequestEntity();
+        var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(behaviorRequestEntity);
+
+        Assert.That(behaviorRequest.RequestTypeId.Value, Is.EqualTo(9901));
+        Assert.That(behaviorRequest.Target, Is.EqualTo(Entity.Null));
+        Assert.That(entityManager.HasComponent<MoveDirection>(behaviorRequestEntity), Is.False);
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_GeneratedDefinitionBranchesExactAndAnyReasons()
+    {
+        var bootstrapSystem = world.CreateSystemManaged<BehaviorGeneratedDefinitionBootstrapSystem>();
+        var owner = entityManager.CreateEntity();
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorStartRequest
+        {
+            Owner = owner,
+            Anchor = owner,
+            RuntimeId = new BehaviorRuntimeId { Value = 3002 },
+            DefinitionId = new BehaviorDefinitionId { Value = 3001 }
+        });
+        SetTick(5, TickPipelineFlags.BehaviorVm);
+
+        bootstrapSystem.Update();
+        startSystem.Update();
+        advanceSystem.Update();
+
+        var runtime = FindRuntime(3002);
+        CreateResult(
+            entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId,
+            BehaviorResultClasses.Blocked,
+            BehaviorResultReasons.ConsequenceBlocked);
+        resultSystem.Update();
+        advanceSystem.Update();
+
+        Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.WaitingForRequest));
+        Assert.That(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId.LocalSequence, Is.EqualTo(1));
+        Assert.That(GetLatestBehaviorRequest().RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Push));
+
+        CreateResult(
+            entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId,
+            BehaviorResultClasses.Rejected,
+            new BehaviorResultReasonId { Value = 222 });
+        resultSystem.Update();
+        advanceSystem.Update();
+
+        Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.Failed));
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_GeneratedDefinitionCatalogStaysOutOfPipeline()
+    {
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedDefinitionCatalog.cs"), Is.True);
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedCommandBindingCatalog.cs"), Is.True);
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Systems/BehaviorGeneratedDefinitionBootstrapSystem.cs"), Is.True);
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Generated/BehaviorGeneratedDefinitionCatalog.cs"), Is.False);
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Generated/BehaviorGeneratedCommandBindingCatalog.cs"), Is.False);
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_HotPathDoesNotReadSourceConfigOrMovementInternals()
+    {
+        var advanceText = ReadFile("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs");
+
+        Assert.That(advanceText, Does.Not.Contain("BehaviorGeneratedDefinitionCatalog"));
+        Assert.That(advanceText, Does.Not.Contain("BehaviorGeneratedCommandBindingCatalog"));
+        Assert.That(advanceText, Does.Not.Contain(".xlsx"));
+        Assert.That(advanceText, Does.Not.Contain(".json"));
+        Assert.That(advanceText, Does.Not.Contain("File."));
+        Assert.That(advanceText, Does.Not.Contain("GetTypes("));
+        Assert.That(advanceText, Does.Not.Contain("BehaviorMovePush"));
+        Assert.That(advanceText, Does.Not.Contain("BehaviorMovementContribution"));
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_ResultClassIncludesStableInterruptedClass()
+    {
+        Assert.That(BehaviorResultClasses.Interrupted.Value, Is.EqualTo(5));
+        Assert.That(BehaviorResultClasses.Interrupted.ToString(), Is.EqualTo(nameof(BehaviorResultClasses.Interrupted)));
+    }
+
+    [Test]
+    public void BehaviorProgramRuntime_PushRequestCreatedBranchDoesNotEmitDuplicatePushRequest()
+    {
+        var definition = CreateDefinition(
+            new[]
+            {
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.BranchOnLastResult },
+                new BehaviorStep { AdvanceMode = BehaviorStepAdvanceMode.Finish }
+            },
+            16,
+            new BehaviorResultTransition
+            {
+                FromStepIndex = 0,
+                ResultClassId = BehaviorResultClasses.Succeeded,
+                ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
+                ReasonId = BehaviorMovePushResultReasons.PushRequestCreated,
+                NextStepIndex = 1
+            });
+        var runtime = CreateRuntime(definition, 700);
+        entityManager.AddComponentData(runtime, new BehaviorLastResult
+        {
+            RequestId = new BehaviorRequestId
+            {
+                RuntimeId = new BehaviorRuntimeId { Value = 700 },
+                LocalSequence = 1
+            },
+            ClassId = BehaviorResultClasses.Succeeded,
+            ReasonId = BehaviorMovePushResultReasons.PushRequestCreated,
+            Tick = 12
+        });
+        SetTick(12, TickPipelineFlags.BehaviorVm);
+
+        advanceSystem.Update();
+
+        Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.Finished));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorPushRequestInput>(), Is.EqualTo(0));
+        AssertWorldFactsAreEmpty();
+    }
+
+    [Test]
     public void BehaviorProgramRuntime_ResultResumeCanSameTickContinueWhenConfigured()
     {
         var runtime = CreateRuntime(
@@ -236,7 +691,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Succeeded);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Succeeded);
 
         resultSystem.Update();
         advanceSystem.Update();
@@ -247,7 +702,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
     [Test]
     public void BehaviorProgramRuntime_ResultResolveRecordsMatchingLastResult()
     {
-        const uint reasonId = 7;
+        var reasonId = new BehaviorResultReasonId { Value = 7 };
         var runtime = CreateRuntime(
             CreateDefinition(new BehaviorStep
             {
@@ -257,12 +712,12 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Blocked, reasonId);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Blocked, reasonId);
 
         resultSystem.Update();
 
         var lastResult = entityManager.GetComponentData<BehaviorLastResult>(runtime);
-        Assert.That(lastResult.Kind, Is.EqualTo(BehaviorResultKind.Blocked));
+        Assert.That(lastResult.ClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
         Assert.That(lastResult.ReasonId, Is.EqualTo(reasonId));
         Assert.That(lastResult.RequestId.LocalSequence, Is.EqualTo(0));
         Assert.That(lastResult.Tick, Is.EqualTo(3));
@@ -289,15 +744,15 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Blocked, 11);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Blocked, new BehaviorResultReasonId { Value = 11 });
         resultSystem.Update();
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Rejected, 12);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Rejected, new BehaviorResultReasonId { Value = 12 });
         resultSystem.Update();
 
         var lastResult = entityManager.GetComponentData<BehaviorLastResult>(runtime);
-        Assert.That(lastResult.Kind, Is.EqualTo(BehaviorResultKind.Rejected));
-        Assert.That(lastResult.ReasonId, Is.EqualTo(12));
+        Assert.That(lastResult.ClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(lastResult.ReasonId, Is.EqualTo(new BehaviorResultReasonId { Value = 12 }));
         Assert.That(lastResult.RequestId.LocalSequence, Is.EqualTo(1));
     }
 
@@ -314,23 +769,23 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Succeeded,
+                ResultClassId = BehaviorResultClasses.Succeeded,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 1
             });
         var runtime = CreateRuntime(definition, 7);
         entityManager.AddComponentData(runtime, new BehaviorLastResult
         {
-            Kind = BehaviorResultKind.Succeeded,
-            ReasonId = 0
+            ClassId = BehaviorResultClasses.Succeeded,
+            ReasonId = BehaviorResultReasons.None
         });
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
         advanceSystem.Update();
 
         Assert.That(entityManager.HasComponent<BehaviorLastResult>(runtime), Is.True);
-        Assert.That(entityManager.GetComponentData<BehaviorLastResult>(runtime).Kind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorLastResult>(runtime).ClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
     }
 
     [Test]
@@ -348,7 +803,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Blocked);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Blocked);
 
         resultSystem.Update();
 
@@ -375,16 +830,16 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 1,
-                ResultKind = BehaviorResultKind.Succeeded,
+                ResultClassId = BehaviorResultClasses.Succeeded,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 3
             });
         var runtime = CreateRuntime(definition, 7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Succeeded);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Succeeded);
         resultSystem.Update();
         advanceSystem.Update();
 
@@ -410,16 +865,16 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 1,
-                ResultKind = BehaviorResultKind.Blocked,
+                ResultClassId = BehaviorResultClasses.Blocked,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 3
             });
         var runtime = CreateRuntime(definition, 7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Blocked);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Blocked);
         resultSystem.Update();
         advanceSystem.Update();
 
@@ -445,16 +900,16 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 1,
-                ResultKind = BehaviorResultKind.Rejected,
+                ResultClassId = BehaviorResultClasses.Rejected,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 3
             });
         var runtime = CreateRuntime(definition, 7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Rejected);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Rejected);
         resultSystem.Update();
         advanceSystem.Update();
 
@@ -475,24 +930,24 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Blocked,
+                ResultClassId = BehaviorResultClasses.Blocked,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 1
             },
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Blocked,
+                ResultClassId = BehaviorResultClasses.Blocked,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 7,
+                ReasonId = new BehaviorResultReasonId { Value = 7 },
                 NextStepIndex = 2
             });
         var runtime = CreateRuntime(definition, 7);
         entityManager.AddComponentData(runtime, new BehaviorLastResult
         {
-            Kind = BehaviorResultKind.Blocked,
-            ReasonId = 7
+            ClassId = BehaviorResultClasses.Blocked,
+            ReasonId = new BehaviorResultReasonId { Value = 7 }
         });
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
@@ -515,16 +970,16 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Blocked,
+                ResultClassId = BehaviorResultClasses.Blocked,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 1
             });
         var runtime = CreateRuntime(definition, 7);
         entityManager.AddComponentData(runtime, new BehaviorLastResult
         {
-            Kind = BehaviorResultKind.Blocked,
-            ReasonId = 7
+            ClassId = BehaviorResultClasses.Blocked,
+            ReasonId = new BehaviorResultReasonId { Value = 7 }
         });
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
@@ -546,16 +1001,16 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Blocked,
+                ResultClassId = BehaviorResultClasses.Blocked,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 1
             });
         var runtime = CreateRuntime(definition, 7);
         entityManager.AddComponentData(runtime, new BehaviorLastResult
         {
-            Kind = BehaviorResultKind.Blocked,
-            ReasonId = 7
+            ClassId = BehaviorResultClasses.Blocked,
+            ReasonId = new BehaviorResultReasonId { Value = 7 }
         });
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
@@ -580,8 +1035,8 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             7);
         entityManager.AddComponentData(runtime, new BehaviorLastResult
         {
-            Kind = BehaviorResultKind.Failed,
-            ReasonId = 9
+            ClassId = BehaviorResultClasses.Failed,
+            ReasonId = new BehaviorResultReasonId { Value = 9 }
         });
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
@@ -618,13 +1073,13 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Succeeded,
+                ResultClassId = BehaviorResultClasses.Succeeded,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 0,
+                ReasonId = BehaviorResultReasons.None,
                 NextStepIndex = 2
             });
         var runtime = CreateRuntime(definition, 7);
-        entityManager.AddComponentData(runtime, new BehaviorLastResult { Kind = BehaviorResultKind.Succeeded });
+        entityManager.AddComponentData(runtime, new BehaviorLastResult { ClassId = BehaviorResultClasses.Succeeded });
         SetTick(3, TickPipelineFlags.BehaviorVm);
 
         advanceSystem.Update();
@@ -723,7 +1178,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         {
             RuntimeId = wait.RequestId.RuntimeId,
             LocalSequence = wait.RequestId.LocalSequence + 1
-        }, BehaviorResultKind.Failed, 5);
+        }, BehaviorResultClasses.Failed, new BehaviorResultReasonId { Value = 5 });
 
         resultSystem.Update();
 
@@ -748,7 +1203,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
 
         advanceSystem.Update();
         var requestEntity = GetSingleBehaviorRequestEntity();
-        SetTerminal(requestEntity, BehaviorResultKind.Rejected, BehaviorRequestTerminalReason.ResolverFailed);
+        SetTerminal(requestEntity, BehaviorResultClasses.Rejected, BehaviorResultReasons.ResolverFailed);
         lifecycleSystem.Update();
         resultSystem.Update();
         advanceSystem.Update();
@@ -809,7 +1264,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Succeeded);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Succeeded);
 
         resultSystem.Update();
         advanceSystem.Update();
@@ -837,7 +1292,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             7);
         SetTick(3, TickPipelineFlags.BehaviorVm);
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Succeeded);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Succeeded);
 
         resultSystem.Update();
         advanceSystem.Update();
@@ -872,8 +1327,8 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         advanceSystem.Update();
         CreateResult(
             entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId,
-            BehaviorResultKind.Succeeded,
-            0,
+            BehaviorResultClasses.Succeeded,
+            BehaviorResultReasons.None,
             readyTick: 5);
 
         resultSystem.Update();
@@ -903,7 +1358,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         SetTick(0, TickPipelineFlags.BehaviorVm);
         advanceSystem.Update();
         CreateControlRequest(runtime, BehaviorControlKind.Interrupt);
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Succeeded);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Succeeded);
 
         controlSystem.Update();
         resultSystem.Update();
@@ -927,7 +1382,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         SetTick(0, TickPipelineFlags.BehaviorVm);
 
         advanceSystem.Update();
-        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultKind.Succeeded);
+        CreateResult(entityManager.GetComponentData<BehaviorWaitRequest>(runtime).RequestId, BehaviorResultClasses.Succeeded);
         resultSystem.Update();
         advanceSystem.Update();
 
@@ -988,14 +1443,14 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 4,
-                ResultKind = BehaviorResultKind.Succeeded,
+                ResultClassId = BehaviorResultClasses.Succeeded,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
                 NextStepIndex = 0
             },
             new BehaviorResultTransition
             {
                 FromStepIndex = 1,
-                ResultKind = BehaviorResultKind.Succeeded,
+                ResultClassId = BehaviorResultClasses.Succeeded,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
                 NextStepIndex = 4
             });
@@ -1017,30 +1472,30 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Blocked,
+                ResultClassId = BehaviorResultClasses.Blocked,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 7,
+                ReasonId = new BehaviorResultReasonId { Value = 7 },
                 NextStepIndex = 0
             },
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Blocked,
+                ResultClassId = BehaviorResultClasses.Blocked,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Exact,
-                ReasonId = 7,
+                ReasonId = new BehaviorResultReasonId { Value = 7 },
                 NextStepIndex = 0
             },
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Rejected,
+                ResultClassId = BehaviorResultClasses.Rejected,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
                 NextStepIndex = 0
             },
             new BehaviorResultTransition
             {
                 FromStepIndex = 0,
-                ResultKind = BehaviorResultKind.Rejected,
+                ResultClassId = BehaviorResultClasses.Rejected,
                 ReasonMatchMode = BehaviorResultReasonMatchMode.Any,
                 NextStepIndex = 0
             });
@@ -1097,6 +1552,10 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         entityManager.AddComponentData(definition, new BehaviorDefinition
         {
             RuntimeMaxStepsPerTick = runtimeBudget
+        });
+        entityManager.AddComponentData(definition, new BehaviorDefinitionId
+        {
+            Value = nextDefinitionId++
         });
 
         var buffer = entityManager.AddBuffer<BehaviorStep>(definition);
@@ -1188,7 +1647,7 @@ public sealed class BehaviorProgramRuntimeFoundationTests
             Owner = owner,
             Anchor = owner,
             RuntimeId = new BehaviorRuntimeId { Value = runtimeId },
-            Definition = definition
+            DefinitionId = entityManager.GetComponentData<BehaviorDefinitionId>(definition)
         });
     }
 
@@ -1202,23 +1661,23 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         });
     }
 
-    private void CreateResult(BehaviorRequestId requestId, BehaviorResultKind kind)
+    private void CreateResult(BehaviorRequestId requestId, BehaviorResultClassId kind)
     {
-        CreateResult(requestId, kind, 0);
+        CreateResult(requestId, kind, BehaviorResultReasons.None);
     }
 
-    private void CreateResult(BehaviorRequestId requestId, BehaviorResultKind kind, uint reasonId)
+    private void CreateResult(BehaviorRequestId requestId, BehaviorResultClassId kind, BehaviorResultReasonId reasonId)
     {
         CreateResult(requestId, kind, reasonId, GetSimulationTick());
     }
 
-    private void CreateResult(BehaviorRequestId requestId, BehaviorResultKind kind, uint reasonId, uint readyTick)
+    private void CreateResult(BehaviorRequestId requestId, BehaviorResultClassId kind, BehaviorResultReasonId reasonId, uint readyTick)
     {
         var result = entityManager.CreateEntity();
         entityManager.AddComponentData(result, new BehaviorResult
         {
             RequestId = requestId,
-            Kind = kind,
+            ClassId = kind,
             ReasonId = reasonId,
             Reason = new FixedString64Bytes(kind.ToString()),
             CreatedTick = GetSimulationTick(),
@@ -1267,6 +1726,27 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         return entityManager.GetComponentData<BehaviorRequest>(GetSingleBehaviorRequestEntity());
     }
 
+    private BehaviorRequest GetLatestBehaviorRequest()
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BehaviorRequest));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        Assert.That(entities.Length, Is.GreaterThan(0));
+
+        var latest = entityManager.GetComponentData<BehaviorRequest>(entities[0]);
+
+        for (int i = 1; i < entities.Length; i++)
+        {
+            var candidate = entityManager.GetComponentData<BehaviorRequest>(entities[i]);
+
+            if (candidate.RequestId.LocalSequence > latest.RequestId.LocalSequence)
+            {
+                latest = candidate;
+            }
+        }
+
+        return latest;
+    }
+
     private BehaviorResult GetSingleBehaviorResult()
     {
         return entityManager.GetComponentData<BehaviorResult>(GetSingleEntity<BehaviorResult>());
@@ -1290,13 +1770,13 @@ public sealed class BehaviorProgramRuntimeFoundationTests
 
     private void SetTerminal(
         Entity request,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason)
+        BehaviorResultClassId ResultClassId,
+        BehaviorResultReasonId reason)
     {
         entityManager.AddComponentData(request, new BehaviorRequestTerminal
         {
-            ResultKind = resultKind,
-            Reason = reason,
+            ResultClassId = ResultClassId,
+            ReasonId = reason,
             ResultEmitted = 0,
             TerminalTick = GetSimulationTick()
         });
@@ -1316,6 +1796,22 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         }
 
         Assert.Fail($"Runtime {runtimeId} was not created.");
+        return Entity.Null;
+    }
+
+    private Entity FindDefinition(BehaviorDefinitionId definitionId)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BehaviorDefinitionId));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            if (entityManager.GetComponentData<BehaviorDefinitionId>(entities[i]).Value == definitionId.Value)
+            {
+                return entities[i];
+            }
+        }
+
         return Entity.Null;
     }
 
@@ -1362,6 +1858,16 @@ public sealed class BehaviorProgramRuntimeFoundationTests
         using var query = entityManager.CreateEntityQuery(typeof(T));
         using var entities = query.ToEntityArray(Allocator.Temp);
         return entities.Length;
+    }
+
+    private static bool FileExists(string path)
+    {
+        return System.IO.File.Exists(path);
+    }
+
+    private static string ReadFile(string path)
+    {
+        return System.IO.File.ReadAllText(path);
     }
 }
 

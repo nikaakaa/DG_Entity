@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -10,17 +10,26 @@ public static class BehaviorTraceWriter
         uint tick,
         BehaviorTraceStage stage,
         BehaviorTraceKind kind,
-        BehaviorRequestTerminalReason reason = BehaviorRequestTerminalReason.None,
+        BehaviorResultReasonId reasonId = default,
         FixedString64Bytes detail = default,
         Entity targetEntity = default,
         int2 cell = default,
         BehaviorConsequencePlanId planId = default,
         Entity relatedRequestEntity = default,
-        BehaviorRequestId relatedRequestId = default)
+        BehaviorRequestId relatedRequestId = default,
+        BehaviorModuleId moduleId = default,
+        BehaviorTraceStageId stageId = default,
+        BehaviorTraceKindId kindId = default,
+        FixedString64Bytes label = default)
     {
         if (requestEntity == Entity.Null
             || !entityManager.Exists(requestEntity)
             || !entityManager.HasComponent<BehaviorRequest>(requestEntity))
+        {
+            return;
+        }
+
+        if (!IsEnabled(entityManager))
         {
             return;
         }
@@ -49,6 +58,9 @@ public static class BehaviorTraceWriter
             Tick = tick,
             Stage = stage,
             Kind = kind,
+            ModuleId = moduleId,
+            StageId = stageId,
+            KindId = kindId,
             RequestId = request.RequestId,
             RequestEntity = requestEntity,
             RelatedRequestId = relatedRequestId,
@@ -56,8 +68,21 @@ public static class BehaviorTraceWriter
             PlanId = planId,
             TargetEntity = targetEntity,
             Cell = cell,
-            Reason = reason,
-            Detail = detail
+            ReasonId = reasonId.Value == 0 ? BehaviorResultReasons.None : reasonId,
+            Detail = detail,
+            Label = label
         });
+    }
+
+    private static bool IsEnabled(EntityManager entityManager)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BehaviorTraceSettings));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            return true;
+        }
+
+        return entityManager.GetComponentData<BehaviorTraceSettings>(query.GetSingletonEntity()).Enabled != 0;
     }
 }

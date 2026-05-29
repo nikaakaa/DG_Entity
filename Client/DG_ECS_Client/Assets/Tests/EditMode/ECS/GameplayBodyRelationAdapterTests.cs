@@ -121,11 +121,11 @@ public sealed class GameplayBodyRelationAdapterTests
         entityManager.AddComponentData(hard, new HardEdgeTag());
         SetTick(10, TickPipelineFlags.ActiveGameplay);
 
-        rigidSourceDirtySystem.Update();
         rigidGraphDirtySystem.Update();
+        rigidSourceDirtySystem.Update();
         rigidLifecycleSystem.Update();
-        healthSourceDirtySystem.Update();
         healthGraphDirtySystem.Update();
+        healthSourceDirtySystem.Update();
         healthLifecycleSystem.Update();
 
         Assert.That(Count<BodyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
@@ -134,8 +134,9 @@ public sealed class GameplayBodyRelationAdapterTests
         var health = entityManager.CreateEntity();
         entityManager.AddComponentData(health, new GraphEdge { A = a, B = b });
         entityManager.AddComponentData(health, new HealthEdgeTag());
+        var dirty = entityManager.CreateEntity();
+        entityManager.AddComponentData(dirty, new BodyDirtyTag<HealthBodyScopeTag>());
 
-        healthGraphDirtySystem.Update();
         healthLifecycleSystem.Update();
 
         Assert.That(Count<BodyTag<HealthBodyScopeTag>>(), Is.EqualTo(1));
@@ -156,9 +157,9 @@ public sealed class GameplayBodyRelationAdapterTests
         rigidGrantRequestSystem.Update();
         rigidGrantResolutionSystem.Update();
         rigidSourceCommandSystem.Update();
+        rigidGraphDirtySystem.Update();
         graphLifecycleSystem.Update();
         rigidSourceDirtySystem.Update();
-        rigidGraphDirtySystem.Update();
         rigidLifecycleSystem.Update();
 
         var body = GetSingleEntity<BodyTag<RigidBodyScopeTag>>();
@@ -180,12 +181,12 @@ public sealed class GameplayBodyRelationAdapterTests
         healthGrantResolutionSystem.Update();
         rigidSourceCommandSystem.Update();
         healthSourceCommandSystem.Update();
+        rigidGraphDirtySystem.Update();
+        healthGraphDirtySystem.Update();
         graphLifecycleSystem.Update();
         rigidSourceDirtySystem.Update();
-        rigidGraphDirtySystem.Update();
         rigidLifecycleSystem.Update();
         healthSourceDirtySystem.Update();
-        healthGraphDirtySystem.Update();
         healthLifecycleSystem.Update();
     }
 

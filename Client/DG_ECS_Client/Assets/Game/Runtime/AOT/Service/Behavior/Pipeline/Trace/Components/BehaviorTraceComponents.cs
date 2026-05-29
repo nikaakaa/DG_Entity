@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -15,7 +15,7 @@ public enum BehaviorTraceStage : byte
     PlanArbitration = 9,
     Commit = 10,
     RequestLifecycle = 11,
-    MovePush = 12
+    Module = 12
 }
 
 public enum BehaviorTraceKind : byte
@@ -40,7 +40,7 @@ public enum BehaviorTraceKind : byte
     PlanRejected = 18,
     Applied = 19,
     ResultEmitted = 20,
-    PushRequestCreated = 21
+    ModuleDiagnostic = 21
 }
 
 public static class BehaviorTraceCapacity
@@ -48,11 +48,29 @@ public static class BehaviorTraceCapacity
     public const int MaxRecords = 64;
 }
 
+public struct BehaviorTraceStageId
+{
+    public ulong Value;
+}
+
+public struct BehaviorTraceKindId
+{
+    public ulong Value;
+}
+
+public struct BehaviorTraceSettings : IComponentData
+{
+    public byte Enabled;
+}
+
 public struct BehaviorTraceRecord : IBufferElementData
 {
     public uint Tick;
     public BehaviorTraceStage Stage;
     public BehaviorTraceKind Kind;
+    public BehaviorModuleId ModuleId;
+    public BehaviorTraceStageId StageId;
+    public BehaviorTraceKindId KindId;
     public BehaviorRequestId RequestId;
     public Entity RequestEntity;
     public BehaviorRequestId RelatedRequestId;
@@ -60,6 +78,7 @@ public struct BehaviorTraceRecord : IBufferElementData
     public BehaviorConsequencePlanId PlanId;
     public Entity TargetEntity;
     public int2 Cell;
-    public BehaviorRequestTerminalReason Reason;
+    public BehaviorResultReasonId ReasonId;
     public FixedString64Bytes Detail;
+    public FixedString64Bytes Label;
 }

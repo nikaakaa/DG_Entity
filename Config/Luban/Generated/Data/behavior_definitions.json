@@ -1,0 +1,8 @@
+[
+  {
+    "behaviorId": "尝试移动",
+    "runtimeMaxStepsPerTick": 16,
+    "enabled": true,
+    "desc": "先发移动请求，再按 result 分支"
+  }
+]

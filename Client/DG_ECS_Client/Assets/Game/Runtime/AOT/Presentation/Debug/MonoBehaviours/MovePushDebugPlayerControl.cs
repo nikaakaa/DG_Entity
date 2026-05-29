@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+﻿#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System.Text;
 using Unity.Collections;
 using Unity.Entities;
@@ -15,16 +15,16 @@ public struct MovePushDebugPlayerControlInputState
 public struct MovePushDebugPlayerControlResult
 {
     public Entity Actor;
-    public Entity MoveRequest;
+    public Entity BehaviorStartRequest;
     public Entity TickRequest;
     public RuntimeWorldEditorDirection Direction;
     public MovePushDebugPlayerControlFailureReason FailureReason;
     public int SourceCount;
     public int ActorCount;
-    public int MoveRequestCount;
+    public int BehaviorStartRequestCount;
 
     public bool FoundActor => ActorCount > 0;
-    public bool CreatedMoveRequest => MoveRequestCount > 0;
+    public bool CreatedBehaviorStartRequest => BehaviorStartRequestCount > 0;
     public bool CreatedTickRequest => TickRequest != Entity.Null;
 }
 
@@ -40,12 +40,13 @@ public enum MovePushDebugPlayerControlFailureReason : byte
     NoDirection = 1,
     NoPlayerControllerBodySource = 2,
     NoUsableControlledActor = 3,
-    MoveRequestSkipped = 4
+    BehaviorStartRequestSkipped = 4
 }
 
 public static class MovePushDebugPlayerControlUtility
 {
-    public const string DebugLogPrefix = "[DEBUG-MPPC-7C4D]";
+    public const string LogPrefix = "MovePushDebugPlayerControl";
+    public static bool LogDiagnostics;
     public const string ChainTickReasonRunnerInactive = "runner-inactive";
     public const string ChainTickReasonWaitingForInterval = "waiting-for-chain-tick";
     public const string ChainTickReasonNoPendingMovePushWork = "no-pending-move-push-work";
@@ -139,19 +140,19 @@ public static class MovePushDebugPlayerControlUtility
             var source = entityManager.GetComponentData<PlayerControllerBodySource>(sourceEntity);
             var candidate = source.SourceEntity;
 
-            if (!RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, candidate)
+            if (!RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, candidate)
                 && RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, candidate))
             {
-                Debug.Log(DebugLogPrefix + " TryFindControlledActor repair candidate before: source=" + FormatEntity(sourceEntity)
+                Log("TryFindControlledActor repair candidate before: source=" + FormatEntity(sourceEntity)
                     + " candidate=" + FormatEntity(candidate)
                     + " detail=" + DescribeControlledCandidate(entityManager, candidate, controlledStableId));
                 RuntimeWorldEditorUtility.EnsurePlayerControllerBodySource(entityManager, candidate);
-                Debug.Log(DebugLogPrefix + " TryFindControlledActor repair candidate after: source=" + FormatEntity(sourceEntity)
+                Log("TryFindControlledActor repair candidate after: source=" + FormatEntity(sourceEntity)
                     + " candidate=" + FormatEntity(candidate)
                     + " detail=" + DescribeControlledCandidate(entityManager, candidate, controlledStableId));
             }
 
-            if (!RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, candidate))
+            if (!RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, candidate))
             {
                 continue;
             }
@@ -187,7 +188,7 @@ public static class MovePushDebugPlayerControlUtility
 
             if (!EntityLifecycle.CanUse(entityManager, sourceEntity))
             {
-                builder.Append(" reason=source-not-usable");
+                builder.Append(" ReasonId =source-not-usable");
                 continue;
             }
 
@@ -205,12 +206,12 @@ public static class MovePushDebugPlayerControlUtility
 
         if (candidate == Entity.Null)
         {
-            return "exists=False reason=null-candidate";
+            return "exists=False ReasonId =null-candidate";
         }
 
         if (!entityManager.Exists(candidate))
         {
-            return "exists=False reason=missing-candidate";
+            return "exists=False ReasonId =missing-candidate";
         }
 
         var canUse = EntityLifecycle.CanUse(entityManager, candidate);
@@ -219,7 +220,7 @@ public static class MovePushDebugPlayerControlUtility
         var hasBody = entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(candidate);
         var hasStableId = entityManager.HasComponent<StableEntityId>(candidate);
         var hasDebugFixture = entityManager.HasComponent<RuntimeDebugFixtureTag>(candidate);
-        var canMove = RuntimeWorldEditorUtility.CanCreateMoveRequest(entityManager, candidate);
+        var canMove = RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, candidate);
         var canSetPlayer = RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, candidate);
 
         builder.Append("exists=True");
@@ -228,7 +229,7 @@ public static class MovePushDebugPlayerControlUtility
 
         if (hasMetadata)
         {
-            builder.Append(" kind=").Append(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(candidate).Kind);
+            builder.Append(" ClassId =").Append(entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(candidate).Kind);
         }
 
         builder.Append(" grid=").Append(hasGrid);
@@ -256,7 +257,7 @@ public static class MovePushDebugPlayerControlUtility
         builder.Append(" debugFixture=").Append(hasDebugFixture);
         builder.Append(" canSetPlayer=").Append(canSetPlayer);
         builder.Append(" canMove=").Append(canMove);
-        builder.Append(" reason=").Append(ResolveCandidateFailureReason(entityManager, candidate, controlledStableId));
+        builder.Append(" ReasonId =").Append(ResolveCandidateFailureReason(entityManager, candidate, controlledStableId));
         return builder.ToString();
     }
 
@@ -291,7 +292,7 @@ public static class MovePushDebugPlayerControlUtility
 
         for (var i = 0; i < actors.Length; i++)
         {
-            var moveRequest = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actors[i], direction);
+            var moveRequest = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, actors[i], direction);
 
             if (moveRequest == Entity.Null)
             {
@@ -303,17 +304,17 @@ public static class MovePushDebugPlayerControlUtility
                 result.Actor = actors[i];
             }
 
-            if (result.MoveRequest == Entity.Null)
+            if (result.BehaviorStartRequest == Entity.Null)
             {
-                result.MoveRequest = moveRequest;
+                result.BehaviorStartRequest = moveRequest;
             }
 
-            result.MoveRequestCount++;
+            result.BehaviorStartRequestCount++;
         }
 
-        if (result.MoveRequestCount == 0)
+        if (result.BehaviorStartRequestCount == 0)
         {
-            result.FailureReason = MovePushDebugPlayerControlFailureReason.MoveRequestSkipped;
+            result.FailureReason = MovePushDebugPlayerControlFailureReason.BehaviorStartRequestSkipped;
             return result;
         }
 
@@ -466,14 +467,23 @@ public static class MovePushDebugPlayerControlUtility
 
         return false;
     }
+
+    private static void Log(string message)
+    {
+        if (LogDiagnostics)
+        {
+            Debug.Log(LogPrefix + " " + message);
+        }
+    }
 }
 
 public sealed class MovePushDebugPlayerControl : MonoBehaviour
 {
+    public bool DebugEnabled = true;
     public bool AutoFullTickAfterMove = true;
     public bool AutoRunPendingMovePushFullTicks = true;
     public float PendingMovePushFullTickIntervalSeconds = 0.5f;
-    public bool LogInputDiagnostics = true;
+    public bool LogInputDiagnostics;
     public ulong ControlledStableId;
     public KeyCode RightKey = KeyCode.D;
     public KeyCode RightAltKey = KeyCode.RightArrow;
@@ -489,10 +499,16 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
 
     private void Update()
     {
+        if (!DebugEnabled)
+        {
+            pendingMovePushTickRunner = default;
+            LastResult = "debug disabled";
+            return;
+        }
+
         if (!TryGetEntityManager(out var entityManager))
         {
             LastResult = "no ecs world";
-            Log("Update skipped: no ecs world");
             return;
         }
 
@@ -512,11 +528,11 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
         LastResult = FormatResult(result);
         Log("Move result: " + LastResult
             + " actor=" + FormatEntity(result.Actor)
-            + " moveRequest=" + FormatEntity(result.MoveRequest)
+            + " behaviorStartRequest=" + FormatEntity(result.BehaviorStartRequest)
             + " tickRequest=" + FormatEntity(result.TickRequest)
             + " sourceCount=" + result.SourceCount
             + " actorCount=" + result.ActorCount
-            + " moveRequestCount=" + result.MoveRequestCount
+            + " behaviorStartRequestCount=" + result.BehaviorStartRequestCount
             + " failure=" + result.FailureReason);
 
         if (result.CreatedTickRequest && AutoRunPendingMovePushFullTicks)
@@ -562,12 +578,12 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
             return "no controlled Actors";
         }
 
-        if (!result.CreatedMoveRequest)
+        if (!result.CreatedBehaviorStartRequest)
         {
             return "move requests skipped";
         }
 
-        var countSuffix = result.MoveRequestCount > 1 ? " x" + result.MoveRequestCount : "";
+        var countSuffix = result.BehaviorStartRequestCount > 1 ? " x" + result.BehaviorStartRequestCount : "";
         return result.CreatedTickRequest
             ? "move " + result.Direction + countSuffix + " + full tick"
             : "move " + result.Direction + countSuffix;
@@ -577,7 +593,7 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
     {
         if (LogInputDiagnostics)
         {
-            Debug.Log(MovePushDebugPlayerControlUtility.DebugLogPrefix + " " + message, this);
+            Debug.Log(MovePushDebugPlayerControlUtility.LogPrefix + " " + message, this);
         }
     }
 
@@ -607,7 +623,7 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
             Log("Pending Move/Push chain tick skipped: beforeNext=" + beforeNext
                 + " next=" + pendingMovePushTickRunner.NextFullTickTime
                 + " active=" + pendingMovePushTickRunner.IsActive
-                + " reason=" + reason);
+                + " ReasonId =" + reason);
             return;
         }
 
@@ -615,12 +631,13 @@ public sealed class MovePushDebugPlayerControl : MonoBehaviour
         Log("Pending Move/Push chain tick created: tickRequest=" + FormatEntity(tickRequest)
             + " beforeNext=" + beforeNext
             + " next=" + pendingMovePushTickRunner.NextFullTickTime
-            + " reason=" + reason);
+            + " ReasonId =" + reason);
     }
 
     private static string FormatEntity(Entity entity)
     {
         return MovePushDebugPlayerControlUtility.FormatEntity(entity);
     }
+
 }
 #endif

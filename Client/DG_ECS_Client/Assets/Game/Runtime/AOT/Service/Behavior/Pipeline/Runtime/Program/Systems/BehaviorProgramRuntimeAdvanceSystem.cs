@@ -2,6 +2,7 @@
 using Unity.Entities;
 
 [UpdateInGroup(typeof(TickServiceSystemGroup))]
+[UpdateAfter(typeof(BehaviorRuntimeStartInputTransferSystemGroup))]
 [UpdateBefore(typeof(BehaviorResolverDeclarationCountResetSystem))]
 public partial class BehaviorProgramRuntimeAdvanceSystem : SystemBase
 {
@@ -220,7 +221,7 @@ public partial class BehaviorProgramRuntimeAdvanceSystem : SystemBase
             var transition = transitions[i];
 
             if (transition.FromStepIndex != fromStepIndex
-                || transition.ResultKind != lastResult.Kind)
+                || transition.ResultClassId != lastResult.ClassId)
             {
                 continue;
             }
@@ -300,6 +301,7 @@ public partial class BehaviorProgramRuntimeAdvanceSystem : SystemBase
         EntityManager.SetComponentData(runtimeEntity, sequence);
 
         var requestEntity = EntityManager.CreateEntity();
+        var target = BehaviorRuntimeRequestInputTransfer.ResolveTarget(EntityManager, runtimeEntity, step.RequestTypeId);
         EntityManager.AddComponentData(requestEntity, new BehaviorRequest
         {
             RequestId = requestId,
@@ -307,7 +309,7 @@ public partial class BehaviorProgramRuntimeAdvanceSystem : SystemBase
             Owner = runtime.Owner,
             Anchor = runtime.Anchor,
             Actor = runtime.Owner,
-            Target = Entity.Null,
+            Target = target,
             RequestTypeId = step.RequestTypeId,
             CreatedTick = currentTick,
             Priority = step.Priority

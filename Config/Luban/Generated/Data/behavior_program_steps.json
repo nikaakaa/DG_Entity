@@ -1,0 +1,62 @@
+[
+  {
+    "behaviorId": "尝试移动",
+    "stepIndex": 0,
+    "op": "WaitRequest",
+    "requestId": "移动请求",
+    "priority": 1,
+    "waitTicks": 0,
+    "resultContinuationDelayTicks": 0,
+    "targetStepIndex": -1,
+    "branchFallbackMode": "Fail",
+    "desc": "发出 Move request"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "stepIndex": 1,
+    "op": "BranchOnLastResult",
+    "requestId": "",
+    "priority": 0,
+    "waitTicks": 0,
+    "resultContinuationDelayTicks": 0,
+    "targetStepIndex": 4,
+    "branchFallbackMode": "JumpToTarget",
+    "desc": "按 Move result 分支"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "stepIndex": 2,
+    "op": "Finish",
+    "requestId": "",
+    "priority": 0,
+    "waitTicks": 0,
+    "resultContinuationDelayTicks": 0,
+    "targetStepIndex": -1,
+    "branchFallbackMode": "Fail",
+    "desc": "移动成功结束"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "stepIndex": 3,
+    "op": "WaitRequest",
+    "requestId": "推动请求",
+    "priority": 0,
+    "waitTicks": 0,
+    "resultContinuationDelayTicks": 0,
+    "targetStepIndex": -1,
+    "branchFallbackMode": "Fail",
+    "desc": "可推动时发出 Push request"
+  },
+  {
+    "behaviorId": "尝试移动",
+    "stepIndex": 4,
+    "op": "Fail",
+    "requestId": "",
+    "priority": 0,
+    "waitTicks": 0,
+    "resultContinuationDelayTicks": 0,
+    "targetStepIndex": -1,
+    "branchFallbackMode": "Fail",
+    "desc": "失败结束"
+  }
+]

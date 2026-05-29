@@ -16,7 +16,7 @@ public abstract partial class ScopedBodySourceDirtySystem<TScope> : SystemBase
     {
         var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
-        if ((tickEvent.Flags & (TickPipelineFlags.ActiveGameplay | TickPipelineFlags.Cleanup)) == 0)
+        if ((tickEvent.Flags & TickPipelineFlags.ActiveGameplay) == 0)
         {
             return;
         }

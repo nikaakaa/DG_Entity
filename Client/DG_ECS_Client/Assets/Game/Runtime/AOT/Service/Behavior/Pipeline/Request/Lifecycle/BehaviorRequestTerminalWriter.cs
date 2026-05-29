@@ -10,12 +10,18 @@ public static class BehaviorRequestTerminalWriter
         uint tick,
         BehaviorTraceStage stage,
         BehaviorTraceKind traceKind,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId resultClassId,
+        BehaviorResultReasonId reason,
         FixedString64Bytes detail,
         Entity targetEntity = default,
         int2 cell = default,
-        BehaviorConsequencePlanId planId = default)
+        BehaviorConsequencePlanId planId = default,
+        Entity relatedRequestEntity = default,
+        BehaviorRequestId relatedRequestId = default,
+        BehaviorModuleId moduleId = default,
+        BehaviorTraceStageId stageId = default,
+        BehaviorTraceKindId kindId = default,
+        FixedString64Bytes label = default)
     {
         if (!CanWrite(entityManager, requestEntity))
         {
@@ -32,8 +38,14 @@ public static class BehaviorRequestTerminalWriter
             detail,
             targetEntity,
             cell,
-            planId);
-        entityManager.AddComponentData(requestEntity, BuildTerminal(resultKind, reason, detail, tick));
+            planId,
+            relatedRequestEntity,
+            relatedRequestId,
+            moduleId,
+            stageId,
+            kindId,
+            label);
+        entityManager.AddComponentData(requestEntity, BuildTerminal(resultClassId, reason, detail, tick));
         return true;
     }
 
@@ -41,8 +53,8 @@ public static class BehaviorRequestTerminalWriter
         EntityManager entityManager,
         Entity requestEntity,
         uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId resultClassId,
+        BehaviorResultReasonId reason,
         FixedString64Bytes detail)
     {
         if (!CanWrite(entityManager, requestEntity))
@@ -50,7 +62,7 @@ public static class BehaviorRequestTerminalWriter
             return false;
         }
 
-        entityManager.AddComponentData(requestEntity, BuildTerminal(resultKind, reason, detail, tick));
+        entityManager.AddComponentData(requestEntity, BuildTerminal(resultClassId, reason, detail, tick));
         return true;
     }
 
@@ -61,15 +73,15 @@ public static class BehaviorRequestTerminalWriter
     }
 
     private static BehaviorRequestTerminal BuildTerminal(
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId resultClassId,
+        BehaviorResultReasonId reason,
         FixedString64Bytes detail,
         uint tick)
     {
         return new BehaviorRequestTerminal
         {
-            ResultKind = resultKind,
-            Reason = reason,
+            ResultClassId = resultClassId,
+            ReasonId = reason,
             Detail = detail,
             ResultEmitted = 0,
             TerminalTick = tick

@@ -29,6 +29,7 @@ public abstract partial class ScopedBodyLifecycleSystem<TScope, TEdgeTag> : Syst
         }
 
         ReconcileBodies();
+        MarkOwnerIndexDirty();
         ClearDirtyTags();
     }
 
@@ -500,6 +501,19 @@ public abstract partial class ScopedBodyLifecycleSystem<TScope, TEdgeTag> : Syst
         }
 
         dirtyTags.Dispose();
+        query.Dispose();
+    }
+
+    private void MarkOwnerIndexDirty()
+    {
+        var query = EntityManager.CreateEntityQuery(typeof(BodyMemberOwnerIndexDirtyTag<TScope>));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            var dirty = EntityManager.CreateEntity();
+            EntityManager.AddComponentData(dirty, new BodyMemberOwnerIndexDirtyTag<TScope>());
+        }
+
         query.Dispose();
     }
 

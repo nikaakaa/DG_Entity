@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
@@ -148,7 +148,7 @@ public sealed class BehaviorServiceModularContractTests
         Assert.That(HasAcceptedIntent(highPriority, BehaviorClaimResourceKind.RotationSlot, body), Is.True);
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(lowPriority), Is.True);
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(lowPriority);
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ArbitrationFailed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ArbitrationFailed));
         Assert.That(terminal.Detail.ToString(), Does.StartWith("ResourceKey:"));
         Assert.That(GetSingleBehaviorResult().RequestId.LocalSequence, Is.EqualTo(1));
     }
@@ -232,7 +232,7 @@ public sealed class BehaviorServiceModularContractTests
 
         var result = GetSingleBehaviorResult();
         Assert.That(result.RequestId.LocalSequence, Is.EqualTo(62));
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Failed));
+        Assert.That(result.ClassId, Is.EqualTo(BehaviorResultClasses.Failed));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultEmitted, Is.EqualTo((byte)1));
     }
 
@@ -954,7 +954,7 @@ public partial class BehaviorServiceModularTestConsequencePlanSystem : SystemBas
             {
                 PlanId = planId,
                 RequestId = request.RequestId,
-                PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
+                PlanKindId = BehaviorMovementGridPlanStaticIds.GridDisplacementPlan,
                 Status = BehaviorConsequencePlanStatus.Proposed,
                 Priority = request.Priority,
                 CreatedTick = tick,
@@ -974,7 +974,9 @@ public partial class BehaviorServiceModularTestConsequencePlanSystem : SystemBas
             {
                 PlanId = planId,
                 RequestId = request.RequestId,
-                KeyKind = BehaviorPlanConflictKeyKind.MoveTarget,
+                KeyKindId = BehaviorMovementGridPlanStaticIds.MoveTargetKey,
+                FactKindId = BehaviorMovementGridPlanStaticIds.GridPositionFact,
+                EffectKindId = BehaviorMovementGridPlanStaticIds.MoveTargetEffect,
                 TargetEntity = request.Target,
                 TargetCell = default
             });
@@ -1039,8 +1041,8 @@ public partial class BehaviorServiceModularTestConsequenceFailureSystem : System
 
             EntityManager.AddComponentData(requestEntity, new BehaviorRequestTerminal
             {
-                ResultKind = BehaviorResultKind.Failed,
-                Reason = BehaviorRequestTerminalReason.ConsequenceFailed,
+                ResultClassId = BehaviorResultClasses.Failed,
+                ReasonId = BehaviorResultReasons.ConsequenceFailed,
                 Detail = new FixedString64Bytes("TestConsequenceFailed"),
                 ResultEmitted = 0,
                 TerminalTick = tick
@@ -1060,3 +1062,4 @@ public partial class BehaviorServiceModularTestConsequenceFailureSystem : System
         return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
     }
 }
+

@@ -100,25 +100,33 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
                         EntityManager,
                         source.RequestEntity,
                         tick,
-                        BehaviorTraceStage.MovePush,
-                        BehaviorTraceKind.PushRequestCreated,
-                        BehaviorRequestTerminalReason.PushRequestCreated,
+                        BehaviorTraceStage.Module,
+                        BehaviorTraceKind.ModuleDiagnostic,
+                        BehaviorMovePushResultReasons.PushRequestCreated,
                         new FixedString64Bytes("PushRequestCreated"),
                         pushSubject,
                         outcome.Direction,
-                        relatedRequestEntity: pushRequestEntity);
+                        relatedRequestEntity: pushRequestEntity,
+                        moduleId: BehaviorMovePushStaticIds.Module,
+                        stageId: BehaviorMovePushStaticIds.TraceStage,
+                        kindId: BehaviorMovePushStaticIds.PushRequestCreatedTraceKind,
+                        label: new FixedString64Bytes("PushRequestCreated"));
                     BehaviorTraceWriter.Append(
                         EntityManager,
                         pushRequestEntity,
                         tick,
-                        BehaviorTraceStage.MovePush,
-                        BehaviorTraceKind.PushRequestCreated,
-                        BehaviorRequestTerminalReason.PushRequestCreated,
+                        BehaviorTraceStage.Module,
+                        BehaviorTraceKind.ModuleDiagnostic,
+                        BehaviorMovePushResultReasons.PushRequestCreated,
                         new FixedString64Bytes("CreatedBySource"),
                         pushSubject,
                         outcome.Direction,
                         relatedRequestEntity: source.RequestEntity,
-                        relatedRequestId: sourceRequest.RequestId);
+                        relatedRequestId: sourceRequest.RequestId,
+                        moduleId: BehaviorMovePushStaticIds.Module,
+                        stageId: BehaviorMovePushStaticIds.TraceStage,
+                        kindId: BehaviorMovePushStaticIds.PushRequestCreatedTraceKind,
+                        label: new FixedString64Bytes("PushRequestCreated"));
                     sourceScheduled = true;
                 }
             }
@@ -293,8 +301,8 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
             EntityManager,
             requestEntity,
             tick,
-            BehaviorResultKind.Succeeded,
-            BehaviorRequestTerminalReason.PushRequestCreated,
+            BehaviorResultClasses.Succeeded,
+            BehaviorMovePushResultReasons.PushRequestCreated,
             new FixedString64Bytes("PushRequestCreated"));
     }
 

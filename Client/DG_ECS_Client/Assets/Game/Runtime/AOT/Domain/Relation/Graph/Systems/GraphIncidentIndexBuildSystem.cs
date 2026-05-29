@@ -8,6 +8,7 @@ public partial class GraphIncidentIndexBuildSystem : SystemBase
     protected override void OnCreate()
     {
         RequireForUpdate<TickPipelineEvent>();
+        RequireForUpdate<GraphIncidentIndexDirtyTag>();
     }
 
     protected override void OnUpdate()
@@ -21,6 +22,7 @@ public partial class GraphIncidentIndexBuildSystem : SystemBase
 
         ClearIncidentBuffers();
         RebuildIncidentBuffers();
+        GraphIncidentIndexDirty.Clear(EntityManager);
     }
 
     private void ClearIncidentBuffers()

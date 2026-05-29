@@ -1,0 +1,7 @@
+<module>
+  <bean name="SmokeItem">
+    <var name="id" type="int"/>
+    <var name="name" type="string"/>
+  </bean>
+  <table name="TbSmokeItem" value="SmokeItem" input="*@smoke_items.json" index="id" mode="map" output="smoke_items"/>
+</module>

@@ -21,15 +21,30 @@ public partial class PresentationMaterializationSystem : SystemBase
 
         if (catalog.NodePrefab != Entity.Null)
         {
-            MaterializeNodes(catalog.NodePrefab);
-            DestroyStaleNodePresentations();
+            using var nodePresentations = BuildPresentationIndex(
+                ComponentType.ReadOnly<PresentationNodeState>(),
+                CountEntities(typeof(BehaviorPresentationNodeView)));
+            using var nodeViewSources = BuildUsableNodeViewSourceSet();
+            MaterializeNodes(catalog.NodePrefab, nodePresentations);
+            DestroyStaleNodePresentations(nodeViewSources);
         }
 
         if (catalog.RelationPrefab != Entity.Null)
         {
-            MaterializeRelations(catalog.RelationPrefab);
-            MaterializeBodyDebug<RigidBodyScopeTag>(catalog.RelationPrefab);
-            MaterializeBodyDebug<HealthBodyScopeTag>(catalog.RelationPrefab);
+            using var relationPresentations = BuildPresentationIndex(
+                ComponentType.ReadOnly<PresentationRelationState>(),
+                CountEntities(typeof(BehaviorPresentationRelationView)));
+            MaterializeRelations(catalog.RelationPrefab, relationPresentations);
+
+            using var rigidBodyPresentations = BuildPresentationIndex(
+                ComponentType.ReadOnly<PresentationBodyDebugState<RigidBodyScopeTag>>(),
+                CountEntities(typeof(BehaviorPresentationBodyView<RigidBodyScopeTag>)));
+            MaterializeBodyDebug<RigidBodyScopeTag>(catalog.RelationPrefab, rigidBodyPresentations);
+
+            using var healthBodyPresentations = BuildPresentationIndex(
+                ComponentType.ReadOnly<PresentationBodyDebugState<HealthBodyScopeTag>>(),
+                CountEntities(typeof(BehaviorPresentationBodyView<HealthBodyScopeTag>)));
+            MaterializeBodyDebug<HealthBodyScopeTag>(catalog.RelationPrefab, healthBodyPresentations);
         }
 
         ConsumeDisplacementCues();
@@ -37,7 +52,7 @@ public partial class PresentationMaterializationSystem : SystemBase
         ApplyDestroyedCues();
     }
 
-    private void MaterializeNodes(Entity prefab)
+    private void MaterializeNodes(Entity prefab, NativeParallelHashMap<Entity, Entity> presentationsBySource)
     {
         using var query = EntityManager.CreateEntityQuery(typeof(BehaviorPresentationNodeView));
         using var views = query.ToEntityArray(Allocator.Temp);
@@ -45,12 +60,13 @@ public partial class PresentationMaterializationSystem : SystemBase
         for (var i = 0; i < views.Length; i++)
         {
             var view = EntityManager.GetComponentData<BehaviorPresentationNodeView>(views[i]);
-            var presentation = FindPresentation(view.Source, ComponentType.ReadOnly<PresentationNodeState>());
+            presentationsBySource.TryGetValue(view.Source, out var presentation);
 
             if (presentation == Entity.Null)
             {
                 presentation = EntityManager.Instantiate(prefab);
                 SetPresentationSource(presentation, view.Source);
+                presentationsBySource.TryAdd(view.Source, presentation);
             }
 
             SetNodeState(presentation, view);
@@ -62,12 +78,10 @@ public partial class PresentationMaterializationSystem : SystemBase
         }
     }
 
-    private void DestroyStaleNodePresentations()
+    private void DestroyStaleNodePresentations(NativeParallelHashSet<Entity> usableViewSources)
     {
         using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<PresentationSource>(), ComponentType.ReadOnly<PresentationNodeState>());
         using var presentations = query.ToEntityArray(Allocator.Temp);
-        using var viewQuery = EntityManager.CreateEntityQuery(typeof(BehaviorPresentationNodeView));
-        using var views = viewQuery.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < presentations.Length; i++)
         {
@@ -77,7 +91,7 @@ public partial class PresentationMaterializationSystem : SystemBase
             if (source != Entity.Null
                 && EntityManager.Exists(source)
                 && EntityLifecycle.CanUse(EntityManager, source)
-                && HasUsableNodeViewForSource(source, views))
+                && usableViewSources.Contains(source))
             {
                 continue;
             }
@@ -86,8 +100,12 @@ public partial class PresentationMaterializationSystem : SystemBase
         }
     }
 
-    private bool HasUsableNodeViewForSource(Entity source, NativeArray<Entity> views)
+    private NativeParallelHashSet<Entity> BuildUsableNodeViewSourceSet()
     {
+        using var query = EntityManager.CreateEntityQuery(typeof(BehaviorPresentationNodeView));
+        using var views = query.ToEntityArray(Allocator.Temp);
+        var sources = new NativeParallelHashSet<Entity>(math.max(1, views.Length), Allocator.Temp);
+
         for (var i = 0; i < views.Length; i++)
         {
             var viewEntity = views[i];
@@ -99,16 +117,16 @@ public partial class PresentationMaterializationSystem : SystemBase
 
             var view = EntityManager.GetComponentData<BehaviorPresentationNodeView>(viewEntity);
 
-            if (view.Source == source)
+            if (EntityLifecycle.CanUse(EntityManager, view.Source))
             {
-                return true;
+                sources.Add(view.Source);
             }
         }
 
-        return false;
+        return sources;
     }
 
-    private void MaterializeRelations(Entity prefab)
+    private void MaterializeRelations(Entity prefab, NativeParallelHashMap<Entity, Entity> presentationsBySource)
     {
         using var query = EntityManager.CreateEntityQuery(typeof(BehaviorPresentationRelationView));
         using var views = query.ToEntityArray(Allocator.Temp);
@@ -116,19 +134,22 @@ public partial class PresentationMaterializationSystem : SystemBase
         for (var i = 0; i < views.Length; i++)
         {
             var view = EntityManager.GetComponentData<BehaviorPresentationRelationView>(views[i]);
-            var presentation = FindPresentation(view.SourceEdge, ComponentType.ReadOnly<PresentationRelationState>());
+            presentationsBySource.TryGetValue(view.SourceEdge, out var presentation);
 
             if (presentation == Entity.Null)
             {
                 presentation = EntityManager.Instantiate(prefab);
                 SetPresentationSource(presentation, view.SourceEdge);
+                presentationsBySource.TryAdd(view.SourceEdge, presentation);
             }
 
             SetRelationState(presentation, view);
         }
     }
 
-    private void MaterializeBodyDebug<TScope>(Entity prefab)
+    private void MaterializeBodyDebug<TScope>(
+        Entity prefab,
+        NativeParallelHashMap<Entity, Entity> presentationsBySource)
         where TScope : unmanaged, IComponentData
     {
         using var query = EntityManager.CreateEntityQuery(typeof(BehaviorPresentationBodyView<TScope>));
@@ -137,12 +158,13 @@ public partial class PresentationMaterializationSystem : SystemBase
         for (var i = 0; i < views.Length; i++)
         {
             var view = EntityManager.GetComponentData<BehaviorPresentationBodyView<TScope>>(views[i]);
-            var presentation = FindPresentation(view.SourceBody, ComponentType.ReadOnly<PresentationBodyDebugState<TScope>>());
+            presentationsBySource.TryGetValue(view.SourceBody, out var presentation);
 
             if (presentation == Entity.Null)
             {
                 presentation = EntityManager.Instantiate(prefab);
                 SetPresentationSource(presentation, view.SourceBody);
+                presentationsBySource.TryAdd(view.SourceBody, presentation);
             }
 
             SetBodyDebugState<TScope>(presentation, view);
@@ -154,11 +176,20 @@ public partial class PresentationMaterializationSystem : SystemBase
         using var query = EntityManager.CreateEntityQuery(typeof(PresentationDestroyedCue));
         using var cues = query.ToEntityArray(Allocator.Temp);
 
+        if (cues.Length == 0)
+        {
+            return;
+        }
+
+        using var cueSources = new NativeParallelHashSet<Entity>(cues.Length, Allocator.Temp);
+
         for (var i = 0; i < cues.Length; i++)
         {
             var cue = EntityManager.GetComponentData<PresentationDestroyedCue>(cues[i]);
-            DestroyPresentationsForSource(cue.Source);
+            cueSources.Add(cue.Source);
         }
+
+        DestroyPresentationsForSources(cueSources);
     }
 
     private void ConsumeDisplacementCues()
@@ -173,26 +204,31 @@ public partial class PresentationMaterializationSystem : SystemBase
         using var cues = query.ToEntityArray(Allocator.Temp);
     }
 
-    private Entity FindPresentation(Entity source, ComponentType stateType)
+    private NativeParallelHashMap<Entity, Entity> BuildPresentationIndex(ComponentType stateType, int additionalCapacity)
     {
         using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<PresentationSource>(), stateType);
         using var presentations = query.ToEntityArray(Allocator.Temp);
+        var index = new NativeParallelHashMap<Entity, Entity>(
+            math.max(1, presentations.Length + additionalCapacity),
+            Allocator.Temp);
 
         for (var i = 0; i < presentations.Length; i++)
         {
             var presentation = presentations[i];
             var presentationSource = EntityManager.GetComponentData<PresentationSource>(presentation);
-
-            if (presentationSource.Source == source)
-            {
-                return presentation;
-            }
+            index.TryAdd(presentationSource.Source, presentation);
         }
 
-        return Entity.Null;
+        return index;
     }
 
-    private void DestroyPresentationsForSource(Entity source)
+    private int CountEntities(ComponentType componentType)
+    {
+        using var query = EntityManager.CreateEntityQuery(componentType);
+        return query.CalculateEntityCount();
+    }
+
+    private void DestroyPresentationsForSources(NativeParallelHashSet<Entity> sources)
     {
         using var query = EntityManager.CreateEntityQuery(typeof(PresentationSource));
         using var presentations = query.ToEntityArray(Allocator.Temp);
@@ -202,7 +238,7 @@ public partial class PresentationMaterializationSystem : SystemBase
             var presentation = presentations[i];
             var presentationSource = EntityManager.GetComponentData<PresentationSource>(presentation);
 
-            if (presentationSource.Source == source)
+            if (sources.Contains(presentationSource.Source))
             {
                 EntityManager.DestroyEntity(presentation);
             }

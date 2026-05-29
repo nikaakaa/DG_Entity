@@ -65,8 +65,8 @@ public partial class BehaviorRequestResultLifecycleSystem : SystemBase
         EntityManager.AddComponentData(resultEntity, new BehaviorResult
         {
             RequestId = request.RequestId,
-            Kind = terminal.ResultKind,
-            ReasonId = (uint)terminal.Reason,
+            ClassId = terminal.ResultClassId,
+            ReasonId = terminal.ReasonId,
             Reason = GetResultReason(terminal),
             CreatedTick = currentTick,
             ReadyTick = request.CreatedTick == currentTick ? currentTick + 1 : currentTick
@@ -77,7 +77,7 @@ public partial class BehaviorRequestResultLifecycleSystem : SystemBase
             currentTick,
             BehaviorTraceStage.RequestLifecycle,
             BehaviorTraceKind.ResultEmitted,
-            terminal.Reason,
+            terminal.ReasonId,
             GetResultReason(terminal),
             targetEntity: resultEntity);
     }
@@ -116,9 +116,9 @@ public partial class BehaviorRequestResultLifecycleSystem : SystemBase
         {
             EntityManager.AddComponentData(requestEntity, new BehaviorRequestLifecycleConflict
             {
-                ExpectedKind = terminal.ResultKind,
-                ExistingKind = existingResult.Kind,
-                ExpectedReason = terminal.Reason,
+                ExpectedClassId = terminal.ResultClassId,
+                ExistingClassId = existingResult.ClassId,
+                ExpectedReasonId = terminal.ReasonId,
                 ExpectedDetail = terminal.Detail,
                 ExistingReason = existingResult.Reason,
                 Tick = ReadSimulationTick()
@@ -138,8 +138,8 @@ public partial class BehaviorRequestResultLifecycleSystem : SystemBase
 
     private static bool IsSameOutcome(BehaviorRequestTerminal terminal, BehaviorResult result)
     {
-        return terminal.ResultKind == result.Kind
-            && (uint)terminal.Reason == result.ReasonId
+        return terminal.ResultClassId == result.ClassId
+            && terminal.ReasonId == result.ReasonId
             && GetResultReason(terminal).Equals(result.Reason);
     }
 
@@ -147,7 +147,7 @@ public partial class BehaviorRequestResultLifecycleSystem : SystemBase
     {
         return terminal.Detail.Length > 0
             ? terminal.Detail
-            : new FixedString64Bytes(terminal.Reason.ToString());
+            : new FixedString64Bytes(terminal.ReasonId.ToString());
     }
 
     private static bool AreSameRequest(BehaviorRequestId left, BehaviorRequestId right)

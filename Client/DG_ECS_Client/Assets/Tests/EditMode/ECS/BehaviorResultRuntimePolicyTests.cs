@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Entities;
 
 public sealed class BehaviorResultRuntimePolicyTests
@@ -191,7 +191,7 @@ public sealed class BehaviorResultRuntimePolicyTests
         entityManager.AddComponentData(result, new BehaviorResult
         {
             RequestId = requestId,
-            Kind = BehaviorResultKind.Succeeded,
+            ClassId = BehaviorResultClasses.Succeeded,
             CreatedTick = 1,
             ReadyTick = readyTick
         });

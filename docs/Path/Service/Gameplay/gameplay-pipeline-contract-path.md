@@ -119,6 +119,7 @@ State / result cue -> Presentation cue adapter
 Movement final outcome -> BehaviorConsequencePlan -> Plan Arbitration -> Commit
 Commit terminal -> request-result lifecycle -> BehaviorResult
 Presentation view / cue -> Presentation materialization
+Behavior config source -> BehaviorDefinition / BehaviorStep / BehaviorResultTransition runtime data
 ```
 
 ## 禁止链路
@@ -129,6 +130,7 @@ GE 直接写 GridPosition / TreeChild / GraphEdge / BodyMember / Presentation vi
 Adapter / bridge 直接写 ActiveGameplayEffect 或任何 Domain authority fact
 Gate / Resolver / Claim / Rule Producer / Plan Arbitration 直接写 GridPosition
 Movement Reducer 读取 concrete GE spec id 或承担 GE / Attribute / Tag aggregator
+Behavior config source 直接写权威事实、直接创建 final plan 或绕过 declaration / reducer / Plan Arbitration / Commit
 Relation adapter 直接写 GraphEdge / TreeChild / BodyMember / dirty tag
 Presentation 写 Domain / Behavior / GE / Attribute / Relation / Destroy authority
 任何模块绕过 TickPipeline 消费 request

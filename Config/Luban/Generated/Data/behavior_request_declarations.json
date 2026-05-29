@@ -1,0 +1,26 @@
+[
+  {
+    "requestId": "移动请求",
+    "moduleId": "移动推动模块",
+    "requiredInputSlotId": "网格位移输入",
+    "resolverContractId": "目标刚体范围解析",
+    "policyId": "无策略",
+    "claimResourceId": "无claim资源",
+    "missingInputReasonId": "后果失败",
+    "traceLabel": "Move",
+    "enabled": true,
+    "desc": "Move request declaration 静态契约"
+  },
+  {
+    "requestId": "推动请求",
+    "moduleId": "移动推动模块",
+    "requiredInputSlotId": "网格位移输入",
+    "resolverContractId": "目标刚体范围解析",
+    "policyId": "无策略",
+    "claimResourceId": "无claim资源",
+    "missingInputReasonId": "后果失败",
+    "traceLabel": "Push",
+    "enabled": true,
+    "desc": "Push request declaration 静态契约"
+  }
+]

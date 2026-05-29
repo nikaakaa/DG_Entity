@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 
@@ -40,7 +40,7 @@ public sealed class BehaviorRuntimeKernelTests
     public void BehaviorRuntime_MatchingResultResumesWaitingRuntime()
     {
         var runtime = CreateWaitingRuntime(10);
-        CreateResult(10, BehaviorResultKind.Succeeded);
+        CreateResult(10, BehaviorResultClasses.Succeeded);
         CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
 
         system.Update();
@@ -54,7 +54,7 @@ public sealed class BehaviorRuntimeKernelTests
     public void BehaviorRuntime_DifferentResultIsIgnored()
     {
         var runtime = CreateWaitingRuntime(10);
-        CreateResult(11, BehaviorResultKind.Succeeded);
+        CreateResult(11, BehaviorResultClasses.Succeeded);
         CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
 
         system.Update();
@@ -67,19 +67,19 @@ public sealed class BehaviorRuntimeKernelTests
     [Test]
     public void BehaviorRuntime_FailedResultRecordsLastResultAndResumesWaitingRuntime()
     {
-        AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultKind.Failed);
+        AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultClasses.Failed);
     }
 
     [Test]
     public void BehaviorRuntime_RejectedResultRecordsLastResultAndResumesWaitingRuntime()
     {
-        AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultKind.Rejected);
+        AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultClasses.Rejected);
     }
 
     [Test]
     public void BehaviorRuntime_BlockedResultRecordsLastResultAndResumesWaitingRuntime()
     {
-        AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultKind.Blocked);
+        AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultClasses.Blocked);
     }
 
     [TestCase(BehaviorRuntimeState.Finished)]
@@ -88,7 +88,7 @@ public sealed class BehaviorRuntimeKernelTests
     public void BehaviorRuntime_TerminalStateIgnoresStaleResult(BehaviorRuntimeState terminalState)
     {
         var runtime = CreateRuntime(terminalState, 10);
-        CreateResult(10, BehaviorResultKind.Succeeded);
+        CreateResult(10, BehaviorResultClasses.Succeeded);
         CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
 
         system.Update();
@@ -103,7 +103,7 @@ public sealed class BehaviorRuntimeKernelTests
     public void BehaviorRuntime_ResultWaitsWithoutBehaviorVmFlag()
     {
         var runtime = CreateWaitingRuntime(10);
-        CreateResult(10, BehaviorResultKind.Succeeded);
+        CreateResult(10, BehaviorResultClasses.Succeeded);
         CreateTickPipelineEvent(TickPipelineFlags.Cleanup);
 
         system.Update();
@@ -118,7 +118,7 @@ public sealed class BehaviorRuntimeKernelTests
     public void BehaviorRuntime_NotReadyResultWaitsForNextAuthorizedTick()
     {
         var runtime = CreateWaitingRuntime(10);
-        CreateResult(10, BehaviorResultKind.Succeeded, createdTick: 3, readyTick: 4);
+        CreateResult(10, BehaviorResultClasses.Succeeded, createdTick: 3, readyTick: 4);
         CreateSimulationTick(3);
         CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
 
@@ -140,7 +140,7 @@ public sealed class BehaviorRuntimeKernelTests
     [Test]
     public void BehaviorRuntime_OrphanReadyResultIsClosed()
     {
-        CreateResult(10, BehaviorResultKind.Succeeded);
+        CreateResult(10, BehaviorResultClasses.Succeeded);
         CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
 
         system.Update();
@@ -154,7 +154,7 @@ public sealed class BehaviorRuntimeKernelTests
     public void BehaviorRuntime_DifferentSameRuntimeResultIsClosed()
     {
         var runtime = CreateWaitingRuntime(10);
-        CreateResult(11, BehaviorResultKind.Succeeded);
+        CreateResult(11, BehaviorResultClasses.Succeeded);
         CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
 
         system.Update();
@@ -169,7 +169,7 @@ public sealed class BehaviorRuntimeKernelTests
     public void BehaviorRuntime_DoesNotWriteWorldFactsDirectly()
     {
         CreateWaitingRuntime(10);
-        CreateResult(10, BehaviorResultKind.Succeeded);
+        CreateResult(10, BehaviorResultClasses.Succeeded);
         CreateTickPipelineEventWithoutTransientTag(TickPipelineFlags.BehaviorVm);
 
         system.Update();
@@ -183,7 +183,7 @@ public sealed class BehaviorRuntimeKernelTests
         Assert.That(Count<TransientEventTag>(), Is.EqualTo(0));
     }
 
-    private void AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultKind kind)
+    private void AssertNonSucceededResultRecordsLastResultAndResumesWaitingRuntime(BehaviorResultClassId kind)
     {
         var runtime = CreateWaitingRuntime(10);
         CreateResult(10, kind);
@@ -193,7 +193,7 @@ public sealed class BehaviorRuntimeKernelTests
 
         var lastResult = entityManager.GetComponentData<BehaviorLastResult>(runtime);
         Assert.That(GetRuntimeState(runtime), Is.EqualTo(BehaviorRuntimeState.Running));
-        Assert.That(lastResult.Kind, Is.EqualTo(kind));
+        Assert.That(lastResult.ClassId, Is.EqualTo(kind));
         Assert.That(lastResult.RequestId.LocalSequence, Is.EqualTo(10));
         Assert.That(entityManager.HasComponent<BehaviorWaitRequest>(runtime), Is.False);
         Assert.That(Count<BehaviorResultConsumed>(), Is.EqualTo(1));
@@ -223,18 +223,18 @@ public sealed class BehaviorRuntimeKernelTests
         return runtime;
     }
 
-    private void CreateResult(ulong requestId, BehaviorResultKind kind)
+    private void CreateResult(ulong requestId, BehaviorResultClassId kind)
     {
         CreateResult(requestId, kind, 0, 0);
     }
 
-    private void CreateResult(ulong requestId, BehaviorResultKind kind, uint createdTick, uint readyTick)
+    private void CreateResult(ulong requestId, BehaviorResultClassId kind, uint createdTick, uint readyTick)
     {
         var result = entityManager.CreateEntity();
         entityManager.AddComponentData(result, new BehaviorResult
         {
             RequestId = CreateRequestId(requestId),
-            Kind = kind,
+            ClassId = kind,
             Reason = new FixedString64Bytes(kind.ToString()),
             CreatedTick = createdTick,
             ReadyTick = readyTick

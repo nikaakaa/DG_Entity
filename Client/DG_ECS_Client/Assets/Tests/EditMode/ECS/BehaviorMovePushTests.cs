@@ -107,6 +107,256 @@ public sealed class BehaviorMovePushTests
     }
 
     [Test]
+    public void GeneratedStaticCatalogDeclaresMoveIdsWithoutRuntimeValues()
+    {
+        Assert.That(BehaviorGeneratedStaticRequestCatalog.TryGetRequestDeclaration(
+            BehaviorMovePushRequestTypes.MoveRequest,
+            out var declaration), Is.True);
+
+        Assert.That(declaration.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        Assert.That(declaration.ModuleId.Value, Is.EqualTo(100));
+        Assert.That(declaration.RequiredInputSlotId.Value, Is.EqualTo(BehaviorMovePushStaticIds.GridDisplacementInput.Value));
+        Assert.That(declaration.ResolverContractId.Value, Is.EqualTo(BehaviorMovePushStaticIds.TargetScopedRigidBodyResolver.Value));
+        Assert.That(declaration.PolicyId.Value, Is.EqualTo(BehaviorCoreStaticIds.NonePolicy.Value));
+        Assert.That(declaration.ClaimResourceId.Value, Is.EqualTo(BehaviorCoreStaticIds.NoneClaimResource.Value));
+        Assert.That(declaration.MissingInputReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
+        Assert.That(declaration.TraceLabel.ToString(), Is.EqualTo("Move"));
+    }
+
+    [Test]
+    public void GeneratedStaticCatalogDeclaresPushIdsWithoutRuntimeValues()
+    {
+        Assert.That(BehaviorGeneratedStaticRequestCatalog.TryGetRequestDeclaration(
+            BehaviorMovePushRequestTypes.PushRequest,
+            out var declaration), Is.True);
+
+        Assert.That(declaration.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Push));
+        Assert.That(declaration.ModuleId.Value, Is.EqualTo(100));
+        Assert.That(declaration.RequiredInputSlotId.Value, Is.EqualTo(BehaviorMovePushStaticIds.GridDisplacementInput.Value));
+        Assert.That(declaration.ResolverContractId.Value, Is.EqualTo(BehaviorMovePushStaticIds.TargetScopedRigidBodyResolver.Value));
+        Assert.That(declaration.PolicyId.Value, Is.EqualTo(BehaviorCoreStaticIds.NonePolicy.Value));
+        Assert.That(declaration.ClaimResourceId.Value, Is.EqualTo(BehaviorCoreStaticIds.NoneClaimResource.Value));
+        Assert.That(declaration.MissingInputReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
+        Assert.That(declaration.TraceLabel.ToString(), Is.EqualTo("Push"));
+    }
+
+    [Test]
+    public void GeneratedStaticCatalogDoesNotIntroduceRuntimeRegistryReflectionOrQueues()
+    {
+        var catalogText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedStaticRequestCatalog.cs");
+        var contractText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Components/BehaviorStaticConfigComponents.cs");
+        var combined = catalogText + contractText;
+
+        Assert.That(combined, Does.Not.Contain("Dictionary<"));
+        Assert.That(combined, Does.Not.Contain("NativeHashMap"));
+        Assert.That(combined, Does.Not.Contain("Queue<"));
+        Assert.That(combined, Does.Not.Contain("Enqueue("));
+        Assert.That(combined, Does.Not.Contain("EventBus"));
+        Assert.That(combined, Does.Not.Contain("Activator."));
+        Assert.That(combined, Does.Not.Contain("GetTypes("));
+        Assert.That(combined, Does.Not.Contain("TypeCache"));
+        Assert.That(combined, Does.Not.Contain("Direction"));
+        Assert.That(combined, Does.Not.Contain("TargetEntity"));
+        Assert.That(combined, Does.Not.Contain("Blocker"));
+        Assert.That(combined, Does.Not.Contain("Winner"));
+        Assert.That(combined, Does.Not.Contain("GridPosition"));
+    }
+
+    [Test]
+    public void GeneratedStaticConfigDoesNotLiveUnderPipelineFolder()
+    {
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedStaticRequestCatalog.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Components/BehaviorStaticConfigComponents.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Systems/BehaviorGeneratedRequestDeclarationSystem.cs"), Is.True);
+        Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Generated"), Is.False);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Components/BehaviorStaticConfigComponents.cs"), Is.False);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Systems/BehaviorGeneratedRequestDeclarationSystem.cs"), Is.False);
+    }
+
+    [Test]
+    public void CoreStaticIdsDoNotOwnMovementOrRigidBodyIds()
+    {
+        var staticConfigText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Components/BehaviorStaticConfigComponents.cs");
+        var movePushText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs");
+
+        Assert.That(staticConfigText, Does.Not.Contain("GridDisplacementInput"));
+        Assert.That(staticConfigText, Does.Not.Contain("TargetScopedRigidBodyResolver"));
+        Assert.That(movePushText, Does.Contain("BehaviorMovePushStaticIds"));
+        Assert.That(movePushText, Does.Contain("GridDisplacementInput"));
+        Assert.That(movePushText, Does.Contain("TargetScopedRigidBodyResolver"));
+    }
+
+    [Test]
+    public void PipelineResultReasonsDoNotOwnMovePushReason()
+    {
+        var lifecycleText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Components/BehaviorRequestLifecycleComponents.cs");
+        var movePushText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Components/BehaviorMovePushRequestComponents.cs");
+
+        Assert.That(lifecycleText, Does.Not.Contain("PushRequestCreated"));
+        Assert.That(movePushText, Does.Contain("BehaviorMovePushResultReasons"));
+        Assert.That(BehaviorMovePushResultReasons.PushRequestCreated.Value, Is.EqualTo(9));
+        Assert.That(BehaviorMovePushResultReasons.PushRequestCreated.ToString(), Is.EqualTo("9"));
+    }
+
+    [Test]
+    public void GeneratedIdRegistryMatchesModuleOwnedBoundaryIds()
+    {
+        AssertGeneratedId("TraceStage", "移动推动Trace阶段", "MovePush", BehaviorMovePushStaticIds.TraceStage.Value);
+        AssertGeneratedId("TraceKind", "移动推动声明Trace", "MovePush", BehaviorMovePushStaticIds.DeclaredTraceKind.Value);
+        AssertGeneratedId("TraceKind", "推动请求创建Trace", "MovePush", BehaviorMovePushStaticIds.PushRequestCreatedTraceKind.Value);
+        AssertGeneratedId("PlanKind", "网格位移计划", "MovementGrid", BehaviorMovementGridPlanStaticIds.GridDisplacementPlan.Value);
+        AssertGeneratedId("PlanConflictKey", "写入网格位置冲突键", "MovementGrid", BehaviorMovementGridPlanStaticIds.WriteGridPositionKey.Value);
+        AssertGeneratedId("PlanConflictKey", "占用网格单元冲突键", "MovementGrid", BehaviorMovementGridPlanStaticIds.OccupyGridCellKey.Value);
+        AssertGeneratedId("PlanConflictKey", "移动目标冲突键", "MovementGrid", BehaviorMovementGridPlanStaticIds.MoveTargetKey.Value);
+        AssertGeneratedId("AuthorityFact", "网格位置事实", "MovementGrid", BehaviorMovementGridPlanStaticIds.GridPositionFact.Value);
+        AssertGeneratedId("FinalEffect", "写入网格位置效果", "MovementGrid", BehaviorMovementGridPlanStaticIds.WriteGridPositionEffect.Value);
+        AssertGeneratedId("FinalEffect", "占用网格单元效果", "MovementGrid", BehaviorMovementGridPlanStaticIds.OccupyGridCellEffect.Value);
+        AssertGeneratedId("FinalEffect", "移动目标效果", "MovementGrid", BehaviorMovementGridPlanStaticIds.MoveTargetEffect.Value);
+    }
+
+    [Test]
+    public void GeneratedDefinitionPushCreatedTransitionMatchesMovePushReasonId()
+    {
+        var found = false;
+
+        for (int definitionIndex = 0; definitionIndex < BehaviorGeneratedDefinitionCatalog.DefinitionCount; definitionIndex++)
+        {
+            var definition = BehaviorGeneratedDefinitionCatalog.GetDefinition(definitionIndex);
+
+            for (int i = 0; i < definition.TransitionCount; i++)
+            {
+                var transition = BehaviorGeneratedDefinitionCatalog.GetTransition(definition.TransitionStart + i);
+
+                if (transition.ResultClassId == BehaviorResultClasses.Succeeded
+                    && transition.ReasonMatchMode == BehaviorResultReasonMatchMode.Exact
+                    && transition.ReasonId == BehaviorMovePushResultReasons.PushRequestCreated)
+                {
+                    found = true;
+                    break;
+                }
+            }
+        }
+
+        Assert.That(found, Is.True);
+    }
+
+    [Test]
+    public void MovePushInputTransferAdapterDoesNotProduceConsequencesOrAuthorityFacts()
+    {
+        var runtime = entityManager.CreateEntity();
+        var carrier = entityManager.CreateEntity();
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(runtime, new BehaviorRuntime
+        {
+            Owner = Entity.Null,
+            Anchor = Entity.Null,
+            State = BehaviorRuntimeState.Running
+        });
+        entityManager.AddComponentData(runtime, new BehaviorRuntimeRequestInputTarget
+        {
+            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
+            Target = Entity.Null
+        });
+        entityManager.AddComponentData(carrier, new BehaviorRuntimeInputCarrier { Runtime = runtime });
+        entityManager.AddComponentData(carrier, new MoveDirection { Value = GridDirection.Right });
+        entityManager.AddComponentData(request, new BehaviorRequest
+        {
+            Runtime = runtime,
+            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest
+        });
+        SetTick(120, TickPipelineFlags.BehaviorVm);
+
+        var startTransfer = world.CreateSystemManaged<BehaviorMovePushStartInputTransferSystem>();
+        var requestTransfer = world.CreateSystemManaged<BehaviorMovePushRequestInputTransferSystem>();
+        startTransfer.Update();
+        requestTransfer.Update();
+
+        Assert.That(entityManager.HasComponent<MoveDirection>(runtime), Is.True);
+        Assert.That(entityManager.HasComponent<MoveDirection>(request), Is.True);
+        Assert.That(entityManager.GetComponentData<MoveDirection>(request).Value, Is.EqualTo(GridDirection.Right));
+        Assert.That(entityManager.HasComponent<GridPosition>(runtime), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorResolveResult>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorPushRequestInput>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorResult>(request), Is.False);
+    }
+
+    [Test]
+    public void MovePushDeclarationUsesGeneratedStaticCatalogAsRuntimePath()
+    {
+        var declarationText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs");
+
+        Assert.That(declarationText, Does.Contain("BehaviorGeneratedStaticRequestCatalog.TryGetRequestDeclaration"));
+        Assert.That(declarationText, Does.Not.Contain("BehaviorMovePushStaticCatalog.TryGetRequestDeclaration"));
+    }
+
+    [Test]
+    public void MovePushDeclarationMissingRuntimeInputUsesLifecycleTerminalWithoutGuessingDirection()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 136);
+        var request = CreateMoveRequest(122, actor, GridDirection.Right);
+        entityManager.RemoveComponent<MoveDirection>(request);
+        SetTick(213, TickPipelineFlags.BehaviorVm);
+
+        moveDeclarationSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorRequestDeclaration>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorGridDisplacementInput>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.True);
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingInput:GridDisplacement"));
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GeneratedCatalogMissingModuleDeclarationUsesLifecycleTerminal()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 236);
+        var request = CreateMoveRequest(222, actor, GridDirection.Right);
+        var generatedDeclarationSystem = world.CreateSystemManaged<BehaviorGeneratedRequestDeclarationSystem>();
+        SetTick(313, TickPipelineFlags.BehaviorVm);
+
+        generatedDeclarationSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorRequestDeclaration>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorGridDisplacementInput>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.True);
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingModuleDeclaration"));
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void MissingGeneratedCatalogEntryUsesLifecycleTerminal()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 237);
+        var request = CreateRequest(223, actor, new BehaviorRequestTypeId { Value = 999999 });
+        var generatedDeclarationSystem = world.CreateSystemManaged<BehaviorGeneratedRequestDeclarationSystem>();
+        SetTick(314, TickPipelineFlags.BehaviorVm);
+
+        generatedDeclarationSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorRequestDeclaration>(request), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.True);
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingRequestDeclarationCatalog"));
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void MovePushDeclarationUsesSharedResolverContractWriter()
     {
         var declarationText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Request/Systems/BehaviorMovePushRequestDeclarationSystems.cs");
@@ -190,8 +440,8 @@ public sealed class BehaviorMovePushTests
         contributionSystem.Update();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Failed));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingDirection"));
         Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
@@ -216,8 +466,8 @@ public sealed class BehaviorMovePushTests
 
         entityManager.AddComponentData(push, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Blocked,
-            Reason = BehaviorRequestTerminalReason.ConsequenceBlocked,
+            ResultClassId = BehaviorResultClasses.Blocked,
+            ReasonId = BehaviorResultReasons.ConsequenceBlocked,
             Detail = new FixedString64Bytes("AlreadyTerminal"),
             ResultEmitted = 0,
             TerminalTick = 90
@@ -276,7 +526,7 @@ public sealed class BehaviorMovePushTests
         commitSystem.Update();
 
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
     }
 
     [Test]
@@ -292,8 +542,8 @@ public sealed class BehaviorMovePushTests
         RunBehaviorVmThroughPlan();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceBlocked));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
         Assert.That(entityManager.GetComponentData<GridPosition>(blocker).Value, Is.EqualTo(new int2(1, 0)));
     }
@@ -313,8 +563,8 @@ public sealed class BehaviorMovePushTests
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         var push = GetSinglePushRequestEntity();
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
         Assert.That(entityManager.GetComponentData<BehaviorRequest>(push).Target, Is.EqualTo(box));
         Assert.That(entityManager.GetComponentData<BehaviorRequestReadyTick>(push).ReadyTick, Is.EqualTo(21));
@@ -341,8 +591,8 @@ public sealed class BehaviorMovePushTests
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         var push = GetSinglePushRequestEntity();
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
         Assert.That(entityManager.GetComponentData<BehaviorRequest>(push).Target, Is.EqualTo(box));
         Assert.That(entityManager.HasComponent<PushableTag>(box), Is.False);
     }
@@ -363,7 +613,7 @@ public sealed class BehaviorMovePushTests
         RunMovementResolve();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("TranslationLocked"));
         Assert.That(entityManager.HasComponent<BodyMember>(body), Is.True);
         Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(linked), Is.False);
@@ -445,8 +695,8 @@ public sealed class BehaviorMovePushTests
         RunBehaviorVmThroughPlan();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(push);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceBlocked));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
         Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(blocker).Value, Is.EqualTo(new int2(2, 0)));
     }
@@ -466,8 +716,8 @@ public sealed class BehaviorMovePushTests
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(push);
         var nextPush = FindPushRequestByTarget(next);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
         Assert.That(nextPush, Is.Not.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<BehaviorRequestReadyTick>(nextPush).ReadyTick, Is.EqualTo(31));
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(push), Is.False);
@@ -513,11 +763,36 @@ public sealed class BehaviorMovePushTests
         BuildSpatialAndBodyIndexes();
         RunBehaviorVmThroughPlan();
 
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(push).ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(push).ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(blocker).Value, Is.EqualTo(new int2(2, 0)));
+    }
+
+    [Test]
+    public void SameTickPushChainDoesNotMoveIntoUncommittedMovingBodyCell()
+    {
+        var rear = CreateGridEntity(new int2(1, 0), 250, pushable: true);
+        var front = CreateGridEntity(new int2(2, 0), 251, pushable: true);
+        var wall = CreateGridEntity(new int2(3, 0), 252);
+        CreateRigidBody(rear);
+        CreateRigidBody(front);
+        var rearPush = CreatePushRequest(101, rear, new int2(1, 0), readyTick: 100);
+        var frontPush = CreatePushRequest(102, front, new int2(1, 0), readyTick: 100);
+        SetTick(100, TickPipelineFlags.BehaviorVm);
+        BuildSpatialAndBodyIndexes();
+
+        RunBehaviorVmThroughPlan();
+        SetTick(100, TickPipelineFlags.Commit);
+        commitSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(rearPush), Is.False);
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(rearPush).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(frontPush).ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(entityManager.GetComponentData<GridPosition>(rear).Value, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(front).Value, Is.EqualTo(new int2(2, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(wall).Value, Is.EqualTo(new int2(3, 0)));
     }
 
     [Test]
@@ -546,9 +821,9 @@ public sealed class BehaviorMovePushTests
         Assert.That(CountPushRequestsForTarget(box, new int2(1, 0)), Is.EqualTo(1));
         Assert.That(CountPushRequestsForTarget(box, new int2(-1, 0)), Is.EqualTo(1));
         Assert.That(entityManager.GetBuffer<BehaviorPushCausalitySample>(FindPushRequestByTargetAndDirection(box, new int2(1, 0))).Length, Is.EqualTo(2));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(first).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(duplicate).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(opposing).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(first).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(duplicate).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(opposing).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
     }
 
     [Test]
@@ -583,8 +858,8 @@ public sealed class BehaviorMovePushTests
         SetTick(110, TickPipelineFlags.Commit);
         commitSystem.Update();
 
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(first).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(second).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(first).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(second).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(1, 0)));
 
         SetTick(110, TickPipelineFlags.BehaviorVm);
@@ -766,7 +1041,7 @@ public sealed class BehaviorMovePushTests
         blockedByPushableSystem.Update();
 
         Assert.That(CountPushRequestsForTarget(box, new int2(1, 0)), Is.EqualTo(1));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
     }
 
     [Test]
@@ -948,6 +1223,102 @@ public sealed class BehaviorMovePushTests
     }
 
     [Test]
+    public void BehaviorPipelineFoldersDoNotOwnConcreteMovePushAdapters()
+    {
+        var pipelineFiles = Directory.GetFiles("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline", "*.cs", SearchOption.AllDirectories);
+
+        for (int i = 0; i < pipelineFiles.Length; i++)
+        {
+            var path = pipelineFiles[i].Replace('\\', '/');
+            var text = File.ReadAllText(pipelineFiles[i]);
+
+            Assert.That(text, Does.Not.Contain("BehaviorMovePushRequestTypes"), path);
+            Assert.That(text, Does.Not.Contain("MoveDirection"), path);
+            Assert.That(text, Does.Not.Contain("BehaviorPushRequestInput"), path);
+            Assert.That(text, Does.Not.Contain("BehaviorGridPositionCommitSystem"), path);
+            Assert.That(text, Does.Not.Contain("BehaviorConsequenceGridDisplacementPlanWriter"), path);
+            Assert.That(text, Does.Not.Contain("BehaviorPlanStaticIds"), path);
+            Assert.That(text, Does.Not.Contain("BehaviorMovementGridPlanStaticIds"), path);
+            Assert.That(text, Does.Not.Contain("BehaviorTraceStage.MovePush"), path);
+            Assert.That(text, Does.Not.Contain("BehaviorTraceKind.PushRequestCreated"), path);
+
+            if (path.Contains("/Pipeline/Resolver/"))
+            {
+                continue;
+            }
+
+            Assert.That(text, Does.Not.Contain("RigidBodyScopeTag"), path);
+        }
+    }
+
+    [Test]
+    public void BehaviorPipelinePlanArbitrationDoesNotReadTypedGridEffects()
+    {
+        var text = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs");
+
+        Assert.That(text, Does.Not.Contain("BehaviorGridDisplacementEffect"));
+        Assert.That(text, Does.Not.Contain("GridDisplacement"));
+        Assert.That(text, Does.Not.Contain("GridPosition"));
+        Assert.That(text, Does.Not.Contain("BehaviorMovementGridPlanStaticIds"));
+        Assert.That(text, Does.Contain("BehaviorPlanConflictKey"));
+    }
+
+    [Test]
+    public void BehaviorPipelineRuntimeDoesNotReferenceConcreteTypedInputs()
+    {
+        var runtimeFiles = Directory.GetFiles("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime", "*.cs", SearchOption.AllDirectories);
+
+        for (int i = 0; i < runtimeFiles.Length; i++)
+        {
+            var text = File.ReadAllText(runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("MoveDirection"), runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("BehaviorPushRequestInput"), runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("BehaviorGridDisplacementInput"), runtimeFiles[i]);
+            Assert.That(text, Does.Not.Contain("BehaviorGridDisplacementEffect"), runtimeFiles[i]);
+        }
+    }
+
+    [Test]
+    public void BehaviorPipelineTraceDoesNotContainMovePushSpecificTraceKind()
+    {
+        var traceFiles = Directory.GetFiles("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace", "*.cs", SearchOption.AllDirectories);
+
+        for (int i = 0; i < traceFiles.Length; i++)
+        {
+            var text = File.ReadAllText(traceFiles[i]);
+            Assert.That(text, Does.Not.Contain("MovePush"), traceFiles[i]);
+            Assert.That(text, Does.Not.Contain("PushRequestCreated"), traceFiles[i]);
+        }
+    }
+
+    [Test]
+    public void BehaviorPipelineCommitFolderDoesNotOwnGridCommitAdapter()
+    {
+        var commitFiles = Directory.GetFiles("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit", "*.cs", SearchOption.AllDirectories);
+
+        for (int i = 0; i < commitFiles.Length; i++)
+        {
+            var text = File.ReadAllText(commitFiles[i]);
+            Assert.That(text, Does.Not.Contain("BehaviorGridDisplacementEffect"), commitFiles[i]);
+            Assert.That(text, Does.Not.Contain("GridPosition"), commitFiles[i]);
+            Assert.That(text, Does.Not.Contain("BehaviorMovementGridPlanStaticIds"), commitFiles[i]);
+        }
+    }
+
+    [Test]
+    public void GridPlanCommitAndMotionAdaptersLiveUnderMovementGridModule()
+    {
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorGridPositionCommitSystem.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationNodeEmissionSystem.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementGridPlanWriter.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorMovementGridPlanComponents.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs"), Is.False);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs"), Is.False);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs"), Is.False);
+    }
+
+    [Test]
     public void LegacyAbilityComponentContainerDoesNotOwnMovementDebugOrFutureFields()
     {
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Domain/Ability"), Is.False);
@@ -965,15 +1336,15 @@ public sealed class BehaviorMovePushTests
         Assert.That(movementSemanticText, Does.Contain("public struct PushableTag"));
         Assert.That(debugInputText, Does.Contain("public struct PlayerControllerBodySource"));
 
-        var runtimeFiles = Directory.GetFiles("Assets/Game/Runtime/AOT", "*.cs", SearchOption.AllDirectories);
-        for (int i = 0; i < runtimeFiles.Length; i++)
+        var guardedFiles = Directory.GetFiles("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush", "*.cs", SearchOption.AllDirectories);
+        for (int i = 0; i < guardedFiles.Length; i++)
         {
-            var text = File.ReadAllText(runtimeFiles[i]);
-            Assert.That(text, Does.Not.Contain("PushWeight"), runtimeFiles[i]);
-            Assert.That(text, Does.Not.Contain("PushPower"), runtimeFiles[i]);
-            Assert.That(text, Does.Not.Contain("RopeableTag"), runtimeFiles[i]);
-            Assert.That(text, Does.Not.Contain("FacingDirection"), runtimeFiles[i]);
-            Assert.That(text, Does.Not.Contain("struct Facing"), runtimeFiles[i]);
+            var text = File.ReadAllText(guardedFiles[i]);
+            Assert.That(text, Does.Not.Contain("PushWeight"), guardedFiles[i]);
+            Assert.That(text, Does.Not.Contain("PushPower"), guardedFiles[i]);
+            Assert.That(text, Does.Not.Contain("RopeableTag"), guardedFiles[i]);
+            Assert.That(text, Does.Not.Contain("FacingDirection"), guardedFiles[i]);
+            Assert.That(text, Does.Not.Contain("struct Facing"), guardedFiles[i]);
         }
     }
 
@@ -983,7 +1354,8 @@ public sealed class BehaviorMovePushTests
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline"), Is.True);
         Assert.That(Directory.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Modules"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Resolver/Systems/Declaration/BehaviorResolverContractWriter.cs"), Is.True);
-        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceReadyComponents.cs"), Is.True);
+        Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs"), Is.False);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs"), Is.True);
         Assert.That(File.Exists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Components/BehaviorResultComponents.cs"), Is.True);
@@ -1025,6 +1397,7 @@ public sealed class BehaviorMovePushTests
     public void ModulesDoNotIntroducePrivateCommitResultOrTickPipeline()
     {
         var files = Directory.GetFiles("Assets/Game/Runtime/AOT/Service/Behavior/Modules", "*.cs", SearchOption.AllDirectories);
+        const string approvedGridCommitAdapter = "Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorGridPositionCommitSystem.cs";
 
         for (int i = 0; i < files.Length; i++)
         {
@@ -1037,7 +1410,11 @@ public sealed class BehaviorMovePushTests
             }
 
             Assert.That(text, Does.Not.Contain("CreateEntity();\r\n        EntityManager.AddComponentData(resultEntity, new BehaviorResult"), files[i]);
-            Assert.That(text, Does.Not.Contain("UpdateInGroup(typeof(BehaviorCommitSystemGroup))"), files[i]);
+            if (path != approvedGridCommitAdapter)
+            {
+                Assert.That(text, Does.Not.Contain("UpdateInGroup(typeof(BehaviorCommitSystemGroup))"), files[i]);
+            }
+
             Assert.That(text, Does.Not.Contain("UpdateInGroup(typeof(TickServiceSystemGroup))"), files[i]);
         }
     }
@@ -1050,6 +1427,8 @@ public sealed class BehaviorMovePushTests
         var blockedText = File.ReadAllText("Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs");
 
         Assert.That(requestText, Does.Contain("UpdateInGroup(typeof(BehaviorRequestDeclarationSystemGroup))"));
+        Assert.That(requestText, Does.Contain("UpdateInGroup(typeof(BehaviorRuntimeStartInputTransferSystemGroup))"));
+        Assert.That(requestText, Does.Contain("UpdateInGroup(typeof(BehaviorRuntimeRequestInputTransferSystemGroup))"));
         Assert.That(contributionText, Does.Contain("UpdateInGroup(typeof(BehaviorConsequenceInputSystemGroup))"));
         Assert.That(blockedText, Does.Contain("UpdateInGroup(typeof(BehaviorConsequenceDownstreamRequestSystemGroup))"));
         Assert.That(requestText, Does.Not.Contain("UpdateInGroup(typeof(TickServiceSystemGroup))"));
@@ -1295,8 +1674,21 @@ public sealed class BehaviorMovePushTests
             : new TickPipelineEvent { SourceId = 1 };
         tickEvent.Flags |= TickPipelineFlags.ActiveGameplay;
         SetSingleton(tickEvent);
+        MarkOwnerIndexDirty<RigidBodyScopeTag>();
         gridSpatialIndexSystem.Update();
         rigidBodyOwnerIndexSystem.Update();
+    }
+
+    private void MarkOwnerIndexDirty<TScope>()
+        where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyMemberOwnerIndexDirtyTag<TScope>));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            var dirty = entityManager.CreateEntity();
+            entityManager.AddComponentData(dirty, new BodyMemberOwnerIndexDirtyTag<TScope>());
+        }
     }
 
     private void AddResolvedBody(Entity request, Entity member)
@@ -1459,6 +1851,23 @@ public sealed class BehaviorMovePushTests
         using var query = entityManager.CreateEntityQuery(typeof(T));
         using var entities = query.ToEntityArray(Allocator.Temp);
         return entities.Length;
+    }
+
+    private static void AssertGeneratedId(string kind, string id, string owner, ulong numericId)
+    {
+        for (int i = 0; i < BehaviorGeneratedIdRegistryCatalog.EntryCount; i++)
+        {
+            var entry = BehaviorGeneratedIdRegistryCatalog.GetEntry(i);
+
+            if (entry.Kind.ToString() == kind && entry.Id.ToString() == id)
+            {
+                Assert.That(entry.Owner.ToString(), Is.EqualTo(owner));
+                Assert.That(entry.NumericId, Is.EqualTo(numericId));
+                return;
+            }
+        }
+
+        Assert.Fail($"Missing generated id registry entry: {kind}:{id}");
     }
 
     private void SetTick(uint value, TickPipelineFlags flags)

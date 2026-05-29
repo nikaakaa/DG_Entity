@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 
 public static class BehaviorPlanSourcePropagator
@@ -10,8 +10,8 @@ public static class BehaviorPlanSourcePropagator
         uint tick,
         BehaviorTraceStage stage,
         BehaviorTraceKind traceKind,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId ResultClassId,
+        BehaviorResultReasonId reason,
         FixedString64Bytes detail)
     {
         if (!entityManager.HasBuffer<BehaviorConsequencePlanSource>(planRequestEntity))
@@ -42,7 +42,7 @@ public static class BehaviorPlanSourcePropagator
                 tick,
                 stage,
                 traceKind,
-                resultKind,
+                ResultClassId,
                 reason,
                 detail,
                 planId: planId);

@@ -1,0 +1,70 @@
+<module>
+  <bean name="BehaviorIdRegistryRow">
+    <var name="id" type="string"/>
+    <var name="kind" type="string"/>
+    <var name="numericId" type="long"/>
+    <var name="owner" type="string"/>
+    <var name="displayName" type="string"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="BehaviorRequestDeclarationRow">
+    <var name="requestId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="moduleId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="requiredInputSlotId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="resolverContractId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="policyId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="claimResourceId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="missingInputReasonId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="traceLabel" type="string"/>
+    <var name="enabled" type="bool"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="BehaviorDefinitionRow">
+    <var name="behaviorId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="runtimeMaxStepsPerTick" type="int"/>
+    <var name="enabled" type="bool"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="BehaviorProgramStepRow">
+    <var name="behaviorId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="stepIndex" type="int"/>
+    <var name="op" type="string"/>
+    <var name="requestId" type="string"/>
+    <var name="priority" type="int"/>
+    <var name="waitTicks" type="long"/>
+    <var name="resultContinuationDelayTicks" type="long"/>
+    <var name="targetStepIndex" type="int"/>
+    <var name="branchFallbackMode" type="string"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="BehaviorResultTransitionRow">
+    <var name="behaviorId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="fromStepIndex" type="int"/>
+    <var name="resultClassId" type="string"/>
+    <var name="reasonMatchMode" type="string"/>
+    <var name="reasonId" type="string"/>
+    <var name="nextStepIndex" type="int"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="BehaviorCommandBindingRow">
+    <var name="commandId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="behaviorId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="runtimeInputSlotId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="requestId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="targetBindingId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="enabled" type="bool"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <table name="TbBehaviorIdRegistry" value="BehaviorIdRegistryRow" input="BehaviorIdRegistry.xlsx" index="id" mode="map" output="behavior_id_registry"/>
+  <table name="TbBehaviorRequestDeclaration" value="BehaviorRequestDeclarationRow" input="BehaviorRequestDeclaration.xlsx" index="requestId" mode="map" output="behavior_request_declarations"/>
+  <table name="TbBehaviorDefinition" value="BehaviorDefinitionRow" input="BehaviorDefinition.xlsx" index="behaviorId" mode="map" output="behavior_definitions"/>
+  <table name="TbBehaviorProgramStep" value="BehaviorProgramStepRow" input="BehaviorProgramStep.xlsx" index="behaviorId+stepIndex" mode="list" output="behavior_program_steps"/>
+  <table name="TbBehaviorResultTransition" value="BehaviorResultTransitionRow" input="BehaviorResultTransition.xlsx" index="behaviorId+fromStepIndex+resultClassId+reasonMatchMode+reasonId" mode="list" output="behavior_result_transitions"/>
+  <table name="TbBehaviorCommandBinding" value="BehaviorCommandBindingRow" input="BehaviorCommandBinding.xlsx" index="commandId" mode="map" output="behavior_command_bindings"/>
+</module>

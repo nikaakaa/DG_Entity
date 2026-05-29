@@ -36,11 +36,12 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：TreeLifecycleSystem 只在 TickPipelineEvent 包含 ActiveGameplay 时消费结构请求。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Graph 生命周期和 incident index 应按 TickPipelineEvent 阶段消费，避免无输入帧偷偷改关系事实或索引。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：GridSpatialIndexBuildSystem 按 TickPipelineEvent 授权在 TickEndSystemGroup 重建空间快照，避免 resolver / motion 读取到无授权帧中偷偷变化的空间视图。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：GridSpatialIndexBuildSystem 按 TickPipelineEvent 授权在 TickServiceSystemGroup / GameplayRelationUpdateSystemGroup 检查输入 fingerprint / dirty gate，只在空间查询输入变化时重建派生快照。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Deferred Destroy 使用当前 World 的 SimulationTick 决定标记 tick 和真实销毁 tick，并只在 Cleanup 阶段消费。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime、Behavior Request / Result Lifecycle 和 Behavior Propagation Resolver 读取 TickPipelineEvent.Flags 中的 BehaviorVm / Cleanup 授权来处理 start/control/result/step/wait tick、terminal result emission、result cleanup 与 resolver request；无 BehaviorVm flag 时 BehaviorRequest 保留且不产生 BehaviorResolveResult / BehaviorResult。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 和 Plan Arbitration 读取 TickPipelineEvent.Flags 中的 BehaviorVm 授权，只处理未 terminal、ready gate 通过且 resolver 成功的 request / proposed plan；显式 claim winner 不是 Move / Push 默认前置条件。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement contribution、reduction、solve、plan build 和 MovePush blocked handler 只在 BehaviorVm 授权 tick 内处理当前 tick 数据。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：Movement RopeConstraint 只在 BehaviorVm 授权 tick 内读取 current tick contribution 和 rope graph snapshot。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push ready tick gate、declaration、consequence resolve 和 plan arbitration 读取 BehaviorVm 授权；Commit 仍通过 Commit flag 写 GridPosition。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在授权 TickPipelineEvent 阶段工作，且 Body lifecycle 需要对应 `BodyDirtyTag<TScope>` 驱动，避免无授权帧或无输入变化时改变 Body。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
@@ -174,12 +175,16 @@ RigidBodySourceCommandSystem / HealthBodySourceCommandSystem
 GraphIncidentIndexBuildSystem
 -> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时重建 GraphIncidentEdge buffer
+-> RequireForUpdate<GraphIncidentIndexDirtyTag>
+-> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 且 incident index dirty 时重建 GraphIncidentEdge buffer
+-> 重建完成后清除 GraphIncidentIndexDirtyTag
 
 GridSpatialIndexBuildSystem
 -> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay / Commit / Cleanup 时从 GridPosition + GridPresenceTag 重建 cell / chunk 空间索引快照
+-> 仅当 Flags 包含 ActiveGameplay / Commit / Cleanup 时检查 GridPosition + GridPresenceTag + GridBlockerTag + GridLayer + StableEntityId + availability fingerprint / dirty gate
+-> fingerprint 未变化且没有 GridSpatialIndexDirtyTag 时保留旧快照，不增加 GridSpatialIndexState.Version
+-> dirty 或 fingerprint 变化时重建 cell / chunk 空间索引快照，更新 GridSpatialIndexInputFingerprint 并清除 GridSpatialIndexDirtyTag
 
 BehaviorPresentationNodeEmissionSystem
 -> TickEndSystemGroup
@@ -188,25 +193,35 @@ BehaviorPresentationNodeEmissionSystem
 -> 仅当 Flags 包含 ActiveGameplay / Commit / Cleanup 时从 GridPosition + GridPresenceTag + StableEntityId 发出 BehaviorPresentationNodeView
 
 RigidBodyDirtyFromDestroySystem / HealthBodyDirtyFromDestroySystem
--> TickEndSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> RequireForUpdate<EntityDestroyingEvent>
 -> 仅当 Flags 包含 Cleanup 时，把对应 scope 的 source / edge / endpoint EntityDestroyingEvent 转成 BodyDirtyTag<TScope>
 
 RigidBodySourceDirtySystem / HealthBodySourceDirtySystem
--> TickEndSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时，把 BodySourceTag<TScope> 覆盖缺失或旧 BodyMember 指向不可用 source 的状态转成 BodyDirtyTag<TScope>
+-> 仅当 Flags 包含 ActiveGameplay 时，把 BodySourceTag<TScope> 覆盖缺失或旧 BodyMember 指向不可用 source 的状态转成 BodyDirtyTag<TScope>
+-> 空 Cleanup 管线不做 source / body coverage 全量扫描
 
 RigidBodyGraphDirtySystem / HealthBodyGraphDirtySystem
--> TickEndSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 时，把 scope 对应 `GraphEdge + edge tag` 与当前 BodyMember 覆盖不一致的状态转成 BodyDirtyTag<TScope>
+-> 仅当 Flags 包含 ActiveGameplay 时，在 GraphLifecycleSystem 之前读取 GraphCreateRequest / GraphRetagRequest / GraphDestroyRequest
+-> 当 request 上的 scope edge tag 集合会改变对应 Body scope 连通性时写 BodyDirtyTag<TScope>
+-> 稳定 ActiveGameplay 或空 Cleanup 管线不做 Graph / Body 全量一致性审计
 
 RigidBodyLifecycleSystem / HealthBodyLifecycleSystem
--> TickEndSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 且存在 BodyDirtyTag<TScope> 时，从 BodySourceTag<TScope> 和 scope edge facts reconcile Body<TScope> / BodyMember
+
+RigidBodyMemberOwnerIndexSystem / HealthBodyMemberOwnerIndexSystem
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
+-> RequireForUpdate<TickPipelineEvent>
+-> RequireForUpdate<BodyMemberOwnerIndexDirtyTag<TScope>>
+-> 仅当 Body lifecycle 实际 reconcile 后才清空并重建 BodyMemberOwner<TScope>
+-> 重建完成后清除 BodyMemberOwnerIndexDirtyTag<TScope>
 
 PresentationMaterializationSystem
 -> TickEndSystemGroup
@@ -276,11 +291,20 @@ DeferredDestroySystem
 -> 仅当 Flags 包含 Cleanup 时处理 DestroyRequest 和 PendingDestroy
 -> RequestedTick / DestroyOnTick / EntityDestroyedEvent.Tick 均读取 SimulationTick.Value
 
+GraphIncidentIndexDirtyFromDestroySystem
+-> TickCommitSystemGroup
+-> [UpdateAfter(typeof(DeferredDestroySystem))]
+-> RequireForUpdate<TickPipelineEvent>
+-> RequireForUpdate<EntityDestroyingEvent>
+-> 仅当 Flags 包含 Cleanup 时检查 GraphEdge 或 GraphEdge endpoint 的可用性变化
+-> 只写 GraphIncidentIndexDirtyTag；由于 GraphIncidentIndexBuildSystem 在同一管线中更早运行，destroy dirty 由下一次授权的 relation rebuild 消化
+
 BehaviorGridPositionCommitSystem
 -> TickServiceSystemGroup / BehaviorCommitSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 Commit 时消费 accepted BehaviorConsequencePlan + BehaviorGridDisplacementEffect
 -> 成功时只写 GridPosition、BehaviorCommitApplied、plan Applied 状态和 BehaviorRequestTerminal(Succeeded)
+-> 成功写 GridPosition 后标记 GridSpatialIndexDirtyTag，等待下一次授权的 GridSpatialIndexBuildSystem 发布新空间快照
 -> 失败时只写 BehaviorRequestTerminal(Failed, CommitFailed)
 -> 不执行后果求解，不创建 BehaviorResult，不恢复 runtime，不创建 transient event
 
@@ -332,6 +356,8 @@ SourceId 取较小者
 
 如果测试或调试误发了多个内部 `TickPipelineRequest`，`SimulationTickSystem` 也按同样规则合并后只打开一次管线。
 
+默认 Cleanup 管线可以每个 Unity update 打开，用来给延迟清理系统机会运行；Relation Body 和派生索引的重系统不能把“空 Cleanup”解释为全量 Graph / Body / Grid 审计授权。当前 Relation Body 只让 `EntityDestroyingEvent` 驱动 Cleanup dirty，Graph incident index 只让 create / destroy / destroy-event 标 dirty，GridSpatialIndex 只在 fingerprint 变化或显式 dirty 时重建；Graph request dirty bridge 和 source coverage 补偿都不在空 Cleanup 中扫描。
+
 因此 Debug PlayerControl 需要让 ready-tick Move / Push 链路继续推进时，必须在后续 Unity update 继续创建新的 `TickDriverRequest`。同一 Unity update 内连续创建多个 `TickDriverRequest` 只会合并为一次管线，不会把 `PushRequest(ReadyTick = tick + 1)` 在同一帧直接推完。一次 WASD 输入即使为多个被标记 Actor 创建多个 MoveRequest，也只需要一个 Full Tick `TickDriverRequest`；本次管线会统一消费这些 request。
 
 多步追帧 / 回滚重放以后做专门请求，不复用当前 `TickDriverRequest`。
@@ -371,12 +397,24 @@ EventCleanupSystem_DestroysTickPipelineEvent
 DeferredDestroySystem_DefaultCleanupPipelineCanMarkPendingDestroy
 DeferredDestroySystem_WaitsWithoutCleanupFlag
 IncidentIndex_WaitsForActiveGameplayOrCleanupFlag
+IncidentIndex_ActiveGameplayWithoutDirtyKeepsExistingBuffers
+IncidentIndex_CleanupWithoutDirtyKeepsExistingBuffers
+IncidentIndex_DirtyRebuildClearsDirty
+IncidentDirtyFromDestroy_GraphEdgeDestroyingEventMarksDirty
+IncidentDirtyFromDestroy_EndpointDestroyingEventMarksDirty
+GridSpatialIndex_ActiveGameplayWithoutInputChangeDoesNotIncrementVersion
+GridSpatialIndex_CommitWithoutInputChangeDoesNotIncrementVersion
+GridSpatialIndex_CleanupWithoutInputChangeDoesNotIncrementVersion
+GridSpatialIndex_ExplicitDirtyRebuildsAndClearsDirty
 GenericBodyScope_WaitsWithoutAuthorizedTick
 GenericBodyScope_WaitsWithoutScopedDirty
 RigidBodyScope_DirtyOnlyRebuildsRigidScope
 HealthBodyScope_DirtyOnlyRebuildsHealthScope
 RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
 HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
+RigidBodyGraphDirty_EmptyCleanupDoesNotAuditGraphBodyMismatch
+RigidBodySourceDirty_EmptyCleanupDoesNotAuditSourceCoverage
+RigidBodyMemberOwnerIndex_WaitsWithoutOwnerIndexDirty
 BehaviorRuntime_ResultWaitsWithoutBehaviorVmFlag
 BehaviorRuntime_MatchingResultResumesWaitingRuntime
 BehaviorRuntime_NotReadyResultWaitsForNextAuthorizedTick

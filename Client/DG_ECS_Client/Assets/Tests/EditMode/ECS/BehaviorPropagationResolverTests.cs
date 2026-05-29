@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -479,6 +479,8 @@ public sealed class BehaviorPropagationResolverTests
             buffer.Add(new BodyMember { Member = members[i] });
         }
 
+        MarkOwnerIndexDirty<TScope>();
+
         return body;
     }
 
@@ -568,6 +570,18 @@ public sealed class BehaviorPropagationResolverTests
         healthHealthIncidentSystem.Update();
     }
 
+    private void MarkOwnerIndexDirty<TScope>()
+        where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyMemberOwnerIndexDirtyTag<TScope>));
+
+        if (query.IsEmptyIgnoreFilter)
+        {
+            var dirty = entityManager.CreateEntity();
+            entityManager.AddComponentData(dirty, new BodyMemberOwnerIndexDirtyTag<TScope>());
+        }
+    }
+
     private void AssertResolveFailed(Entity request, BehaviorResolveStatus status)
     {
         var result = entityManager.GetComponentData<BehaviorResolveResult>(request);
@@ -575,7 +589,7 @@ public sealed class BehaviorPropagationResolverTests
         Assert.That(result.Status, Is.EqualTo(status));
         Assert.That(result.IsTerminal, Is.EqualTo((byte)1));
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.True);
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ResolverFailed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ResolverFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo(status.ToString()));
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
     }

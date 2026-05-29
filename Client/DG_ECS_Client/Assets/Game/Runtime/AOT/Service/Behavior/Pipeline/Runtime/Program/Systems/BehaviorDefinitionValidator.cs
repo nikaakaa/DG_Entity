@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 
 public enum BehaviorDefinitionValidationCode : byte
@@ -20,9 +20,9 @@ public struct BehaviorDefinitionValidationDiagnostic
     public BehaviorDefinitionValidationCode Code;
     public int StepIndex;
     public int TargetStepIndex;
-    public BehaviorResultKind ResultKind;
+    public BehaviorResultClassId ResultClassId;
     public BehaviorResultReasonMatchMode ReasonMatchMode;
-    public uint ReasonId;
+    public BehaviorResultReasonId ReasonId;
 }
 
 public static class BehaviorDefinitionValidator
@@ -172,7 +172,7 @@ public static class BehaviorDefinitionValidator
                 var right = transitions[j];
 
                 if (left.FromStepIndex != right.FromStepIndex
-                    || left.ResultKind != right.ResultKind
+                    || left.ResultClassId != right.ResultClassId
                     || left.ReasonMatchMode != right.ReasonMatchMode)
                 {
                     continue;
@@ -244,7 +244,7 @@ public static class BehaviorDefinitionValidator
             Code = code,
             StepIndex = stepIndex,
             TargetStepIndex = transition.NextStepIndex,
-            ResultKind = transition.ResultKind,
+            ResultClassId = transition.ResultClassId,
             ReasonMatchMode = transition.ReasonMatchMode,
             ReasonId = transition.ReasonId
         });

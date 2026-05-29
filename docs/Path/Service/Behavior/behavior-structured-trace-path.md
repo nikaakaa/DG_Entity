@@ -34,7 +34,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/M
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushMovementContributionSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorGridPositionCommitSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/Systems/BehaviorRequestResultLifecycleSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
@@ -55,6 +55,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime / Request / Resolver / Claim / Lifecycle 写入 Trace 来解释阶段原因。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Consequence Plan / Plan Arbitration 写入 Trace 来解释 plan、source 和 loser。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer / Solve / Plan Build 写入 Trace 来解释 movement 合成和失败。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 写 request-owned Trace 记录 correction / blocked / unresolved，但 Trace 不参与 rope 求解和调度。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 写入 Trace 来解释 commit success / CommitFailed。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 写入 Trace 来解释 declaration、contribution 和 push-created 关联。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Transient Event 文档依赖该边界说明 Trace 不是 event center。
@@ -66,6 +67,9 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 BehaviorTraceStage
 BehaviorTraceKind
 BehaviorTraceRecord
+BehaviorTraceSettings
+BehaviorTraceStageId
+BehaviorTraceKindId
 BehaviorTraceCapacity
 BehaviorTraceWriter
 RuntimeWorldEditorTraceSnapshot
@@ -77,6 +81,9 @@ RuntimeWorldEditorTraceSnapshot
 Tick
 Stage
 Kind
+ModuleId
+StageId
+KindId
 RequestId
 RequestEntity
 RelatedRequestId
@@ -86,6 +93,7 @@ TargetEntity
 Cell
 Reason
 Detail
+Label
 ```
 
 `Detail` 是短 `FixedString64Bytes` 调试文本，不是可扩展 gameplay payload。Trace 不保存 callback、delegate、system type、query filter 或通用参数字典。
@@ -100,15 +108,17 @@ Request 创建 / gate / resolver / claim / movement / plan / commit / lifecycle
 -> Runtime World Editor 读取最新 trace snapshot
 ```
 
+`BehaviorTraceSettings` 是可选 singleton。没有该 singleton 时 Trace 默认开启；存在且 `Enabled = 0` 时，`BehaviorTraceWriter.Append` 直接 no-op，不创建 `BehaviorTraceRecord` buffer。调用方不需要散落自己的 trace 开关判断，Trace 关闭后 request terminal、BehaviorResult、Plan Arbitration、Commit 和 Presentation cue 结果必须保持等价。
+
 terminal 写入与 Trace 之间的耦合由 `BehaviorRequestTerminalWriter.TrySet` 强制：每次写 `BehaviorRequestTerminal` 都同步 `BehaviorTraceWriter.Append` 一条对应阶段的 trace record。`TryMark` 用于已经独立 append 过完整 trace 的场景（PlanArb representative request、Commit 成功路径），其余 12 个 terminal 写入点统一通过 `TrySet`。Plan source 扇出通过 `BehaviorPlanSourcePropagator.Propagate` 调 helper，意味着 source request 与 representative request 共享同一 stage / kind / reason / detail，且 PlanArb 拒绝传播现在也带 `PlanId`。
 
 Move / Push 派生 PushRequest 时：
 
 ```text
 source MoveRequest
--> Trace(MovePush / PushRequestCreated, RelatedRequestEntity = downstream PushRequest)
+-> Trace(Module / ModuleDiagnostic, module-owned PushRequestCreatedTraceKind, RelatedRequestEntity = downstream PushRequest)
 downstream PushRequest
--> Trace(MovePush / PushRequestCreated, RelatedRequestEntity = source MoveRequest)
+-> Trace(Module / ModuleDiagnostic, module-owned PushRequestCreatedTraceKind, RelatedRequestEntity = source MoveRequest)
 ```
 
 Movement reduction 和 plan source：
@@ -146,7 +156,8 @@ Trace 可以读：
 BehaviorRequest
 BehaviorRequestId
 BehaviorConsequencePlanId
-BehaviorRequestTerminalReason
+BehaviorResultClassId
+BehaviorResultReasonId
 ```
 
 Trace 不能写：

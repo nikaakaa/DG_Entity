@@ -2,11 +2,13 @@
 
 ## 目的
 
-Runtime World Editor 是 Editor / Development Build only 的运行时调试编辑入口。它是 Move / Push v1 的最小手动端到端验证工具：可以放置 `Actor`、`PushBox`、`Wall`，选中 Actor 创建标准 `BehaviorRequest(Move)`，通过 `TickDriverRequest` 推进 Full / Presentation / Cleanup tick，并只读展示 selected entity facts、最近 Move / Push request 状态和 Behavior Trace。
+Runtime World Editor 是 Editor / Development Build only 的运行时调试编辑入口。它是 Move / Push v1 的最小手动端到端验证工具：可以放置 `Actor`、`PushBox`、`Wall`，选中 Actor 启动配置行为 `尝试移动`，通过 `TickDriverRequest` 推进 Full / Presentation / Cleanup tick，并只读展示 selected entity facts、最近 Move / Push request 状态和 Behavior Trace。
 
-Debug PlayerControl 复用 Runtime World Editor 设置和标记的 Actor，用键盘创建同一类标准 Move request。Runtime World Editor 创建 Actor 时会创建或复用该 Actor 对应的 `PlayerControllerBodySource`；选中 Actor 后点 `Set Player` 会把该 Actor 标记为可响应 WASD，不覆盖其他 Actor 的控制 source。这个 source 只是 Presentation debug input 引用，不是 Relation Body membership，也不是正式 Ability runtime。
+Debug PlayerControl 复用 Runtime World Editor 设置和标记的 Actor，用键盘启动同一个 `尝试移动` 行为。Runtime World Editor 创建 Actor 时会创建或复用该 Actor 对应的 `PlayerControllerBodySource`；选中 Actor 后点 `Set Player` 会把该 Actor 标记为可响应 WASD，不覆盖其他 Actor 的控制 source。这个 source 只是 Presentation debug input 引用，不是 Relation Body membership，也不是正式 Ability runtime。
 
 它不实现正式 tile、MovementPermission、PushBackfill、Actor 跟随箱子移动，也不绕过 TickPipeline / Resolver / Plan Arbitration / Commit。Runtime World Editor 只提供 port GE apply 调试按钮来创建标准 `GameplayEffectApplyRequest`，不直接写 GE view、Graph、Body 或 Grid。Runtime World Editor 的 request inspection、port / hard edge inspection 和 trace inspection 都是只读 debug view，不是权威缓存，不创建 presentation entity 或 GameObject proxy。
+
+Runtime World Editor 的诊断日志默认关闭；需要排查输入或 GE 调试按钮时才显式打开 `LogInputDiagnostics` / `GameplayPortDiagnostics.Enabled`。`RuntimeWorldEditor.DebugEnabled` 是本地调试开关；关闭后不处理鼠标 / 键盘、不绘制 IMGUI、不读取 inspection / world snapshot / layout 文件列表，也不扫描 port / hard edge overlay。
 
 ## 当前代码路径
 
@@ -27,7 +29,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 ## 依赖了谁
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：复用 Runtime Debug Utility 的 tick / destroy / inspection primitive，不保留旧 IMGUI 场景 UI。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：`Move selected` 和 Debug PlayerControl 只创建标准 `BehaviorRequest(Move) + MoveDirection`，Move / Push 结果仍由业务链路产生。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：`Move selected` 和 Debug PlayerControl 只启动 `BehaviorStartRequest(尝试移动)` 并携带运行时 `MoveDirection`，Move / Push 结果仍由业务链路产生。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Runtime World Editor 只读 Move / Push request 的 `BehaviorTraceRecord`，显示 stage / kind / reason / related request / plan / cell，不通过 Trace 推导权威状态。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Full / Presentation / Cleanup 只创建 `TickDriverRequest`，不直接写 `SimulationTick` 或 `TickPipelineEvent`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：`Actor`、`PushBox`、`Wall` 写入最小 Grid facts，GridSpatialIndex 仍是派生快照。
@@ -40,7 +42,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 
 ## 被谁依赖
 
-- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 复用 Runtime World Editor 设置的 Actor、`PlayerControllerBodySource` 标记和 `RuntimeWorldEditorUtility.CreateMoveRequest / CreateFullTickRequest`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 复用 Runtime World Editor 设置的 Actor、`PlayerControllerBodySource` 标记和 `RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest / CreateFullTickRequest`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Runtime World Editor 的只读 debug 展示边界。
 
 ## 当前组件与类型
@@ -82,11 +84,17 @@ RuntimeWorldEditorUtility.CreateEntity
 Move selected：
 
 ```text
-RuntimeWorldEditorUtility.CreateMoveRequest
--> BehaviorRequest(RequestTypeId = Move, Actor = selected Actor, Target = selected Actor)
--> MoveDirection（MovePush request input）
+RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest
+-> BehaviorGeneratedCommandBindingCatalog.TryGetBinding(调试移动)
+-> 读取 behaviorId = 尝试移动 / runtimeInputSlotId = 网格位移输入 / requestId = 移动请求 / targetBindingId = Owner目标
+-> BehaviorStartRequest(DefinitionId = command binding.behaviorId, Owner = selected Actor, Anchor = selected Actor)
+-> BehaviorRuntimeRequestInputTarget(RequestTypeId = command binding.requestId, Target = selected Actor)
+-> MoveDirection（MovePush runtime input）
 -> 不写 GridPosition
+-> 不直接创建 BehaviorRequest(Move)
 ```
+
+`BehaviorCommandBinding.xlsx` 只配置入口命令和行为定义 / request 类型 / target 绑定关系，不配置 `Right / Left / Up / Down` 方向值，不配置运行时 target entity、blocker、winner 或当前格查询结果。方向仍由本次点击或键盘输入写成 `MoveDirection` 运行时组件。
 
 Apply Port GE：
 
@@ -138,6 +146,16 @@ RuntimeWorldEditorUtility.InspectMovePush
 -> 不写业务事实
 ```
 
+Debug 面板刷新：
+
+```text
+RuntimeWorldEditor.OnGUI
+-> 若 RuntimeWorldEditor.DebugEnabled == false，直接返回
+-> 开启时按现有面板读取 request inspection / world snapshot / layout 文件列表
+-> overlay 只读 OwnedGameplayTag / GraphEdge
+-> 不创建 TickDriverRequest、BehaviorRequest、Presentation entity 或 GameObject proxy
+```
+
 ## 测试清单
 
 ```text
@@ -149,6 +167,8 @@ BehaviorMovePushTests
 BehaviorPresentationEmissionTests
 PresentationSystemTests
 ApplyPortGameplayEffect_CreatesGeApplyRequestAndActiveGameplayTickOnly
+RuntimeWorldEditorDiagnostics_AreDisabledByDefault
+RuntimeWorldEditorDebugSwitch_IsEnabledByDefault
 Inspection_ReadsOwnedPortTagsAndHardEdgesWithoutWritingFacts
 LayoutPortDirectionPlacesApplyRequestWithoutGraphAuthority
 LayoutPortRoundTrip_RebuildsApplyRequestFromActiveGameplayEffect
@@ -165,18 +185,20 @@ SaveLayout_RefreshesStaleSnapshotsBeforeSerialization
 ```text
 1. 运行 `DG Entity/Debug/Setup Move Push Playtest`。
 2. Play `BootStrap` 进入 `MovePushDebug`。
-3. 用 Runtime World Editor 放置 `Actor(0,0)` 和 `PushBox(1,0)`。
-4. 选中 Actor，点 `Move Right`，确认只出现 MoveRequest，实体不移动。
-5. 点 `Full Tick` 一次，确认 MoveRequest terminal 为 `PushRequestCreated`，出现 PushRequest，Actor 和 PushBox 都不动，并显示 push-created Trace。
-6. 再点 `Full Tick` 一次，确认 PushBox 从 `(1,0)` 到 `(2,0)`，PushRequest 显示 plan / commit / result emitted Trace。
-7. 用 `Wall(1,0)` 替代 PushBox，确认 MoveRequest blocked 且显示 blocked Trace。
-8. Actor 前方留空，确认 Full Tick 后 Actor 到 `(1,0)`，Trace 显示 plan accepted / commit applied。
-9. 设置两个 Actor，分别选中后点 `Set Player`，确认第二个不会覆盖第一个；重复点同一个 Actor 不会新增重复 source。
-10. 按 WASD，确认 Debug PlayerControl 为每个被 Set Player 标记的 Actor 各创建一个 MoveRequest，且只发一个 Full Tick request。
-11. 选中 Actor 点 `Apply Port Right GE`，点 `Full Tick`，再点 `Apply Port Up GE`，再点 `Full Tick`。
-12. Save layout，确认生成 json 的 `ActiveSpecIds` 同时包含 Right / Up 对应 spec id 数字，且不写 `EffectKind` / `PortDirection` / `PortDirections` 作为新真相。
-13. 删除该 Actor 后 Load layout 并放置，点 `Full Tick`，确认 inspection `Owned ports` 显示 `Right,Up`。
-14. 使用旧 `debug-selection.dgentitylayout.json` 加载，确认 PushBox 五连仍正常重建。
-15. 手工编辑 layout json 写入未注册 spec id，确认 PlaceLayout 仍创建 fixture，但不创建 ApplyRequest。
-16. 全程确认没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit，也没有通过 Trace 创建 Presentation cue。
+3. 确认 `MovePushDebugConsole` 上的 `RuntimeWorldEditor.DebugEnabled` 默认开启。
+4. 关闭 `RuntimeWorldEditor.DebugEnabled`，确认 Runtime World Editor 面板和 overlay 消失，鼠标点击场景不会创建 Debug fixture；重新开启后继续验证。
+5. 用 Runtime World Editor 放置 `Actor(0,0)` 和 `PushBox(1,0)`。
+6. 选中 Actor，点 `Move Right`，确认只出现 `BehaviorStartRequest(尝试移动)`，实体不移动，且入口没有直接创建 MoveRequest。
+7. 点 `Full Tick` 一次，确认 VM 发出 MoveRequest，MoveRequest terminal 为 `PushRequestCreated`，出现 PushRequest，Actor 和 PushBox 都不动，并显示 push-created Trace。
+8. 再点 `Full Tick` 一次，确认 PushBox 从 `(1,0)` 到 `(2,0)`，PushRequest 显示 plan / commit / result emitted Trace。
+9. 用 `Wall(1,0)` 替代 PushBox，确认 MoveRequest blocked 且显示 blocked Trace。
+10. Actor 前方留空，确认 Full Tick 后 Actor 到 `(1,0)`，Trace 显示 plan accepted / commit applied。
+11. 设置两个 Actor，分别选中后点 `Set Player`，确认第二个不会覆盖第一个；重复点同一个 Actor 不会新增重复 source。
+12. 按 WASD，确认 Debug PlayerControl 为每个被 Set Player 标记的 Actor 各启动一个 `尝试移动` 行为，且只发一个 Full Tick request；Full Tick 后再看到 VM 发出的 MoveRequest。
+13. 选中 Actor 点 `Apply Port Right GE`，点 `Full Tick`，再点 `Apply Port Up GE`，再点 `Full Tick`。
+14. Save layout，确认生成 json 的 `ActiveSpecIds` 同时包含 Right / Up 对应 spec id 数字，且不写 `EffectKind` / `PortDirection` / `PortDirections` 作为新真相。
+15. 删除该 Actor 后 Load layout 并放置，点 `Full Tick`，确认 inspection `Owned ports` 显示 `Right,Up`。
+16. 使用旧 `debug-selection.dgentitylayout.json` 加载，确认 PushBox 五连仍正常重建。
+17. 手工编辑 layout json 写入未注册 spec id，确认 PlaceLayout 仍创建 fixture，但不创建 ApplyRequest。
+18. 全程确认没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit，也没有通过 Trace 创建 Presentation cue。
 ```

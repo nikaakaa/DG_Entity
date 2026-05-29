@@ -126,7 +126,7 @@ Ready-tick push propagation SHALL deduplicate equivalent downstream push request
 
 ### Requirement: Move Push Uses Domain Facts
 
-Move / Push SHALL read grid occupancy and resolved Body facts from Domain, while reading pushability and movement lock semantics through an approved Movement semantic query. During migration the query MAY read legacy `PushableTag`, but long-term gameplay pushability SHOULD be expressed by gameplay tags such as `Movement.Pushable`.
+Move / Push SHALL read grid occupancy and resolved Body facts from Domain, while reading pushability and movement lock semantics through an approved Movement semantic query. During migration the query MAY read legacy `PushableTag`, but long-term gameplay pushability SHOULD be expressed by gameplay tags such as `Movement.Pushable`. Legacy pushability SHALL NOT be treated as a generic Ability fact.
 
 #### Scenario: Pushability is read through movement semantics
 - **GIVEN** a blocker has either legacy `PushableTag` or owned gameplay tag `Movement.Pushable`
@@ -149,6 +149,11 @@ Move / Push SHALL read grid occupancy and resolved Body facts from Domain, while
 - **AND** it does not remove B from the Body
 - **AND** it does not revoke `BodySourceTag<RigidBodyScopeTag>`
 
+#### Scenario: PushableTag is compatibility only
+- **WHEN** runtime files are inspected for direct `PushableTag` reads in Move / Push behavior
+- **THEN** the compatibility read is localized to `MovementCapabilityQuery` or an equivalent Movement semantic query
+- **AND** MovePush request declaration, reducer, solve, and handler systems do not each duplicate their own legacy pushable checks
+
 ### Requirement: Data Oriented Move Push Implementation
 Move / Push v1 SHALL express cross-tick behavior through ECS data components and existing behavior stage systems rather than through object-oriented controller calls or hidden queues.
 
@@ -164,36 +169,13 @@ Move / Push v1 SHALL express cross-tick behavior through ECS data components and
 - **THEN** request gate, declaration, resolver, claim, consequence, plan arbitration, commit, and result lifecycle systems consume explicit ECS components
 - **AND** they do not read hidden singleton queues or object-local pending state for push propagation
 
-### Requirement: Player Input Enters Move Push Through Standard Move Request
-Move / Push debugging SHALL accept player direction input only by creating standard Move behavior requests from an approved ability/player control source. Player input SHALL NOT create a second movement path.
-
-#### Scenario: Player source creates move request
-- **GIVEN** `PlayerControllerBodySource` points at a valid movable source entity
-- **AND** Debug PlayerControl receives a cardinal direction
-- **WHEN** the input bridge submits movement
-- **THEN** it creates `BehaviorRequest(Move)` with `MoveDirection`
-- **AND** the request continues through Move / Push declaration, resolver, Movement Contribution Reducer, Plan Arbitration, Commit, and result lifecycle
-
-#### Scenario: Player input does not bypass push handling
-- **GIVEN** the controlled source attempts to move into a pushable blocker
-- **WHEN** the standard Move request reaches Movement Solve
-- **THEN** `BlockedByPushable` is handled by the existing MovePush handler
-- **AND** the input bridge itself does not create `PushRequest`
-
-#### Scenario: Player input does not write movement facts
-- **WHEN** the player input bridge handles direction input
-- **THEN** it does not write `GridPosition`
-- **AND** it does not write `BehaviorMovementContribution`
-- **AND** it does not write `BehaviorConsequencePlan`
-- **AND** it does not write `BehaviorGridDisplacementEffect`
-
 ### Requirement: MovePush Request Declaration Boundary
-Move / Push request type identity, typed push request input, downstream push dedupe metadata, causality metadata, and request declaration systems SHALL be implemented as MovePush-specific request modules, not as Behavior Request Core contracts.
+Move / Push request type identity, typed push request input, downstream push dedupe metadata, causality metadata, and request declaration systems SHALL be implemented as MovePush-specific request modules, not as Behavior Request Core contracts. MovePush declaration MAY use shared non-authoritative resolver contract writers for common resolver marker setup, but concrete MovePush request ids and typed movement input SHALL remain in the MovePush module.
 
 #### Scenario: MovePush request contracts are concrete
 - **WHEN** MovePush request type ids or push propagation input components are implemented
-- **THEN** they live under `Service/Behavior/Request/MovePush`
-- **AND** `Service/Behavior/Request/Core` remains limited to generic request envelope and request-stage filter contracts
+- **THEN** they live under `Service/Behavior/Modules/Movement/MovePush/Request` or an approved MovePush module request folder
+- **AND** `Service/Behavior/Pipeline/Request/Core` remains limited to generic request envelope and request-stage filter contracts
 
 #### Scenario: MovePush declaration remains request-stage only
 - **WHEN** Move / Push declaration systems process an eligible request
@@ -202,6 +184,16 @@ Move / Push request type identity, typed push request input, downstream push ded
 - **AND** they do not create final consequence plans
 - **AND** they do not create downstream push requests
 - **AND** they do not write authoritative world facts
+
+#### Scenario: MovePush declaration uses shared resolver contract writer
+- **WHEN** Move / Push declaration needs target-scoped rigid body resolution
+- **THEN** it may call a shared resolver contract writer to add `BehaviorResolveWithTargetScopedBody` and `BehaviorResolveScope<RigidBodyScopeTag>`
+- **AND** that writer does not know whether the request is Move, Push, Rotate, Rope, or another concrete request type
+
+#### Scenario: MovePush remains replaceable by another module
+- **WHEN** a future Rotate or Rope module needs the same target-scoped body resolver contract
+- **THEN** it can use the same resolver contract writer without modifying MovePush declaration systems
+- **AND** MovePush does not become the template owner for unrelated modules
 
 ### Requirement: Move Push Consumes GE Port Composite Through Body
 
@@ -257,4 +249,68 @@ Move / Push SHALL centralize movement gameplay tag, legacy trait, and modifier r
 - **THEN** it uses the approved Movement semantic query result
 - **AND** it does not directly compare concrete GE spec ids
 - **AND** it does not become a GE aggregator
+
+#### Scenario: Future push parameters require separate owner
+- **WHEN** future `PushWeight`, `PushPower`, or equivalent movement parameters are introduced
+- **THEN** they are defined by an approved movement parameter or GE modifier boundary
+- **AND** this change does not make Movement semantic query a full Attribute or push-force solver
+
+### Requirement: Player Input Enters Move Push Through Configured Behavior
+Move / Push debugging SHALL accept player direction input by starting the configured `尝试移动` behavior definition from an approved debug/player control source. The configured behavior SHALL emit a standard Move behavior request, and player input SHALL NOT create a second movement path or directly create downstream Push requests.
+
+#### Scenario: Player source starts move behavior
+- **GIVEN** `PlayerControllerBodySource` points at a valid movable source entity
+- **AND** Debug PlayerControl receives a cardinal direction
+- **WHEN** the input bridge submits movement
+- **THEN** it creates a `BehaviorStartRequest` for the configured `尝试移动` behavior definition
+- **AND** the behavior start carries the direction as runtime input
+- **AND** the configured behavior emits `BehaviorRequest(Move)` with MovePush-owned direction input
+- **AND** the request continues through Move / Push declaration, resolver, Movement Contribution Reducer, Plan Arbitration, Commit, and result lifecycle
+
+#### Scenario: Player input does not bypass push handling
+- **GIVEN** the controlled source attempts to move into a pushable blocker
+- **WHEN** the configured Move request reaches Movement Solve
+- **THEN** `BlockedByPushable` is handled by the existing MovePush handler
+- **AND** the input bridge itself does not create `PushRequest`
+- **AND** the behavior VM itself does not create `PushRequest` except by executing a configured request step after the relevant result branch
+
+#### Scenario: Player input does not write movement facts
+- **WHEN** the player input bridge handles direction input
+- **THEN** it does not write `GridPosition`
+- **AND** it does not write `BehaviorMovementContribution`
+- **AND** it does not write `BehaviorConsequencePlan`
+- **AND** it does not write `BehaviorGridDisplacementEffect`
+
+#### Scenario: No direct Move request user entry remains
+- **WHEN** Runtime World Editor or Debug PlayerControl submits player movement
+- **THEN** those user-facing entries do not directly create `BehaviorRequest(Move)`
+- **AND** direct Move request construction may remain only in focused MovePush pipeline tests or internal downstream request systems that are not player/debug input entries
+
+### Requirement: MovePush Downstream Ownership Under Configured VM
+MovePush SHALL keep a single owner for downstream push request creation when behavior configuration and MovePush blocked-by-pushable handling both participate in a flow. A single source blocked-by-pushable outcome SHALL NOT create duplicate downstream PushRequests through both automatic MovePush handling and VM-configured branch emission.
+
+#### Scenario: Automatic downstream push remains single owner
+- **GIVEN** the current MovePush automatic blocked-by-pushable handler is enabled
+- **AND** a Move or Push request produces `BlockedByPushable`
+- **WHEN** MovePush handling creates a downstream PushRequest
+- **THEN** the source request may finish as `PushRequestCreated`
+- **AND** a configured VM branch for the same source result does not create a second equivalent PushRequest in the same ownership mode
+
+#### Scenario: First version keeps automatic downstream push
+- **WHEN** the first behavior configuration-driven boundary implementation is applied
+- **THEN** MovePush automatic blocked-by-pushable propagation remains enabled
+- **AND** VM configuration may branch after observing `PushRequestCreated`
+- **AND** VM configuration does not become the owner of the downstream PushRequest in that first version
+
+#### Scenario: VM-owned downstream push requires explicit mode
+- **GIVEN** a future approved configuration mode makes VM branch steps responsible for creating downstream PushRequests
+- **WHEN** a Move or Push request produces a pushable-blocked result
+- **THEN** automatic MovePush downstream request creation is disabled or made non-authoritative for that request mode
+- **AND** the VM-configured branch is the single owner that emits the follow-up PushRequest
+- **AND** the follow-up request still enters the standard request, declaration, resolver, consequence, plan, commit, and result lifecycle path
+
+#### Scenario: MovePush request ids are not the whole config boundary
+- **WHEN** behavior configuration support is added
+- **THEN** the change does not require immediately replacing `Move` and `Push` request type constants
+- **AND** the critical boundary remains whether request declaration, module reducer / solver, Plan Arbitration, and Commit are preserved
 

@@ -44,20 +44,25 @@ public sealed class MovePushDebugPlaytestTests
     }
 
     [Test]
-    public void RuntimeWorldEditorMoveRight_CreatesStandardMoveRequestWithoutMovingActor()
+    public void RuntimeWorldEditorMoveRight_CreatesBehaviorStartWithoutMovingActor()
     {
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
 
-        var request = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        var request = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        var start = entityManager.GetComponentData<BehaviorStartRequest>(request);
+        Assert.That(start.Owner, Is.EqualTo(actor));
+        Assert.That(start.Anchor, Is.EqualTo(actor));
+        Assert.That(RuntimeWorldEditorUtility.TryGetMoveCommandBinding(out var binding), Is.True);
+        Assert.That(start.DefinitionId.Value, Is.EqualTo(binding.DefinitionId.Value));
+        var target = entityManager.GetComponentData<BehaviorRuntimeRequestInputTarget>(request);
+        Assert.That(target.RequestTypeId.Value, Is.EqualTo(binding.RequestTypeId.Value));
+        Assert.That(target.Target, Is.EqualTo(actor));
         Assert.That(entityManager.HasComponent<MoveDirection>(request), Is.True);
         Assert.That(entityManager.GetComponentData<MoveDirection>(request).Value, Is.EqualTo(GridDirection.Right));
-        var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(request);
-        Assert.That(behaviorRequest.Target, Is.EqualTo(actor));
-        Assert.That(behaviorRequest.Actor, Is.EqualTo(actor));
-        Assert.That(behaviorRequest.RequestTypeId.Value, Is.EqualTo(BehaviorMovePushRequestTypes.Move));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -99,7 +104,7 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(initial.LatestMove.Exists, Is.False);
         Assert.That(Count<PresentationNodeState>(), Is.EqualTo(beforeNodeStateCount));
 
-        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        var move = CreateMoveRequest(actor, RuntimeWorldEditorDirection.Right);
         var withMove = RuntimeWorldEditorUtility.InspectMovePush(entityManager, actor);
 
         Assert.That(withMove.LatestMove.Exists, Is.True);
@@ -110,8 +115,8 @@ public sealed class MovePushDebugPlaytestTests
         var withPush = RuntimeWorldEditorUtility.InspectMovePush(entityManager, actor);
 
         Assert.That(withPush.LatestMove.HasTerminal, Is.True);
-        Assert.That(withPush.LatestMove.ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(withPush.LatestMove.TerminalReason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(withPush.LatestMove.ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(withPush.LatestMove.TerminalReason, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
         Assert.That(withPush.LatestPush.Exists, Is.True);
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
@@ -129,18 +134,18 @@ public sealed class MovePushDebugPlaytestTests
         var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(1, 0), RuntimeWorldEditorDirection.Right);
 
-        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        var move = CreateMoveRequest(actor, RuntimeWorldEditorDirection.Right);
         entityManager.AddComponentData(move, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Blocked,
-            Reason = BehaviorRequestTerminalReason.ConsequenceBlocked,
+            ResultClassId = BehaviorResultClasses.Blocked,
+            ReasonId = BehaviorResultReasons.ConsequenceBlocked,
             TerminalTick = 1
         });
         var inspection = RuntimeWorldEditorUtility.InspectMovePush(entityManager, actor);
 
         Assert.That(inspection.LatestMove.HasTerminal, Is.True);
-        Assert.That(inspection.LatestMove.ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
-        Assert.That(inspection.LatestMove.TerminalReason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceBlocked));
+        Assert.That(inspection.LatestMove.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(inspection.LatestMove.TerminalReason, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
     }
 
@@ -183,9 +188,11 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(camera.transform.eulerAngles.y, Is.EqualTo(0f).Within(0.001f));
         Assert.That(camera.transform.eulerAngles.z, Is.EqualTo(0f).Within(0.001f));
         Assert.That(runtimeWorldEditor, Is.Not.Null);
+        Assert.That(runtimeWorldEditor.DebugEnabled, Is.True);
         Assert.That(runtimeWorldEditor.GridPlane, Is.EqualTo(RuntimeWorldEditorGridPlane.XZ));
         Assert.That(runtimeWorldEditor.CellSize, Is.EqualTo(1f).Within(0.001f));
         Assert.That(playerControl, Is.Not.Null);
+        Assert.That(playerControl.DebugEnabled, Is.True);
         Assert.That(playerControl.AutoFullTickAfterMove, Is.True);
         Assert.That(playerControl.AutoRunPendingMovePushFullTicks, Is.True);
         Assert.That(playerControl.PendingMovePushFullTickIntervalSeconds, Is.EqualTo(0.5f).Within(0.001f));
@@ -224,14 +231,15 @@ public sealed class MovePushDebugPlaytestTests
 
         var result = MovePushDebugPlayerControlUtility.TryMove(entityManager, 0UL, RuntimeWorldEditorDirection.Right, true);
 
-        Assert.That(result.MoveRequestCount, Is.EqualTo(1));
+        Assert.That(result.BehaviorStartRequestCount, Is.EqualTo(1));
         Assert.That(result.CreatedTickRequest, Is.True);
 
         pipeline.RunQueuedTick();
+        var move = FindMoveRequestByActor(actor);
 
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(result.MoveRequest).Reason, Is.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
 
         var state = new MovePushDebugPlayerControlChainTickState
         {
@@ -256,7 +264,7 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(2, 0)));
         var push = FindPushRequestByTarget(box);
         Assert.That(push, Is.Not.EqualTo(Entity.Null));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(push).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(push).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
 
         created = MovePushDebugPlayerControlUtility.TryCreatePendingMovePushFullTickRequest(
             entityManager,
@@ -269,6 +277,43 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(created, Is.False);
         Assert.That(reason, Is.EqualTo(MovePushDebugPlayerControlUtility.ChainTickReasonNoPendingMovePushWork));
         Assert.That(state.IsActive, Is.False);
+    }
+
+    [Test]
+    public void ConfiguredMoveWithoutRuntimeDirectionUsesExistingMissingInputLifecycle()
+    {
+        var pipeline = new MovePushPipeline(world);
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var startRequest = entityManager.CreateEntity();
+        entityManager.AddComponentData(startRequest, new BehaviorStartRequest
+        {
+            Owner = actor,
+            Anchor = actor,
+            RuntimeId = new BehaviorRuntimeId { Value = 9301 },
+            DefinitionId = BehaviorGeneratedDefinitionCatalog.GetDefinition(0).DefinitionId
+        });
+        entityManager.AddComponentData(startRequest, new BehaviorRuntimeRequestInputTarget
+        {
+            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
+            Target = actor
+        });
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+
+        pipeline.RunQueuedTick();
+        var move = FindMoveRequestByActor(actor);
+
+        Assert.That(move, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.HasComponent<MoveDirection>(move), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(move), Is.True);
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(move);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("MissingInput:GridDisplacement"));
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        var body = entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(actor).Body;
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(move), Is.False);
+        Assert.That(Count<BehaviorCommitApplied>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -293,14 +338,15 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(box).Body, Is.EqualTo(body));
         Assert.That(entityManager.GetBuffer<BodyMember>(body).Length, Is.EqualTo(2));
 
-        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
         RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
         pipeline.RunQueuedTick();
+        var move = FindMoveRequestByActor(actor);
 
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(1, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(2, 0)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultKind, Is.EqualTo(BehaviorResultKind.Succeeded));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).Reason, Is.Not.EqualTo(BehaviorRequestTerminalReason.PushRequestCreated));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ReasonId, Is.Not.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
         Assert.That(Count<BehaviorPushRequestInput>(), Is.EqualTo(0));
     }
 
@@ -318,15 +364,68 @@ public sealed class MovePushDebugPlaytestTests
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
 
-        var move = RuntimeWorldEditorUtility.CreateMoveRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
         RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
         pipeline.RunQueuedTick();
+        var move = FindMoveRequestByActor(actor);
 
         Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
         Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultKind, Is.EqualTo(BehaviorResultKind.Blocked));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).Reason, Is.EqualTo(BehaviorRequestTerminalReason.ConsequenceBlocked));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
         Assert.That(Count<BehaviorPushRequestInput>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GameplayRigidBodyRelationAdapterPortedPushableCompositeCanBePushedByExternalActor()
+    {
+        var pipeline = new MovePushPipeline(world);
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+        var linked = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(2, 0), RuntimeWorldEditorDirection.Left);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, box, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, linked, RuntimeWorldEditorDirection.Left);
+        pipeline.RunQueuedTick();
+        var body = entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(box).Body;
+        Assert.That(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(linked).Body, Is.EqualTo(body));
+
+        RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+        var move = FindMoveRequestByActor(actor);
+
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        var push = FindPushRequestByTarget(box);
+        Assert.That(push, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(linked).Value, Is.EqualTo(new int2(2, 0)));
+
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+
+        Assert.That(entityManager.GetComponentData<BehaviorCommitApplied>(push).Tick, Is.GreaterThan(0));
+        Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(2, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(linked).Value, Is.EqualTo(new int2(3, 0)));
+    }
+
+    [Test]
+    public void SavedIpushLayoutPlacesPortedPushBoxesButNoMoveActor()
+    {
+        var pipeline = new MovePushPipeline(world);
+        Assert.That(RuntimeWorldEditorUtility.TryLoadLayout("Assets/DebugLayouts/ipush.dgentitylayout.json", out var document, out var reason), Is.True, reason);
+
+        var placed = RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, int2.zero);
+        pipeline.RunQueuedTick();
+
+        Assert.That(placed, Is.EqualTo(document.Entries.Count));
+        Assert.That(Count<ActiveGameplayEffect>(), Is.GreaterThan(0));
+        Assert.That(Count<GraphEdge>(), Is.GreaterThan(0));
+        var leftMost = RuntimeWorldEditorUtility.FindGridEntityAt(entityManager, new int2(0, 0));
+        Assert.That(leftMost, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.HasComponent<PushableTag>(leftMost), Is.True);
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(leftMost), Is.True);
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, leftMost), Is.False);
     }
 
     private void AssertGridEntity(Entity entity, int2 cell)
@@ -382,12 +481,55 @@ public sealed class MovePushDebugPlaytestTests
         return Entity.Null;
     }
 
+    private Entity FindMoveRequestByActor(Entity actor)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BehaviorRequest));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < entities.Length; i++)
+        {
+            var request = entityManager.GetComponentData<BehaviorRequest>(entities[i]);
+
+            if (request.Actor == actor
+                && request.Target == actor
+                && request.RequestTypeId.Value == BehaviorMovePushRequestTypes.Move)
+            {
+                return entities[i];
+            }
+        }
+
+        return Entity.Null;
+    }
+
+    private Entity CreateMoveRequest(Entity actor, RuntimeWorldEditorDirection direction)
+    {
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new BehaviorRequest
+        {
+            RequestId = new BehaviorRequestId
+            {
+                RuntimeId = new BehaviorRuntimeId { Value = RuntimeWorldEditorUtility.BehaviorRuntimeId },
+                LocalSequence = 1
+            },
+            Actor = actor,
+            Target = actor,
+            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
+            CreatedTick = 1,
+            Priority = 1
+        });
+        entityManager.AddComponentData(request, new MoveDirection
+        {
+            Value = direction == RuntimeWorldEditorDirection.Left ? GridDirection.Left : GridDirection.Right
+        });
+        return request;
+    }
+
     private void AddPushCreatedResult(Entity move, Entity box)
     {
         entityManager.AddComponentData(move, new BehaviorRequestTerminal
         {
-            ResultKind = BehaviorResultKind.Succeeded,
-            Reason = BehaviorRequestTerminalReason.PushRequestCreated,
+            ResultClassId = BehaviorResultClasses.Succeeded,
+            ReasonId = BehaviorMovePushResultReasons.PushRequestCreated,
             TerminalTick = 1
         });
 
@@ -439,15 +581,23 @@ public sealed class MovePushDebugPlaytestTests
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodySourceReleaseRequestSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodySourceGrantResolutionSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodySourceCommandSystem>());
+            gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyGraphDirtySystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<GraphLifecycleSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<GraphIncidentIndexBuildSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodySourceDirtySystem>());
-            gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyGraphDirtySystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyDirtyFromDestroySystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyLifecycleSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyMemberOwnerIndexSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<GridSpatialIndexBuildSystem>());
             gameplayRelationGroup.SortSystems();
+
+            var runtimeStartInputTransferGroup = world.CreateSystemManaged<BehaviorRuntimeStartInputTransferSystemGroup>();
+            runtimeStartInputTransferGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovePushStartInputTransferSystem>());
+            runtimeStartInputTransferGroup.SortSystems();
+
+            var runtimeRequestInputTransferGroup = world.CreateSystemManaged<BehaviorRuntimeRequestInputTransferSystemGroup>();
+            runtimeRequestInputTransferGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorMovePushRequestInputTransferSystem>());
+            runtimeRequestInputTransferGroup.SortSystems();
 
             var requestGateGroup = world.CreateSystemManaged<BehaviorRequestGateSystemGroup>();
             requestGateGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestReadyTickGateSystem>());
@@ -507,7 +657,14 @@ public sealed class MovePushDebugPlaytestTests
             serviceGroup = world.CreateSystemManaged<TickServiceSystemGroup>();
             serviceGroup.AddSystemToUpdateList(gameplayEffectGroup);
             serviceGroup.AddSystemToUpdateList(gameplayRelationGroup);
+            serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorGeneratedDefinitionBootstrapSystem>());
+            serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorStartRequestSystem>());
+            serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorControlRequestSystem>());
+            serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorResultResolveSystem>());
+            serviceGroup.AddSystemToUpdateList(runtimeStartInputTransferGroup);
             serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorProgramRuntimeAdvanceSystem>());
+            serviceGroup.AddSystemToUpdateList(runtimeRequestInputTransferGroup);
+            serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRuntimeInputCarrierCleanupSystem>());
             serviceGroup.AddSystemToUpdateList(requestGateGroup);
             serviceGroup.AddSystemToUpdateList(requestGroup);
             serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorResolverDeclarationCountResetSystem>());

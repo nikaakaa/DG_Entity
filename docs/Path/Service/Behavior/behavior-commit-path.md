@@ -29,11 +29,12 @@ Commit 不是 GE。GameplayEffect 是一种会产生 modifier、tag operation �
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Components/BehaviorCommitComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorMovementGridPlanComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorGridPositionCommitSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/Components/BehaviorTraceComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Trace/BehaviorTraceWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/BehaviorPlanSourcePropagator.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorCommitTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
@@ -66,7 +67,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 Commit 只处理：
 
 ```text
-PlanKind = GridDisplacement
+PlanKindId = Movement/Grid GridDisplacementPlan
 Status = Accepted
 CreatedTick = 当前 SimulationTick
 ```
@@ -95,7 +96,7 @@ ToCell
 
 ```text
 BehaviorCommitApplied(PlanId, Tick, EffectCount)
-BehaviorRequestTerminal(ResultKind = Succeeded, Reason = None, ResultEmitted = 0)
+BehaviorRequestTerminal(ResultClassId = Succeeded, ReasonId = None, ResultEmitted = 0)
 ```
 
 同一 accepted plan 的所有非 terminal source request 同步写入 `BehaviorRequestTerminal(Succeeded)`。
@@ -109,7 +110,7 @@ BehaviorRequestTerminal(ResultKind = Succeeded, Reason = None, ResultEmitted = 0
 提交失败时不写部分事实，只在原 request 上写：
 
 ```text
-BehaviorRequestTerminal(ResultKind = Failed, Reason = CommitFailed, ResultEmitted = 0)
+BehaviorRequestTerminal(ResultClassId = Failed, ReasonId = CommitFailed, ResultEmitted = 0)
 ```
 
 如果失败发生在某个 accepted plan 的提交校验中，同一 accepted plan 的所有非 terminal source request 同步写入 `BehaviorRequestTerminal(Failed, CommitFailed)`。
@@ -125,7 +126,7 @@ TickPipelineEvent.Flags contains Commit
 -> TickServiceSystemGroup
 -> BehaviorPlanArbitrationSystemGroup
 -> BehaviorCommitSystemGroup
--> BehaviorGridPositionCommitSystem
+-> BehaviorGridPositionCommitSystem（Movement/Grid commit adapter）
 -> BehaviorRequestResultLifecycleSystem
 ```
 

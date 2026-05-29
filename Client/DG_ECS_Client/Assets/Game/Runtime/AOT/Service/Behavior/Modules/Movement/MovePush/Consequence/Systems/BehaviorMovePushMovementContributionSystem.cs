@@ -205,7 +205,7 @@ public partial class BehaviorMovePushMovementContributionSystem : SystemBase
             EntityManager,
             requestEntity,
             tick,
-            BehaviorTraceStage.MovePush,
+            BehaviorTraceStage.Module,
             new FixedString64Bytes(detail));
     }
 

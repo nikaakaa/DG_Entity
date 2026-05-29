@@ -190,8 +190,10 @@ public static class MovePushDebugPlaytestSetup
             worldEditor = debugObject.AddComponent<RuntimeWorldEditor>();
         }
 
+        worldEditor.DebugEnabled = true;
         worldEditor.GridPlane = RuntimeWorldEditorGridPlane.XZ;
         worldEditor.CellSize = 1f;
+        worldEditor.LogInputDiagnostics = false;
 
         var playerControl = debugObject.GetComponent<MovePushDebugPlayerControl>();
 
@@ -200,9 +202,11 @@ public static class MovePushDebugPlaytestSetup
             playerControl = debugObject.AddComponent<MovePushDebugPlayerControl>();
         }
 
+        playerControl.DebugEnabled = true;
         playerControl.AutoFullTickAfterMove = true;
         playerControl.AutoRunPendingMovePushFullTicks = true;
         playerControl.PendingMovePushFullTickIntervalSeconds = 0.5f;
+        playerControl.LogInputDiagnostics = false;
     }
 
     private static SceneAsset EnsurePresentationSubScene(GameObject nodePrefab)

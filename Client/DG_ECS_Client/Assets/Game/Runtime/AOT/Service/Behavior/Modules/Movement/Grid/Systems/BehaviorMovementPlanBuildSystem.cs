@@ -30,9 +30,9 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
 
             if (outcome.Tick != tick
                 || outcome.Status != BehaviorMovementSolveOutcomeStatus.CanMove
+                || HasPlanBuildGenerated(subjectBody, tick)
                 || !EntityLifecycle.CanUse(EntityManager, outcome.RepresentativeRequestEntity)
-                || EntityManager.HasComponent<BehaviorRequestTerminal>(outcome.RepresentativeRequestEntity)
-                || EntityManager.HasComponent<BehaviorConsequencePlanGenerated>(outcome.RepresentativeRequestEntity))
+                || EntityManager.HasComponent<BehaviorRequestTerminal>(outcome.RepresentativeRequestEntity))
             {
                 continue;
             }
@@ -49,8 +49,26 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
                 continue;
             }
 
+            SetPlanBuildGenerated(subjectBody, tick);
             members.Dispose();
         }
+    }
+
+    private bool HasPlanBuildGenerated(Entity subjectBody, uint tick)
+    {
+        return EntityManager.HasComponent<BehaviorMovementPlanBuildGenerated>(subjectBody)
+            && EntityManager.GetComponentData<BehaviorMovementPlanBuildGenerated>(subjectBody).Tick == tick;
+    }
+
+    private void SetPlanBuildGenerated(Entity subjectBody, uint tick)
+    {
+        if (EntityManager.HasComponent<BehaviorMovementPlanBuildGenerated>(subjectBody))
+        {
+            EntityManager.SetComponentData(subjectBody, new BehaviorMovementPlanBuildGenerated { Tick = tick });
+            return;
+        }
+
+        EntityManager.AddComponentData(subjectBody, new BehaviorMovementPlanBuildGenerated { Tick = tick });
     }
 
     private bool TryCollectMembers(Entity subjectBody, out NativeList<Entity> members)
@@ -131,18 +149,28 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
             return false;
         }
 
-        var planId = BehaviorConsequenceGridDisplacementPlanWriter.CreatePlan(
+        var hasExistingPlan = BehaviorMovementGridPlanWriter.TryGetPlan(
             EntityManager,
             requestEntity,
-            request,
-            outcome.Priority,
-            outcome.StableSortKey,
-            tick);
+            tick,
+            out var planId,
+            out _);
+
+        if (!hasExistingPlan)
+        {
+            planId = BehaviorMovementGridPlanWriter.CreatePlan(
+                EntityManager,
+                requestEntity,
+                request,
+                outcome.Priority,
+                outcome.StableSortKey,
+                tick);
+        }
 
         for (int i = 0; i < effects.Length; i++)
         {
             var effect = effects[i];
-            BehaviorConsequenceGridDisplacementPlanWriter.AddGridDisplacementEffect(
+            BehaviorMovementGridPlanWriter.AddGridDisplacementEffect(
                 EntityManager,
                 requestEntity,
                 planId,
@@ -152,16 +180,20 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
                 effect.ToCell);
         }
 
-        BehaviorTraceWriter.Append(
-            EntityManager,
-            requestEntity,
-            tick,
-            BehaviorTraceStage.PlanBuild,
-            BehaviorTraceKind.PlanProposed,
-            detail: new FixedString64Bytes("GridDisplacement"),
-            targetEntity: effects[0].Target,
-            cell: effects[0].ToCell,
-            planId: planId);
+        if (!hasExistingPlan)
+        {
+            BehaviorTraceWriter.Append(
+                EntityManager,
+                requestEntity,
+                tick,
+                BehaviorTraceStage.PlanBuild,
+                BehaviorTraceKind.PlanProposed,
+                detail: new FixedString64Bytes("GridDisplacement"),
+                targetEntity: effects[0].Target,
+                cell: effects[0].ToCell,
+                planId: planId);
+        }
+
         ApplyPlanSources(requestEntity, outcome.SubjectBody, planId, request.RequestId, tick, sources);
         memberInputs.Dispose();
         effects.Dispose();
@@ -224,7 +256,7 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
         for (int i = 0; i < sources.Length; i++)
         {
             var source = sources[i];
-            BehaviorConsequenceGridDisplacementPlanWriter.AddSource(
+            BehaviorMovementGridPlanWriter.AddSource(
                 EntityManager,
                 representativeRequestEntity,
                 planId,

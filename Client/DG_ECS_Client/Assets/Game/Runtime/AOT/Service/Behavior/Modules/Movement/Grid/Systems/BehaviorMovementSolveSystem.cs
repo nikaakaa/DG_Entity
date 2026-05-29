@@ -90,7 +90,7 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             TerminalSources(
                 subjectBody,
                 tick,
-                ToTerminalResultKind(decision.Status),
+                ToTerminalResultClassId(decision.Status),
                 ToTraceReason(decision.Status),
                 ToTerminalDetail(decision.TerminalDetail));
         }
@@ -351,8 +351,8 @@ public partial class BehaviorMovementSolveSystem : SystemBase
     private void TerminalSources(
         Entity subjectBody,
         uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId ResultClassId,
+        BehaviorResultReasonId reason,
         string detail)
     {
         if (!EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody))
@@ -375,7 +375,7 @@ public partial class BehaviorMovementSolveSystem : SystemBase
 
         for (int i = 0; i < requests.Length; i++)
         {
-            TerminalRequest(requests[i], tick, resultKind, reason, detail);
+            TerminalRequest(requests[i], tick, ResultClassId, reason, detail);
         }
 
         requests.Dispose();
@@ -384,8 +384,8 @@ public partial class BehaviorMovementSolveSystem : SystemBase
     private void TerminalRequest(
         Entity requestEntity,
         uint tick,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId ResultClassId,
+        BehaviorResultReasonId reason,
         string detail)
     {
         BehaviorRequestTerminalWriter.TrySet(
@@ -393,8 +393,8 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             requestEntity,
             tick,
             BehaviorTraceStage.MovementSolve,
-            resultKind == BehaviorResultKind.Blocked ? BehaviorTraceKind.Blocked : BehaviorTraceKind.Failed,
-            resultKind,
+            ResultClassId == BehaviorResultClasses.Blocked ? BehaviorTraceKind.Blocked : BehaviorTraceKind.Failed,
+            ResultClassId,
             reason,
             new FixedString64Bytes(detail));
     }
@@ -429,32 +429,32 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
     }
 
-    private static BehaviorRequestTerminalReason ToTraceReason(BehaviorMovementSolveOutcomeStatus status)
+    private static BehaviorResultReasonId ToTraceReason(BehaviorMovementSolveOutcomeStatus status)
     {
         switch (status)
         {
             case BehaviorMovementSolveOutcomeStatus.BlockedByObstacle:
             case BehaviorMovementSolveOutcomeStatus.BlockedByPushable:
             case BehaviorMovementSolveOutcomeStatus.Neutralized:
-                return BehaviorRequestTerminalReason.ConsequenceBlocked;
+                return BehaviorResultReasons.ConsequenceBlocked;
             case BehaviorMovementSolveOutcomeStatus.Unresolved:
             case BehaviorMovementSolveOutcomeStatus.Invalid:
-                return BehaviorRequestTerminalReason.ConsequenceFailed;
+                return BehaviorResultReasons.ConsequenceFailed;
             default:
-                return BehaviorRequestTerminalReason.None;
+                return BehaviorResultReasons.None;
         }
     }
 
-    private static BehaviorResultKind ToTerminalResultKind(BehaviorMovementSolveOutcomeStatus status)
+    private static BehaviorResultClassId ToTerminalResultClassId(BehaviorMovementSolveOutcomeStatus status)
     {
         switch (status)
         {
             case BehaviorMovementSolveOutcomeStatus.BlockedByObstacle:
             case BehaviorMovementSolveOutcomeStatus.BlockedByPushable:
             case BehaviorMovementSolveOutcomeStatus.Neutralized:
-                return BehaviorResultKind.Blocked;
+                return BehaviorResultClasses.Blocked;
             default:
-                return BehaviorResultKind.Failed;
+                return BehaviorResultClasses.Failed;
         }
     }
 

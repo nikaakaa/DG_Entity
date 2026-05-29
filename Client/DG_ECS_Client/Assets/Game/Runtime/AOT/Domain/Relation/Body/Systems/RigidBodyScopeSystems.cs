@@ -2,13 +2,14 @@ using Unity.Entities;
 
 [UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
 [UpdateAfter(typeof(GraphLifecycleSystem))]
-[UpdateBefore(typeof(RigidBodyGraphDirtySystem))]
+[UpdateBefore(typeof(RigidBodyDirtyFromDestroySystem))]
 public partial class RigidBodySourceDirtySystem : ScopedBodySourceDirtySystem<RigidBodyScopeTag>
 {
 }
 
 [UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
-[UpdateAfter(typeof(RigidBodySourceDirtySystem))]
+[UpdateAfter(typeof(RigidBodySourceCommandSystem))]
+[UpdateBefore(typeof(GraphLifecycleSystem))]
 [UpdateBefore(typeof(RigidBodyDirtyFromDestroySystem))]
 public partial class RigidBodyGraphDirtySystem : ScopedBodyGraphDirtySystem<RigidBodyScopeTag, HardEdgeTag>
 {

@@ -1,0 +1,210 @@
+[
+  {
+    "id": "无输入",
+    "kind": "InputSlot",
+    "numericId": 0,
+    "owner": "Core",
+    "displayName": "无输入",
+    "desc": "不需要运行时输入槽"
+  },
+  {
+    "id": "无策略",
+    "kind": "Policy",
+    "numericId": 0,
+    "owner": "Core",
+    "displayName": "无策略",
+    "desc": "不需要额外 policy"
+  },
+  {
+    "id": "无claim资源",
+    "kind": "ClaimResource",
+    "numericId": 0,
+    "owner": "Core",
+    "displayName": "无claim资源",
+    "desc": "不需要显式 claim resource"
+  },
+  {
+    "id": "网格位移输入",
+    "kind": "InputSlot",
+    "numericId": 1,
+    "owner": "MovePush",
+    "displayName": "网格位移输入",
+    "desc": "request 必须提供网格位移方向输入"
+  },
+  {
+    "id": "目标刚体范围解析",
+    "kind": "ResolverContract",
+    "numericId": 1,
+    "owner": "MovePush",
+    "displayName": "目标刚体范围解析",
+    "desc": "按 request target 解析刚体作用范围"
+  },
+  {
+    "id": "后果失败",
+    "kind": "ResultReason",
+    "numericId": 6,
+    "owner": "Core",
+    "displayName": "后果失败",
+    "desc": "ConsequenceFailed"
+  },
+  {
+    "id": "后果阻塞",
+    "kind": "ResultReason",
+    "numericId": 7,
+    "owner": "Core",
+    "displayName": "后果阻塞",
+    "desc": "ConsequenceBlocked"
+  },
+  {
+    "id": "计划拒绝",
+    "kind": "ResultReason",
+    "numericId": 8,
+    "owner": "Core",
+    "displayName": "计划拒绝",
+    "desc": "PlanRejected"
+  },
+  {
+    "id": "推动请求已创建",
+    "kind": "ResultReason",
+    "numericId": 9,
+    "owner": "MovePush",
+    "displayName": "推动请求已创建",
+    "desc": "PushRequestCreated"
+  },
+  {
+    "id": "移动推动模块",
+    "kind": "Module",
+    "numericId": 100,
+    "owner": "MovePush",
+    "displayName": "移动推动模块",
+    "desc": "Move / Push 模块静态声明归属"
+  },
+  {
+    "id": "移动推动Trace阶段",
+    "kind": "TraceStage",
+    "numericId": 100,
+    "owner": "MovePush",
+    "displayName": "移动推动Trace阶段",
+    "desc": "MovePush 模块诊断 Trace stage id"
+  },
+  {
+    "id": "移动推动声明Trace",
+    "kind": "TraceKind",
+    "numericId": 1001,
+    "owner": "MovePush",
+    "displayName": "移动推动声明Trace",
+    "desc": "Move / Push declaration trace kind"
+  },
+  {
+    "id": "推动请求创建Trace",
+    "kind": "TraceKind",
+    "numericId": 1002,
+    "owner": "MovePush",
+    "displayName": "推动请求创建Trace",
+    "desc": "PushRequestCreated trace kind"
+  },
+  {
+    "id": "网格位移计划",
+    "kind": "PlanKind",
+    "numericId": 1,
+    "owner": "MovementGrid",
+    "displayName": "网格位移计划",
+    "desc": "Movement/Grid grid displacement final plan kind"
+  },
+  {
+    "id": "写入网格位置冲突键",
+    "kind": "PlanConflictKey",
+    "numericId": 1,
+    "owner": "MovementGrid",
+    "displayName": "写入网格位置冲突键",
+    "desc": "写 GridPosition 的 plan conflict key"
+  },
+  {
+    "id": "占用网格单元冲突键",
+    "kind": "PlanConflictKey",
+    "numericId": 2,
+    "owner": "MovementGrid",
+    "displayName": "占用网格单元冲突键",
+    "desc": "占用目标 cell 的 plan conflict key"
+  },
+  {
+    "id": "移动目标冲突键",
+    "kind": "PlanConflictKey",
+    "numericId": 3,
+    "owner": "MovementGrid",
+    "displayName": "移动目标冲突键",
+    "desc": "移动目标对象的 plan conflict key"
+  },
+  {
+    "id": "网格位置事实",
+    "kind": "AuthorityFact",
+    "numericId": 1,
+    "owner": "MovementGrid",
+    "displayName": "网格位置事实",
+    "desc": "GridPosition authority fact kind"
+  },
+  {
+    "id": "写入网格位置效果",
+    "kind": "FinalEffect",
+    "numericId": 1,
+    "owner": "MovementGrid",
+    "displayName": "写入网格位置效果",
+    "desc": "写 GridPosition 的 final effect kind"
+  },
+  {
+    "id": "占用网格单元效果",
+    "kind": "FinalEffect",
+    "numericId": 2,
+    "owner": "MovementGrid",
+    "displayName": "占用网格单元效果",
+    "desc": "占用目标 cell 的 final effect kind"
+  },
+  {
+    "id": "移动目标效果",
+    "kind": "FinalEffect",
+    "numericId": 3,
+    "owner": "MovementGrid",
+    "displayName": "移动目标效果",
+    "desc": "移动目标对象的 final effect kind"
+  },
+  {
+    "id": "移动请求",
+    "kind": "RequestType",
+    "numericId": 1001,
+    "owner": "MovePush",
+    "displayName": "移动请求",
+    "desc": "Move request type"
+  },
+  {
+    "id": "推动请求",
+    "kind": "RequestType",
+    "numericId": 1002,
+    "owner": "MovePush",
+    "displayName": "推动请求",
+    "desc": "Push request type"
+  },
+  {
+    "id": "尝试移动",
+    "kind": "BehaviorDefinition",
+    "numericId": 3001,
+    "owner": "MovePush",
+    "displayName": "尝试移动",
+    "desc": "MoveRequest -> branch -> finish / push / fail"
+  },
+  {
+    "id": "调试移动",
+    "kind": "Command",
+    "numericId": 4001,
+    "owner": "RuntimeWorldEditor",
+    "displayName": "调试移动",
+    "desc": "Runtime World Editor / Debug PlayerControl 移动命令"
+  },
+  {
+    "id": "Owner目标",
+    "kind": "CommandTargetBinding",
+    "numericId": 1,
+    "owner": "Core",
+    "displayName": "Owner目标",
+    "desc": "入口命令把 request target 绑定到 runtime owner"
+  }
+]

@@ -158,6 +158,88 @@ public sealed class GameplayRigidBodyRelationAdapterTests
         adapterSystem.Update();
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+        Assert.That(CountHardEdgeRequestsForPair(a, b), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Adapter_ManyPortTilesCreateOnlyAdjacentComplementaryRequests()
+    {
+        var tiles = new NativeArray<Entity>(6, Allocator.Temp);
+
+        try
+        {
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                tiles[i] = CreateTaggedEntity(new int2(i, 0), GameplayPortTagIds.Left, GameplayPortTagIds.Right);
+            }
+
+            adapterSystem.Update();
+
+            Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(tiles.Length - 1));
+
+            for (int i = 0; i < tiles.Length - 1; i++)
+            {
+                Assert.That(CountHardEdgeRequestsForPair(tiles[i], tiles[i + 1]), Is.EqualTo(1));
+            }
+        }
+        finally
+        {
+            tiles.Dispose();
+        }
+    }
+
+    [Test]
+    public void Adapter_SamePairDiscoveredFromBothPortDirectionsCreatesOneRequest()
+    {
+        var a = CreateTaggedEntity(new int2(0, 0), GameplayPortTagIds.Right, GameplayPortTagIds.Left);
+        var b = CreateTaggedEntity(new int2(1, 0), GameplayPortTagIds.Left, GameplayPortTagIds.Right);
+
+        adapterSystem.Update();
+
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+        Assert.That(CountHardEdgeRequestsForPair(a, b), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Adapter_MultiTileSceneStillWritesOnlyRelationProtocolRequests()
+    {
+        var a = CreateTaggedEntity(new int2(0, 0), RigidBodyRelationTagIds.BodySourceRigid, GameplayPortTagIds.Right);
+        var b = CreateTaggedEntity(new int2(1, 0), RigidBodyRelationTagIds.BodySourceRigid, GameplayPortTagIds.Left, GameplayPortTagIds.Right);
+        var c = CreateTaggedEntity(new int2(2, 0), RigidBodyRelationTagIds.BodySourceRigid, GameplayPortTagIds.Left);
+
+        adapterSystem.Update();
+
+        Assert.That(Count<BodySourceGrantRequest<RigidBodyScopeTag>>(), Is.EqualTo(3));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(2));
+        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(c).Value, Is.EqualTo(new int2(2, 0)));
+        AssertAdapterDidNotWriteAuthorityFacts();
+    }
+
+    [Test]
+    public void RigidSourceGrantRequestSkipsExistingAdapterGrantAndPendingRequest()
+    {
+        var hasGrant = CreateTaggedEntity(new int2(0, 0), RigidBodyRelationTagIds.BodySourceRigid);
+        var hasPending = CreateTaggedEntity(new int2(1, 0), RigidBodyRelationTagIds.BodySourceRigid);
+        var needsGrant = CreateTaggedEntity(new int2(2, 0), RigidBodyRelationTagIds.BodySourceRigid);
+        entityManager.AddComponentData(entityManager.CreateEntity(), new BodySourceGrant<RigidBodyScopeTag>
+        {
+            Source = hasGrant,
+            Key = new BodySourceGrantKey { Value = 411001 }
+        });
+        entityManager.AddComponentData(entityManager.CreateEntity(), new BodySourceGrantRequest<RigidBodyScopeTag>
+        {
+            Source = hasPending,
+            Key = new BodySourceGrantKey { Value = 411001 }
+        });
+
+        adapterSystem.Update();
+
+        Assert.That(Count<BodySourceGrantRequest<RigidBodyScopeTag>>(), Is.EqualTo(2));
+        Assert.That(CountGrantRequestsForSource(hasGrant), Is.EqualTo(0));
+        Assert.That(CountGrantRequestsForSource(hasPending), Is.EqualTo(1));
+        Assert.That(CountGrantRequestsForSource(needsGrant), Is.EqualTo(1));
     }
 
     private void AssertDirection(int2 offset, GameplayTagId sourceTag, GameplayTagId targetTag)
@@ -174,13 +256,18 @@ public sealed class GameplayRigidBodyRelationAdapterTests
         Assert.That(entityManager.HasComponent<HardEdgeTag>(request), Is.True);
     }
 
-    private Entity CreateTaggedEntity(int2 cell, GameplayTagId tag)
+    private Entity CreateTaggedEntity(int2 cell, params GameplayTagId[] ownedTags)
     {
         var entity = entityManager.CreateEntity();
         entityManager.AddComponentData(entity, new GridPosition { Value = cell });
         entityManager.AddComponentData(entity, new GridPresenceTag());
         var tags = entityManager.AddBuffer<OwnedGameplayTag>(entity);
-        tags.Add(new OwnedGameplayTag { Tag = tag, Count = 1 });
+
+        for (int i = 0; i < ownedTags.Length; i++)
+        {
+            tags.Add(new OwnedGameplayTag { Tag = ownedTags[i], Count = 1 });
+        }
+
         return entity;
     }
 
@@ -227,6 +314,44 @@ public sealed class GameplayRigidBodyRelationAdapterTests
     {
         using var query = entityManager.CreateEntityQuery(typeof(BodyMember));
         return query.CalculateEntityCount();
+    }
+
+    private int CountHardEdgeRequestsForPair(Entity a, Entity b)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(GraphCreateRequest), typeof(HardEdgeTag));
+        using var requests = query.ToEntityArray(Allocator.Temp);
+        var count = 0;
+
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var request = entityManager.GetComponentData<GraphCreateRequest>(requests[i]);
+
+            if (IsSamePair(request.A, request.B, a, b))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private int CountGrantRequestsForSource(Entity source)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodySourceGrantRequest<RigidBodyScopeTag>));
+        using var requests = query.ToEntityArray(Allocator.Temp);
+        var count = 0;
+
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var request = entityManager.GetComponentData<BodySourceGrantRequest<RigidBodyScopeTag>>(requests[i]);
+
+            if (request.Source == source && request.Key.Value == 411001)
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private void SetTick(TickPipelineFlags flags)

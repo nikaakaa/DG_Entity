@@ -23,7 +23,9 @@ Consequence 可以包含 Movement、后续 GE / Attribute / Tag / Destroy / Rela
 
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorRuleInputComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorMovementGridPlanComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementGridPlanWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Components/BehaviorConsequenceReadyComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceRequestReadySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Consequence/Systems/BehaviorConsequenceWriters.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Components/BehaviorPlanComponents.cs
@@ -42,6 +44,7 @@ Movement 具体求解路径见：
 
 ```text
 D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md
+D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md
 ```
 
 ## 依赖了谁
@@ -52,6 +55,7 @@ D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reduce
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Plan 前的规则求解通过 EntityLifecycle.CanUse 跳过 PendingDestroy / 不可用 entity，Plan Arbitration 不写销毁事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Consequence Resolve 和 Plan Arbitration 不创建 transient event；blocked / failed / loser detail 写入 BehaviorRequestTerminal，request-owned Trace 只能作为非权威诊断输出。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Consequence Plan 消费 BehaviorRequest、BehaviorResolveResult(Succeeded)、resolver output、可选显式 BehaviorAcceptedClaimIntent 和 request-result lifecycle 的 terminal 契约。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 不创建 private plan；rope correction 通过 Movement Reducer / Solve 进入同一 GridDisplacement plan 输出。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Consequence Plan / Plan Arbitration 写入 request-owned Trace 来解释 plan、source 和 loser，不让 Trace 参与 arbitration。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Consequence Plan 作为 Rule Producer / Plan / Arbitration 边界受 Gameplay Pipeline Contract 约束，不写权威事实。
 
@@ -61,6 +65,7 @@ D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reduce
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Trace 记录 plan proposed、source association、accepted / rejected loser 和 plan reason，但不参与 Plan Arbitration。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime / Request / Resolver / optional Claim 链路把有效 request 交给 Consequence Resolve；Plan 只写 plan / effect / terminal，不写权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Plan Build 复用现有 GridDisplacement plan、effect 和 conflict key 作为 final movement plan 输出。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 依赖当前 plan writer 支持同一 request 下追加 rope correction body 的 displacement effects。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 依赖 accepted consequence plan 和 grid displacement effects 作为唯一 GridPosition 提交输入。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 Movement Contribution Reducer 产出 final GridDisplacement plan，再交给 Plan Arbitration 和 Commit；downstream push 位移不写入当前 request plan。
 
@@ -68,7 +73,7 @@ D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reduce
 
 ```text
 BehaviorConsequencePlanId
-BehaviorConsequencePlanKind
+BehaviorPlanKindId
 BehaviorConsequencePlanStatus
 BehaviorConsequencePlan
 BehaviorGridDisplacementEffect
@@ -76,19 +81,20 @@ BehaviorGridDisplacementInput
 BehaviorConsequencePlanGenerated
 BehaviorConsequencePlanArbitrated
 BehaviorPlanConflictKind
-BehaviorPlanConflictKeyKind
+BehaviorPlanConflictKeyKindId
+BehaviorAuthorityFactKindId
+BehaviorFinalEffectKindId
 BehaviorPlanConflictKey
 BehaviorConsequencePlanSource
 BehaviorConsequencePlanSourceRole
 BehaviorConsequenceReady
-BehaviorConsequenceTerminalDetail
 BehaviorPlanArbitrationLoserDetail
 BehaviorPlanArbitrationInput
 BehaviorPlanArbitrationConflictKey
 BehaviorPlanArbitrationDecision
 ```
 
-`BehaviorConsequencePlanKind` v0 只定义 `GridDisplacement`。`BehaviorGridDisplacementInput` 是 request 上的显式方向输入，当前由 `Modules/Movement/MovePush/Request` declaration 写入。Plan 模块不保存 PushRequest input / dedupe / causality，这些属于 `Modules/Movement/MovePush/Request`。
+通用 Plan 只保存 `BehaviorPlanKindId`、`BehaviorPlanConflictKeyKindId`、`BehaviorAuthorityFactKindId` 和 `BehaviorFinalEffectKindId` 这类 id。`GridDisplacement` plan id、grid effect、GridPosition fact id 和 conflict key id 归 `Modules/Movement/Grid` 所有，不再由 Pipeline Plan common 声明业务 enum。`BehaviorGridDisplacementInput` 是 request 上的显式方向输入，当前由 `Modules/Movement/MovePush/Request` declaration 写入。Plan 模块不保存 PushRequest input / dedupe / causality，这些属于 `Modules/Movement/MovePush/Request`。
 
 ## 当前系统
 
@@ -161,8 +167,9 @@ request-owned Trace
 通用写入 helper 只封装 approved output：
 
 ```text
-BehaviorConsequenceGridDisplacementPlanWriter
+BehaviorMovementGridPlanWriter
 -> 创建 GridDisplacement plan / effect / conflict key / source association
+-> 每个 conflict key 显式写入 KeyKind、FactKindId 和 EffectKindId
 
 BehaviorConsequenceFailure
 -> 写 ConsequenceFailed terminal 和 request-owned Trace
@@ -203,11 +210,14 @@ final GridDisplacement plan：
 
 ```text
 具体 Consequence / typed reducer 产出 CanMove 或等价 final outcome
--> 通过 BehaviorConsequenceGridDisplacementPlanWriter 写一个 BehaviorConsequencePlan(Proposed, PlanKind = GridDisplacement)
+-> 通过 BehaviorMovementGridPlanWriter 写一个 BehaviorConsequencePlan(Proposed, PlanKindId = Movement/Grid GridDisplacementPlan)
 -> 每个 moved member 通过 writer 写 BehaviorGridDisplacementEffect
 -> writer 为每个 effect 写 WriteGridPosition / OccupyGridCell / MoveTarget conflict key
+-> 每个 conflict key 包含 FactKindId(GridPositionFact) 与 EffectKindId(WriteGridPosition / OccupyGridCell / MoveTarget)
 -> 如 final plan 来自 reduction source，通过 writer 写 BehaviorConsequencePlanSource 记录 representative / associated source request
 ```
+
+当同一 request 因 RopeConstraint correction 在同 tick 对多个 movement body 产生 CanMove outcome 时，Movement Plan Build 会复用该 request 当前 tick 已有的 `GridDisplacement` proposed plan，并向同一个 plan 追加 effect / conflict key / source association。Plan Arbitration 仍只看到最终 plan 和 conflict key，不读取 raw contribution 或 rope graph。
 
 Plan Arbitration v0：
 
@@ -224,16 +234,16 @@ Decision 阶段的规则仍是：
 
 ```text
 同一 request 多 plan：整体 rejected
-同一 WriteGridPosition key 多 plan：priority / stable sort / request id / plan id 选 winner
-同一 OccupyGridCell key 多 plan：priority / stable sort / request id / plan id 选 winner
-同一 MoveTarget key 多 plan：priority / stable sort / request id / plan id 选 winner
+同一 FactKindId + EffectKindId + WriteGridPosition key 多 plan：priority / stable sort / request id / plan id 选 winner
+同一 FactKindId + EffectKindId + OccupyGridCell key 多 plan：priority / stable sort / request id / plan id 选 winner
+同一 FactKindId + EffectKindId + MoveTarget key 多 plan：priority / stable sort / request id / plan id 选 winner
 任一 conflict key 冲突导致整个 loser plan rejected
 非冲突 plan 可并行 accepted
 ```
 
 Plan Arbitration collect / apply 阶段可以读取 ECS 和写 ECS 副作用；`BehaviorPlanArbitrationDecider` 不访问 `EntityManager`，不读写 DynamicBuffer，不追加 Trace，不写 terminal，也不写任何权威事实。当前 change 只是 job-ready 数据边界，不实现 Burst、IJob、并行分桶或新的 conflict key kind。
 
-Plan Arbitration 只读取 `BehaviorPlanConflictKey`、priority、stable sort、request id 和 plan id；不读取 claim candidate，不读取 movement contribution，不从 effect 或 ECS query 顺序临时推断 winner。它不写 `GridPosition`，不创建 `BehaviorResult`，不恢复 runtime，不写 Tree / Graph / Body / Destroy / GameplayTag 权威事实。
+Plan Arbitration 只读取 `BehaviorPlanConflictKey`、priority、stable sort、request id 和 plan id；冲突匹配先比较 `FactKindId + EffectKindId + KeyKind`，再比较 target entity 或 target cell。它不读取 claim candidate，不读取 movement contribution，不从 effect 或 ECS query 顺序临时推断 winner。它不写 `GridPosition`，不创建 `BehaviorResult`，不恢复 runtime，不写 Tree / Graph / Body / Destroy / GameplayTag 权威事实。
 
 ## 与 Movement Contribution Reducer 的关系
 
@@ -255,12 +265,14 @@ Tag operation 的 grant / remove 聚合
 
 这些都不属于 Plan Arbitration。它们必须先由对应 typed reducer 形成最终 plan，再交给 Plan Arbitration。
 
+配置驱动的行为流程也遵守同一边界：Runtime 配置只能生成 request envelope、等待 result 并按 result branch；movement 输入仍必须经模块声明入口成为 typed input，再成为 `BehaviorMovementContribution`，再经 Movement Contribution Reducer / Solve / Plan Build 形成 final GridDisplacement plan。配置不能直接创建 `BehaviorConsequencePlan`、`BehaviorGridDisplacementEffect` 或私有 commit 输出。
+
 ## 与 Commit 的关系
 
 Commit 只消费：
 
 ```text
-BehaviorConsequencePlan(Status = Accepted, PlanKind = GridDisplacement)
+BehaviorConsequencePlan(Status = Accepted, PlanKindId = Movement/Grid GridDisplacementPlan)
 BehaviorGridDisplacementEffect
 ```
 
@@ -329,7 +341,7 @@ Presentation view / cue
 ```text
 Plan/Components/BehaviorPlanComponents.cs 仍同时承载通用 plan envelope 和具体 GridDisplacement effect。后续扩展 Attribute / Tag / Destroy / Relation effect 时应拆成 Plan/Core 与 typed effect 文件夹。
 Trace 是 request-owned 非权威诊断输出；terminal detail 仍保留最终状态的短原因文本。
-Plan Arbitration v0 只处理 GridDisplacement 的 exclusive conflict key。
+Plan Arbitration v0 已把 conflict key 扩展为 `FactKindId + EffectKindId + KeyKind + target/cell`；当前落地的 fact/effect 仍是 GridPosition / GridDisplacement 系列，后续 Attribute / Tag / Destroy / Relation effect 需要自己的 typed effect 和 approved commit boundary。
 Plan Arbitration 已拆出 job-ready 纯数据 decision seam，但还没有 Burst / IJob，也没有 conflict-key bucketing。
 BehaviorConsequencePlanSource 是 request-owned plan context，不是权威事实；buffer 清理策略仍随 request 生命周期处理。
 ```

@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -173,8 +173,8 @@ public sealed class BehaviorClaimCandidateTests
         claimCandidateSystem.Update();
 
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultKind, Is.EqualTo(BehaviorResultKind.Rejected));
-        Assert.That(terminal.Reason, Is.EqualTo(BehaviorRequestTerminalReason.ClaimFailed));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ClaimFailed));
         Assert.That(terminal.Detail.ToString(), Is.EqualTo("NoClaimCandidate"));
         Assert.That(terminal.TerminalTick, Is.EqualTo(12));
         Assert.That(entityManager.HasComponent<BehaviorClaimCandidateGenerated>(request), Is.False);

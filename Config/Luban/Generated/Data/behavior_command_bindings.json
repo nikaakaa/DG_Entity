@@ -1,0 +1,11 @@
+[
+  {
+    "commandId": "调试移动",
+    "behaviorId": "尝试移动",
+    "runtimeInputSlotId": "网格位移输入",
+    "requestId": "移动请求",
+    "targetBindingId": "Owner目标",
+    "enabled": true,
+    "desc": "调试 / 玩家移动入口启动尝试移动，方向仍由运行时输入携带"
+  }
+]

@@ -11,10 +11,13 @@ public sealed class BodyLifecycleSystemTests
     private RigidBodyGraphDirtySystem rigidGraphDirtySystem;
     private RigidBodyDirtyFromDestroySystem rigidDirtyFromDestroySystem;
     private RigidBodyLifecycleSystem rigidLifecycleSystem;
+    private RigidBodyMemberOwnerIndexSystem rigidOwnerIndexSystem;
     private HealthBodySourceDirtySystem healthSourceDirtySystem;
     private HealthBodyGraphDirtySystem healthGraphDirtySystem;
     private HealthBodyDirtyFromDestroySystem healthDirtyFromDestroySystem;
     private HealthBodyLifecycleSystem healthLifecycleSystem;
+    private HealthBodyMemberOwnerIndexSystem healthOwnerIndexSystem;
+    private GraphLifecycleSystem graphLifecycleSystem;
     private DeferredDestroySystem destroySystem;
 
     [SetUp]
@@ -26,10 +29,13 @@ public sealed class BodyLifecycleSystemTests
         rigidGraphDirtySystem = world.CreateSystemManaged<RigidBodyGraphDirtySystem>();
         rigidDirtyFromDestroySystem = world.CreateSystemManaged<RigidBodyDirtyFromDestroySystem>();
         rigidLifecycleSystem = world.CreateSystemManaged<RigidBodyLifecycleSystem>();
+        rigidOwnerIndexSystem = world.CreateSystemManaged<RigidBodyMemberOwnerIndexSystem>();
         healthSourceDirtySystem = world.CreateSystemManaged<HealthBodySourceDirtySystem>();
         healthGraphDirtySystem = world.CreateSystemManaged<HealthBodyGraphDirtySystem>();
         healthDirtyFromDestroySystem = world.CreateSystemManaged<HealthBodyDirtyFromDestroySystem>();
         healthLifecycleSystem = world.CreateSystemManaged<HealthBodyLifecycleSystem>();
+        healthOwnerIndexSystem = world.CreateSystemManaged<HealthBodyMemberOwnerIndexSystem>();
+        graphLifecycleSystem = world.CreateSystemManaged<GraphLifecycleSystem>();
         destroySystem = world.CreateSystemManaged<DeferredDestroySystem>();
     }
 
@@ -219,6 +225,7 @@ public sealed class BodyLifecycleSystemTests
         var b = CreateRigidSource();
         CreateGraphEdge(a, b, hard: true);
         AddPendingDestroy(a);
+        MarkRigidDirty();
 
         UpdateRigidLifecycle(TickPipelineFlags.Cleanup);
 
@@ -235,6 +242,7 @@ public sealed class BodyLifecycleSystemTests
         var b = CreateRigidSource();
         var edge = CreateGraphEdge(a, b, hard: true);
         AddPendingDestroy(edge);
+        MarkRigidDirty();
 
         UpdateRigidLifecycle(TickPipelineFlags.Cleanup);
 
@@ -249,6 +257,7 @@ public sealed class BodyLifecycleSystemTests
         var b = CreateRigidSource();
         CreateGraphEdge(a, b, hard: true);
         AddPendingDestroy(b);
+        MarkRigidDirty();
 
         UpdateRigidLifecycle(TickPipelineFlags.Cleanup);
 
@@ -272,7 +281,7 @@ public sealed class BodyLifecycleSystemTests
         var healthA = FindBodyContaining<HealthBodyScopeTag>(a);
         var healthB = FindBodyContaining<HealthBodyScopeTag>(b);
         DestroyTransientEvents();
-        CreateGraphEdge(a, b, hard: true);
+        CreateGraphCreateRequest(a, b, hard: true);
 
         UpdateRigidGraphAndLifecycle();
 
@@ -297,7 +306,7 @@ public sealed class BodyLifecycleSystemTests
         var rigidA = FindBodyContaining<RigidBodyScopeTag>(a);
         var rigidB = FindBodyContaining<RigidBodyScopeTag>(b);
         DestroyTransientEvents();
-        CreateGraphEdge(a, b, health: true);
+        CreateGraphCreateRequest(a, b, health: true);
 
         UpdateHealthGraphAndLifecycle();
 
@@ -354,7 +363,7 @@ public sealed class BodyLifecycleSystemTests
 
         UpdateAllScopes();
         DestroyTransientEvents();
-        CreateGraphEdge(a, b, hard: true);
+        CreateGraphCreateRequest(a, b, hard: true);
 
         UpdateRigidGraphAndLifecycle();
 
@@ -452,6 +461,234 @@ public sealed class BodyLifecycleSystemTests
         Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
     }
 
+    [Test]
+    public void RigidBodyGraphDirty_HardCreateRequestMarksRigidDirtyBeforeGraphLifecycle()
+    {
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        CreateGraphCreateRequest(a, b, hard: true);
+
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+        rigidGraphDirtySystem.Update();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void HealthBodyGraphDirty_HealthCreateRequestMarksOnlyHealthDirty()
+    {
+        var a = CreateHealthSource();
+        var b = CreateHealthSource();
+        CreateGraphCreateRequest(a, b, health: true);
+
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+        rigidGraphDirtySystem.Update();
+        healthGraphDirtySystem.Update();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(1));
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void BodyGraphDirty_CreateRequestWithoutScopeTagDoesNotMarkDirty()
+    {
+        var a = CreateEntity();
+        var b = CreateEntity();
+        CreateGraphCreateRequest(a, b, deleteBoundary: true);
+
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+        rigidGraphDirtySystem.Update();
+        healthGraphDirtySystem.Update();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(0));
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void RigidBodyGraphDirty_RetagAddingHardTagMarksRigidDirty()
+    {
+        var edge = CreateGraphEdge();
+        CreateGraphRetagRequest(edge, hard: true);
+
+        UpdateRigidGraphDirtyOnly();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RigidBodyGraphDirty_RetagRemovingHardTagMarksRigidDirty()
+    {
+        var edge = CreateGraphEdge(hard: true);
+        CreateGraphRetagRequest(edge);
+
+        UpdateRigidGraphDirtyOnly();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RigidBodyGraphDirty_RetagKeepingHardTagDoesNotMarkDirty()
+    {
+        var edge = CreateGraphEdge(hard: true);
+        CreateGraphRetagRequest(edge, hard: true);
+
+        UpdateRigidGraphDirtyOnly();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidBodyGraphDirty_DestroyHardEdgeRequestMarksRigidDirty()
+    {
+        var edge = CreateGraphEdge(hard: true);
+        CreateGraphDestroyRequest(edge);
+
+        UpdateRigidGraphDirtyOnly();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void BodyGraphDirty_DestroyRequestWithoutScopeTagDoesNotMarkDirty()
+    {
+        var edge = CreateGraphEdge(deleteBoundary: true);
+        CreateGraphDestroyRequest(edge);
+
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+        rigidGraphDirtySystem.Update();
+        healthGraphDirtySystem.Update();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodyDirtyTag<HealthBodyScopeTag>>(), Is.EqualTo(0));
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void BodyGraphDirty_MissingRetagTargetDoesNotWriteGraphOrBodyFacts()
+    {
+        var missingEdge = CreateGraphEdge(hard: true);
+        entityManager.DestroyEntity(missingEdge);
+        CreateGraphRetagRequest(missingEdge, hard: true);
+
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+        rigidGraphDirtySystem.Update();
+        graphLifecycleSystem.Update();
+        rigidLifecycleSystem.Update();
+
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(Count<BodyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(CountBodyMemberBuffers(), Is.EqualTo(0));
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void BodyGraphDirty_InvalidCreateRequestDoesNotMarkDirty()
+    {
+        var a = CreateRigidSource();
+        CreateGraphCreateRequest(a, a, hard: true);
+
+        UpdateRigidGraphDirtyOnly();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidBodyGraphDirty_EmptyCleanupDoesNotAuditGraphBodyMismatch()
+    {
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        CreateManualBody<RigidBodyScopeTag>(a);
+        CreateManualBody<RigidBodyScopeTag>(b);
+        CreateGraphEdge(a, b, hard: true);
+
+        CreateTickPipelineEvent(TickPipelineFlags.Cleanup);
+        rigidGraphDirtySystem.Update();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void RigidBodyGraphDirty_StableActiveGameplayWithoutRequestDoesNotAuditGraphBodyMismatch()
+    {
+        var a = CreateRigidSource();
+        var b = CreateRigidSource();
+        CreateManualBody<RigidBodyScopeTag>(a);
+        CreateManualBody<RigidBodyScopeTag>(b);
+        CreateGraphEdge(a, b, hard: true);
+
+        UpdateRigidGraphDirtyOnly();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidBodySourceDirty_EmptyCleanupDoesNotAuditSourceCoverage()
+    {
+        CreateRigidSource();
+
+        CreateTickPipelineEvent(TickPipelineFlags.Cleanup);
+        rigidSourceDirtySystem.Update();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void RigidBodyMemberOwnerIndex_WaitsWithoutOwnerIndexDirty()
+    {
+        var member = CreateRigidSource();
+        var body = CreateManualBody<RigidBodyScopeTag>(member);
+        var stale = CreateEntity();
+        entityManager.AddComponentData(stale, new BodyMemberOwner<RigidBodyScopeTag>
+        {
+            Body = body,
+            IsAmbiguous = 0
+        });
+
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+        rigidOwnerIndexSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(stale), Is.True);
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(member), Is.False);
+
+        DestroyTickPipelineEvents();
+    }
+
+    [Test]
+    public void RigidBodyLifecycle_ReconcileMarksOwnerIndexDirtyAndOwnerIndexRebuilds()
+    {
+        var source = CreateRigidSource();
+        MarkRigidDirty();
+
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+        rigidLifecycleSystem.Update();
+
+        Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+        Assert.That(Count<BodyMemberOwnerIndexDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(source), Is.False);
+
+        rigidOwnerIndexSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BodyMemberOwner<RigidBodyScopeTag>>(source), Is.True);
+        Assert.That(Count<BodyMemberOwnerIndexDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(0));
+
+        DestroyTickPipelineEvents();
+    }
+
     private Entity CreateEntity()
     {
         return entityManager.CreateEntity();
@@ -514,6 +751,81 @@ public sealed class BodyLifecycleSystemTests
         return edge;
     }
 
+    private Entity CreateGraphEdge(bool hard = false, bool health = false, bool deleteBoundary = false)
+    {
+        return CreateGraphEdge(CreateEntity(), CreateEntity(), hard, health, deleteBoundary);
+    }
+
+    private Entity CreateGraphCreateRequest(Entity a, Entity b, bool hard = false, bool health = false, bool deleteBoundary = false)
+    {
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new GraphCreateRequest
+        {
+            A = a,
+            B = b
+        });
+        AddGraphRequestTags(request, hard, health, deleteBoundary);
+        return request;
+    }
+
+    private Entity CreateGraphRetagRequest(Entity edge, bool hard = false, bool health = false, bool deleteBoundary = false)
+    {
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new GraphRetagRequest
+        {
+            Edge = edge
+        });
+        AddGraphRequestTags(request, hard, health, deleteBoundary);
+        return request;
+    }
+
+    private Entity CreateGraphDestroyRequest(Entity edge)
+    {
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new GraphDestroyRequest
+        {
+            Edge = edge
+        });
+        return request;
+    }
+
+    private void AddGraphRequestTags(Entity request, bool hard, bool health, bool deleteBoundary)
+    {
+        if (hard)
+        {
+            entityManager.AddComponentData(request, new HardEdgeTag());
+        }
+
+        if (health)
+        {
+            entityManager.AddComponentData(request, new HealthEdgeTag());
+        }
+
+        if (deleteBoundary)
+        {
+            entityManager.AddComponentData(request, new DeleteBoundaryEdgeTag());
+        }
+    }
+
+    private Entity CreateManualBody<TScope>(params Entity[] members)
+        where TScope : unmanaged, IComponentData
+    {
+        var body = entityManager.CreateEntity();
+        entityManager.AddComponentData(body, new BodyTag());
+        entityManager.AddComponentData(body, new BodyTag<TScope>());
+        var buffer = entityManager.AddBuffer<BodyMember>(body);
+
+        for (int i = 0; i < members.Length; i++)
+        {
+            buffer.Add(new BodyMember
+            {
+                Member = members[i]
+            });
+        }
+
+        return body;
+    }
+
     private void AddPendingDestroy(Entity entity)
     {
         if (!entityManager.HasComponent<PendingDestroy>(entity))
@@ -542,8 +854,9 @@ public sealed class BodyLifecycleSystemTests
     private void UpdateRigidLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         CreateTickPipelineEvent(flags);
-        rigidSourceDirtySystem.Update();
         rigidGraphDirtySystem.Update();
+        graphLifecycleSystem.Update();
+        rigidSourceDirtySystem.Update();
         rigidLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
@@ -551,8 +864,9 @@ public sealed class BodyLifecycleSystemTests
     private void UpdateHealthLifecycle(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         CreateTickPipelineEvent(flags);
-        healthSourceDirtySystem.Update();
         healthGraphDirtySystem.Update();
+        graphLifecycleSystem.Update();
+        healthSourceDirtySystem.Update();
         healthLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
@@ -560,11 +874,12 @@ public sealed class BodyLifecycleSystemTests
     private void UpdateAllScopes(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
     {
         CreateTickPipelineEvent(flags);
-        rigidSourceDirtySystem.Update();
         rigidGraphDirtySystem.Update();
+        healthGraphDirtySystem.Update();
+        graphLifecycleSystem.Update();
+        rigidSourceDirtySystem.Update();
         rigidLifecycleSystem.Update();
         healthSourceDirtySystem.Update();
-        healthGraphDirtySystem.Update();
         healthLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
@@ -580,6 +895,7 @@ public sealed class BodyLifecycleSystemTests
     {
         CreateTickPipelineEvent(flags);
         rigidGraphDirtySystem.Update();
+        graphLifecycleSystem.Update();
         rigidLifecycleSystem.Update();
         DestroyTickPipelineEvents();
     }
@@ -588,7 +904,15 @@ public sealed class BodyLifecycleSystemTests
     {
         CreateTickPipelineEvent(flags);
         healthGraphDirtySystem.Update();
+        graphLifecycleSystem.Update();
         healthLifecycleSystem.Update();
+        DestroyTickPipelineEvents();
+    }
+
+    private void UpdateRigidGraphDirtyOnly(TickPipelineFlags flags = TickPipelineFlags.ActiveGameplay)
+    {
+        CreateTickPipelineEvent(flags);
+        rigidGraphDirtySystem.Update();
         DestroyTickPipelineEvents();
     }
 
@@ -743,6 +1067,13 @@ public sealed class BodyLifecycleSystemTests
     private int Count<T>() where T : unmanaged, IComponentData
     {
         using var query = entityManager.CreateEntityQuery(typeof(T));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        return entities.Length;
+    }
+
+    private int CountBodyMemberBuffers()
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyMember));
         using var entities = query.ToEntityArray(Allocator.Temp);
         return entities.Length;
     }

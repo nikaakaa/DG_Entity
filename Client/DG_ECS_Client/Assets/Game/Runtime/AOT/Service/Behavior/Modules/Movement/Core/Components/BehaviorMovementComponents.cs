@@ -5,6 +5,7 @@ public enum BehaviorMovementContributionSourceKind : byte
 {
     None = 0,
     Request = 1,
+    RopeConstraint = 2,
     Test = 255
 }
 
@@ -93,6 +94,11 @@ public struct BehaviorMovementSolveBlocker : IBufferElementData
 }
 
 public struct BehaviorMovementSolveOutcomeGenerated : IComponentData
+{
+    public uint Tick;
+}
+
+public struct BehaviorMovementPlanBuildGenerated : IComponentData
 {
     public uint Tick;
 }

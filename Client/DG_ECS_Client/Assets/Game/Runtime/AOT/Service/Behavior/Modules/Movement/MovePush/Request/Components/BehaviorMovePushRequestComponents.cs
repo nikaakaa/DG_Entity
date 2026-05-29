@@ -42,6 +42,21 @@ public static class BehaviorMovePushRequestTypes
     }
 }
 
+public static class BehaviorMovePushStaticIds
+{
+    public static BehaviorModuleId Module => new BehaviorModuleId { Value = 100 };
+    public static BehaviorInputSlotId GridDisplacementInput => new BehaviorInputSlotId { Value = 1 };
+    public static BehaviorResolverContractId TargetScopedRigidBodyResolver => new BehaviorResolverContractId { Value = 1 };
+    public static BehaviorTraceStageId TraceStage => new BehaviorTraceStageId { Value = 100 };
+    public static BehaviorTraceKindId DeclaredTraceKind => new BehaviorTraceKindId { Value = 1001 };
+    public static BehaviorTraceKindId PushRequestCreatedTraceKind => new BehaviorTraceKindId { Value = 1002 };
+}
+
+public static class BehaviorMovePushResultReasons
+{
+    public static BehaviorResultReasonId PushRequestCreated => new BehaviorResultReasonId { Value = 9 };
+}
+
 public enum BehaviorMovePushSourceKind : byte
 {
     None = 0,

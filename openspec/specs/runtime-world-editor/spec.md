@@ -53,20 +53,21 @@ Runtime World Editor first stage SHALL use Unity IMGUI while keeping tool state 
 - **THEN** current slot, palette kind, hover cell, selection set, loaded layout, latest result, and layout helpers can be reused without changing ECS write boundaries
 
 ### Requirement: Runtime World Editor Palette
-Runtime World Editor SHALL provide a minimal Move / Push debug palette for placing `Actor`, `PushBox`, and `Wall` fixture entities.
+
+Runtime World Editor SHALL provide a minimal Move / Push debug palette for placing `Actor`, `PushBox`, and `Wall` fixture entities. PushBox may still use legacy pushability compatibility data during migration, but this compatibility data SHALL be owned by the Movement semantic boundary rather than by a generic Ability component box.
 
 #### Scenario: Palette places Move Push debug fixture kinds
 - **WHEN** the user selects `Actor`, `PushBox`, or `Wall` and clicks a grid cell
 - **THEN** the editor creates a Development-only debug fixture entity with `GridPosition`, `GridPresenceTag`, `GridBlockerTag`, `StableEntityId`, `RuntimeDebugFixtureTag`, `RuntimeWorldEditorEntityMetadata`, and rigid body membership
-- **AND** `PushBox` additionally has `PushableTag`
-- **AND** `Actor` and `Wall` do not have `PushableTag`
+- **AND** `PushBox` additionally has the approved legacy pushability compatibility fact during migration
+- **AND** `Actor` and `Wall` do not have that legacy pushability compatibility fact
 - **AND** the fixture is declared as a `RigidBodyScopeTag` source through Relation Protocol rather than direct `BodySourceTag<RigidBodyScopeTag>` writes
 
 #### Scenario: PushBox is visible to grid blockers before pushability
 - **WHEN** Runtime World Editor creates a `PushBox`
 - **THEN** the entity has `GridBlockerTag`
-- **AND** the entity has `PushableTag`
-- **AND** Move / Push business logic can discover it through the existing grid blocker query before deciding whether it is pushable
+- **AND** the entity has the approved legacy pushability compatibility fact
+- **AND** Move / Push business logic can discover it through the existing grid blocker query before deciding whether it is pushable through Movement semantic query
 
 #### Scenario: Old Ball layout entries load as PushBox
 - **GIVEN** a saved layout contains an entry with kind `Ball`
@@ -218,17 +219,18 @@ Runtime World Editor SHALL expose read-only inspection of selected layout entiti
 - **AND** this list is read from the active ECS world each draw rather than maintained as authority state
 
 ### Requirement: Runtime World Editor Player Control Source
-Runtime World Editor debug setup SHALL provide minimal player control sources for Move / Push testing by assigning `PlayerControllerBodySource` to debug ability/input control entities, without turning player control into a formal Relation Body membership fact. Each marked Actor MAY have its own player control source so the debug keyboard bridge can move multiple marked Actors from one input.
+
+Runtime World Editor debug setup SHALL provide minimal player control sources for Move / Push testing by assigning `PlayerControllerBodySource` or its renamed equivalent to debug input control entities, without turning player control into a formal Relation Body membership fact or formal Ability runtime. Each marked Actor MAY have its own player control source so the debug keyboard bridge can move multiple marked Actors from one input.
 
 #### Scenario: Setup assigns player controller body source
 - **WHEN** Move / Push debug setup creates or repairs the debug scene
-- **THEN** a debug ability/input control entity or equivalent debug control data has `PlayerControllerBodySource`
-- **AND** `PlayerControllerBodySource.SourceEntity` points at a movable Actor created for the playtest
+- **THEN** a debug input control entity or equivalent debug control data has `PlayerControllerBodySource` or its renamed equivalent
+- **AND** the source field points at a movable Actor created for the playtest
 - **AND** the setup does not write movement results
 
 #### Scenario: Runtime editor keeps source separate from body membership
-- **WHEN** Runtime World Editor creates or updates `PlayerControllerBodySource`
-- **THEN** it does not use `PlayerControllerBodySource` as a Relation Body source
+- **WHEN** Runtime World Editor creates or updates `PlayerControllerBodySource` or its renamed equivalent
+- **THEN** it does not use that component as a Relation Body source
 - **AND** any debug fixture body source declaration is driven by the selected `Actor` fixture itself through Relation Protocol
 - **AND** it does not create a new Relation Body lifecycle path
 
@@ -236,13 +238,13 @@ Runtime World Editor debug setup SHALL provide minimal player control sources fo
 - **GIVEN** a selected Runtime World Editor `Actor` debug fixture has `GridPosition` and `RuntimeWorldEditorEntityMetadata` but is missing `BodyMemberOwner<RigidBodyScopeTag>`
 - **WHEN** the user sets that Actor as the player control source
 - **THEN** Runtime World Editor repairs the Actor's minimal debug rigid body membership
-- **AND** `PlayerControllerBodySource.SourceEntity` points at that Actor
+- **AND** the debug input source points at that Actor
 - **AND** Move buttons can create standard `BehaviorRequest(Move)` through the existing Move / Push path
 
 #### Scenario: Runtime editor marks multiple player controlled Actors
 - **GIVEN** two different Runtime World Editor `Actor` debug fixtures exist
 - **WHEN** the user sets both Actors as player control sources
-- **THEN** each Actor has a `PlayerControllerBodySource` pointing at it
+- **THEN** each Actor has a debug player control source pointing at it
 - **AND** setting the second Actor does not redirect or remove the first Actor's player control source
 - **AND** setting the same Actor again does not create a duplicate source for that Actor
 
@@ -253,23 +255,39 @@ Runtime World Editor debug setup SHALL provide minimal player control sources fo
 - **AND** formal Move / Push behavior still enters through standard `BehaviorRequest(Move)`
 
 ### Requirement: Runtime World Editor Debug PlayerControl Reuse
-Runtime World Editor SHALL remain the manual layout and inspection entry for Move / Push debug playtest scenes, and Debug PlayerControl MAY reuse the entities it places to provide keyboard-driven Move request verification.
+Runtime World Editor SHALL remain the manual layout and inspection entry for Move / Push debug playtest scenes, and Debug PlayerControl MAY reuse the entities it places to provide keyboard-driven configured behavior verification.
 
 #### Scenario: Keyboard verification reuses placed Actor
 - **GIVEN** Runtime World Editor has placed a usable `Actor`
 - **AND** Debug PlayerControl is present in the same debug scene
 - **WHEN** the user presses a configured movement key
-- **THEN** the PlayerControl targets that Actor with a standard Move request
-- **AND** Runtime World Editor can still inspect the resulting Move / Push request state
+- **THEN** the PlayerControl targets that Actor by creating a configured `尝试移动` behavior start
+- **AND** Runtime World Editor can still inspect the resulting behavior runtime, Move request, and Move / Push request state
 
 ### Requirement: Runtime World Editor Move Push Controls
-Runtime World Editor SHALL provide the minimal controls needed to manually verify Move / Push v1 through the approved behavior and tick pipelines.
 
-#### Scenario: Move selected creates standard request
+Runtime World Editor SHALL provide the minimal controls needed to manually verify Move / Push v1 through the approved behavior and tick pipelines. Direction input SHALL be stored as runtime MovePush input for the configured `尝试移动` behavior start, not as static behavior configuration and not as generic Ability data.
+
+#### Scenario: Move command binding comes from static config
+- **GIVEN** the generated static command binding catalog contains `调试移动`
+- **WHEN** Runtime World Editor submits a move command
+- **THEN** the editor resolves the configured behavior definition, runtime input slot, request type, and target binding from the generated command binding catalog
+- **AND** the editor does not hardcode the `尝试移动` definition id or `移动请求` request id at the user-facing Move entry
+- **AND** the command binding does not store the concrete direction value or runtime target entity
+
+#### Scenario: Move selected starts configured behavior
 - **GIVEN** an `Actor` fixture is selected
 - **WHEN** the user clicks `Move Right`, `Move Left`, `Move Up`, or `Move Down`
-- **THEN** the editor creates one standard `BehaviorRequest(Move)` with `Actor`, `Target`, `CreatedTick`, request id, priority, and `MoveDirection`
+- **THEN** the editor creates one `BehaviorStartRequest` for the configured `尝试移动` behavior definition
+- **AND** the start request carries the selected actor and the chosen direction as runtime data
+- **AND** the editor does not directly create `BehaviorRequest(Move)`
 - **AND** the editor does not directly change `GridPosition`
+
+#### Scenario: Configured behavior emits inspectable move request
+- **GIVEN** Runtime World Editor has submitted a configured move behavior start
+- **WHEN** the behavior VM advances during a full behavior tick
+- **THEN** the configured behavior emits a standard `BehaviorRequest(Move)` with `Actor`, `Target`, `CreatedTick`, request id, priority, and MovePush-owned direction input
+- **AND** Runtime World Editor can inspect the resulting Move request state
 
 #### Scenario: Full Tick creates full pipeline driver request
 - **WHEN** the user clicks `Full Tick`

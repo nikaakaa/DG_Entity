@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -180,7 +180,7 @@ public sealed class GameplayPipelineContractTests
         {
             PlanId = planId,
             RequestId = planId.RequestId,
-            PlanKind = BehaviorConsequencePlanKind.GridDisplacement,
+            PlanKindId = BehaviorMovementGridPlanStaticIds.GridDisplacementPlan,
             Status = BehaviorConsequencePlanStatus.Proposed,
             Priority = 1,
             CreatedTick = 20,
@@ -198,7 +198,9 @@ public sealed class GameplayPipelineContractTests
         {
             PlanId = planId,
             RequestId = planId.RequestId,
-            KeyKind = BehaviorPlanConflictKeyKind.MoveTarget,
+            KeyKindId = BehaviorMovementGridPlanStaticIds.MoveTargetKey,
+            FactKindId = BehaviorMovementGridPlanStaticIds.GridPositionFact,
+            EffectKindId = BehaviorMovementGridPlanStaticIds.MoveTargetEffect,
             TargetEntity = target,
             TargetCell = default
         });
@@ -322,3 +324,4 @@ public struct GameplayPipelineContractGraphProbe : IComponentData
 {
     public Entity Edge;
 }
+

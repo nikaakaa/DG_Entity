@@ -105,12 +105,18 @@ public static class GameplayEffectMenuCatalog
 
 public static class GameplayPortDiagnostics
 {
-    public const string Prefix = "[DEBUG-GEPORT-7B2F]";
+    public const string Prefix = "GameplayPort";
+    public static bool Enabled;
 
     [System.Diagnostics.Conditional("UNITY_EDITOR")]
     [System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
     public static void Log(string message)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         UnityEngine.Debug.Log(Prefix + " " + message);
     }
 

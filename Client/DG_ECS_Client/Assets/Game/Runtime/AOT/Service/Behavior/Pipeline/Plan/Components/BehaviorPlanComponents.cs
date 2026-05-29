@@ -1,11 +1,6 @@
 using Unity.Entities;
 using Unity.Mathematics;
 
-public enum BehaviorConsequencePlanKind : byte
-{
-    GridDisplacement = 1
-}
-
 public enum BehaviorConsequencePlanStatus : byte
 {
     Proposed = 0,
@@ -18,16 +13,29 @@ public enum BehaviorPlanConflictKind : byte
 {
     None = 0,
     MultiplePlansForRequest = 1,
-    WriteGridPosition = 2,
-    OccupyGridCell = 3,
-    MoveTarget = 4
+    TargetEntity = 2,
+    TargetCell = 3,
+    EffectKey = 4
 }
 
-public enum BehaviorPlanConflictKeyKind : byte
+public struct BehaviorAuthorityFactKindId
 {
-    WriteGridPosition = 1,
-    OccupyGridCell = 2,
-    MoveTarget = 3
+    public ulong Value;
+}
+
+public struct BehaviorFinalEffectKindId
+{
+    public ulong Value;
+}
+
+public struct BehaviorPlanKindId
+{
+    public ulong Value;
+}
+
+public struct BehaviorPlanConflictKeyKindId
+{
+    public ulong Value;
 }
 
 public enum BehaviorConsequencePlanSourceRole : byte
@@ -46,27 +54,20 @@ public struct BehaviorConsequencePlan : IBufferElementData
 {
     public BehaviorConsequencePlanId PlanId;
     public BehaviorRequestId RequestId;
-    public BehaviorConsequencePlanKind PlanKind;
+    public BehaviorPlanKindId PlanKindId;
     public BehaviorConsequencePlanStatus Status;
     public int Priority;
     public uint CreatedTick;
     public ulong StableSortKey;
 }
 
-public struct BehaviorGridDisplacementEffect : IBufferElementData
-{
-    public BehaviorConsequencePlanId PlanId;
-    public BehaviorRequestId RequestId;
-    public Entity Target;
-    public int2 FromCell;
-    public int2 ToCell;
-}
-
 public struct BehaviorPlanConflictKey : IBufferElementData
 {
     public BehaviorConsequencePlanId PlanId;
     public BehaviorRequestId RequestId;
-    public BehaviorPlanConflictKeyKind KeyKind;
+    public BehaviorPlanConflictKeyKindId KeyKindId;
+    public BehaviorAuthorityFactKindId FactKindId;
+    public BehaviorFinalEffectKindId EffectKindId;
     public Entity TargetEntity;
     public int2 TargetCell;
 }
@@ -113,7 +114,9 @@ public struct BehaviorPlanArbitrationConflictKey
 {
     public int InputIndex;
     public BehaviorConsequencePlanId PlanId;
-    public BehaviorPlanConflictKeyKind KeyKind;
+    public BehaviorPlanConflictKeyKindId KeyKindId;
+    public BehaviorAuthorityFactKindId FactKindId;
+    public BehaviorFinalEffectKindId EffectKindId;
     public Entity TargetEntity;
     public int2 TargetCell;
 }

@@ -1,0 +1,94 @@
+{
+  "Name": "axxxxx",
+  "Entries": [
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 2,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420003
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 1,
+      "OffsetY": 2,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420003
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 2,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420002,
+        420003,
+        420004
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 1,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420002,
+        420004
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420002,
+        420003,
+        420004
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 1,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420003
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420003
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 1,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    }
+  ]
+}

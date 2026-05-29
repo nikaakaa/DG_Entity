@@ -71,6 +71,15 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/B
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Control/Systems/BehaviorStartRequestSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Control/Systems/BehaviorControlRequestSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorRuntimeRequestInputTransfer.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorDefinitionValidator.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorDefinitionConfigWriter.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Components/BehaviorStaticConfigComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedStaticRequestCatalog.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedDefinitionCatalog.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Generated/BehaviorGeneratedCommandBindingCatalog.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Systems/BehaviorGeneratedRequestDeclarationSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/StaticConfig/Systems/BehaviorGeneratedDefinitionBootstrapSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/BehaviorResultRuntimePolicy.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Result/Systems/BehaviorResultResolveSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Lifecycle/BehaviorRequestTerminalWriter.cs
@@ -107,10 +116,10 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/M
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/MovePush/Consequence/Systems/BehaviorMovePushBlockedByPushableSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/BehaviorPlanSourcePropagator.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Plan/Systems/BehaviorPlanArbitrationSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Commit/Systems/BehaviorGridPositionCommitSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationNodeEmissionSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Presentation/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorGridPositionCommitSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationNodeEmissionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRuntimeKernelTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorResultRuntimePolicyTests.cs
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorProgramRuntimeFoundationTests.cs
@@ -192,6 +201,7 @@ BehaviorRuntimeId
 BehaviorResultRuntimePolicy
 BehaviorResultDecision
 BehaviorDefinitionRef
+BehaviorDefinitionId
 BehaviorStackFrame
 BehaviorRequestSequence
 BehaviorDefinition
@@ -284,14 +294,14 @@ BehaviorMovementSolveSystem
 BehaviorMovementPlanBuildSystem
 BehaviorMovePushBlockedByPushableSystem
 BehaviorPlanArbitrationSystem
-BehaviorGridPositionCommitSystem
+BehaviorGridPositionCommitSystem（Movement/Grid commit adapter）
 ```
 
 ### Presentation emission
 
 ```text
 BehaviorPresentationNodeEmissionSystem
-BehaviorPresentationBodyMotionBridgeSystem
+BehaviorPresentationBodyMotionBridgeSystem（Movement/Grid presentation adapter）
 BehaviorPresentationBodyMotionBridgeEmitted
 BehaviorPresentationNodeView
 ```
@@ -328,7 +338,19 @@ Priority
 
 `RequestTypeId` 后续来自配置表，是行为请求语义、目标解析策略、claim 映射、执行策略和具体规则求解的稳定 id。`Priority` 是显式优先级字段，claim mapping 和 arbitration 只从 `Priority` 读取优先级。`BehaviorRequest` 和 `BehaviorStep` 不再保留旧的无类型整数参数字段；方向、push 输入和后续行为参数必须由 typed request input 组件或未来单独批准的参数系统表达。
 
-`BehaviorRequestDeclaration` 表示 request 已经过声明阶段处理，并只保留 `RequestTypeId` 和声明来源。第一版真实配置表未接入，EditMode 通过 test-only declaration system 证明 Runtime 不需要知道 resolver / claim 具体声明；行为参数必须由 typed request input 组件表达。
+`BehaviorDefinitionId` 是外部启动行为使用的稳定 id。`BehaviorGeneratedDefinitionBootstrapSystem` 运行在 `StaticConfig` 边界内，读取生成后的 `BehaviorGeneratedDefinitionCatalog`，预创建 `BehaviorDefinition` entity，写入 `BehaviorStep` / `BehaviorResultTransition` buffer，并调用 `BehaviorDefinitionValidator`。通过校验的 definition entity 才会挂上 `BehaviorDefinitionId`；未通过校验的 definition entity 只保留 `BehaviorGeneratedDefinitionValidationDiagnostic` 诊断，不暴露给 start lookup。`BehaviorStartRequest` 只携带 `Owner`、`Anchor`、`RuntimeId` 和 `DefinitionId`；`BehaviorStartRequestSystem` 通过该 id查找已预创建 definition，找到后才创建 runtime，找不到则消费 start request 且不创建 runtime / request / 权威事实。
+
+`BehaviorRuntimeRequestInputTarget` 是行为启动到 request step 的最小通用 target 转交上下文。`BehaviorStartRequestSystem` 创建 runtime 后会把启动 entity 临时保留为 `BehaviorRuntimeInputCarrier`，`BehaviorRuntimeStartInputTransferSystemGroup` 允许模块 adapter 把本次启动的 typed runtime input 复制到 runtime；`BehaviorProgramRuntimeAdvanceSystem` 执行匹配 `RequestTypeId` 的 `WaitRequest` step 时只创建标准 `BehaviorRequest` envelope 和 target，不直接认识具体 typed input；随后 `BehaviorRuntimeRequestInputTransferSystemGroup` 允许模块 adapter 把匹配 request type 的 typed runtime input 复制到 request。Move / Push v1 的 `MoveDirection` 转交由 `BehaviorMovePushStartInputTransferSystem` 和 `BehaviorMovePushRequestInputTransferSystem` 负责，不属于 Program Runtime core。整个转交链只搬运本次行为启动的运行时数据，不读取 Excel / Luban 静态源，不解析目标、不聚合 movement、不创建 downstream request、不写 `GridPosition`、resolver output、movement contribution、plan、commit fact 或 `BehaviorResult`。
+
+`BehaviorDefinitionConfigWriter` 是第一版面向 Luban / 生成配置的最小落地入口：它只把已准备好的 runtime step / transition 数据写成 `BehaviorDefinition`、`BehaviorStep` 和 `BehaviorResultTransition`，并调用 `BehaviorDefinitionValidator` 报告越界 target、重复 transition 和非法 continuation 等配置错误。它不是运行时解析 Luban 原始表、文本、反射 metadata 或 editor object 的 hot path。
+
+`BehaviorStaticRequestDeclaration` 是第一版 request declaration catalog 合约，只保存 `RequestTypeId`、`ModuleId`、必需输入槽、resolver contract、policy、claim resource、missing-input reason 和 trace label 等稳定 id。当前 Move / Push 静态声明源来自 `Config/Luban/Datas/BehaviorIdRegistry.xlsx` 和 `Config/Luban/Datas/BehaviorRequestDeclaration.xlsx`，由 Luban 生成 JSON，再由 `Tool/BehaviorStaticConfig/generate_behavior_static_catalog.py` 生成 `BehaviorGeneratedStaticRequestCatalog`。VM 控制流静态表源来自 `BehaviorDefinition.xlsx`、`BehaviorProgramStep.xlsx` 和 `BehaviorResultTransition.xlsx`，同一个生成器把它们转换成 `BehaviorGeneratedDefinitionCatalog`。运行时只读生成后的 C# catalog，不读取 Excel、Luban schema、JSON、反射 metadata 或 editor object。静态配置生成物位于 `Service/Behavior/StaticConfig`，不放入 `Pipeline`；`Pipeline` 目录只承载稳定 stage、共享契约和共享 helper。
+
+`BehaviorStaticCommandBinding` 是入口命令到行为定义的静态绑定合约，只保存 `CommandId`、`DefinitionId`、`RuntimeInputSlotId`、`RequestTypeId` 和 `TargetBindingId`。Runtime World Editor / Debug PlayerControl 使用稳定 `调试移动` command id 读取 `BehaviorGeneratedCommandBindingCatalog`，据此创建 `BehaviorStartRequest` 与 `BehaviorRuntimeRequestInputTarget`。该 catalog 属于 StaticConfig / Presentation 入口边界，不属于 `BehaviorProgramRuntimeAdvanceSystem` hot path；Program Runtime 只消费已经创建好的 start request、通用 target context 和 runtime data，不读取 command binding catalog、Excel 或 JSON，也不引用 `MoveDirection` 等具体模块输入。
+
+`BehaviorRequestDeclaration` 表示 request 已经过声明阶段处理，并只保留 `RequestTypeId` 和声明来源。Move / Push declaration 系统现在读取生成 catalog，再翻译成既有 `BehaviorRequestDeclaration`、typed direction input 和 resolver contract；方向仍来自 `MoveDirection` 或 `BehaviorPushRequestInput` 等运行时输入。缺少运行时输入时，declaration 只通过 `BehaviorRequestTerminalWriter` 写 terminal，交给 request-result lifecycle，不猜方向，不创建 contribution、plan、result、downstream request 或权威事实。
+
+旧的手写 `BehaviorMovePushStaticCatalog` 已移除，不能作为生产运行时第二条 catalog 路径。`BehaviorGeneratedRequestDeclarationSystem` 只在 `BehaviorRequestDeclarationSystemGroup` 之后兜底：如果模块没有声明但 catalog 有条目，或 request type 缺少 catalog 条目，它只写 terminal 进入 request-result lifecycle，不写 declaration、resolver output、contribution、plan、result 或权威事实。
 
 ### Behavior Tag Policy
 
@@ -346,7 +368,7 @@ BehaviorRemovedTag
 `BehaviorRequestTagGateSystem` 运行在 `BehaviorRequestGateSystemGroup`，位于 request declaration 之后、resolver declaration 之前。它只读取 request / runtime / owner / anchor / actor / target 上的 `BehaviorTagPolicyObservedTag` 测试视图；命中 `BehaviorBlockedByTag` 时，只在原 request 上写：
 
 ```text
-BehaviorRequestTerminal(ResultKind = Blocked, Reason = TagBlocked, Detail = TagBlocked:<TagId>)
+BehaviorRequestTerminal(ResultClassId = Blocked, ReasonId = TagBlocked, Detail = TagBlocked:<TagId>)
 ```
 
 后续 `BehaviorRequestResultLifecycleSystem` 统一创建 `BehaviorResult`。policy gate 不创建 `BehaviorResult`，不恢复 runtime，也不写任何 Domain 权威事实。
@@ -359,7 +381,7 @@ BehaviorRequestTerminal(ResultKind = Blocked, Reason = TagBlocked, Detail = TagB
 
 ```text
 BehaviorRuntime：行为实例的执行进度实体，只保存 state / stack / wait / sequence。
-BehaviorDefinition / BehaviorStep：第一版配置载体，后续由 Luban / 配表生成或引用。
+BehaviorDefinition / BehaviorStep：第一版 runtime 配置载体，由 Luban / 配表生成或等价导入步骤提前写入，Runtime hot path 只消费 ECS runtime data。
 BehaviorWaitRequest：runtime 等待某个 RequestId 的回链状态。
 BehaviorRequestTerminal：resolver / claim / arbitration / 后续规则失败的统一 terminal 标记。
 BehaviorResult：世界规则或 lifecycle 返回给 runtime 的最终 request 回链结果。
@@ -371,13 +393,15 @@ GA Program 控制流已属于 Runtime / Program 边界，并使用下面的纯�
 
 ```text
 BehaviorLastResult：runtime-local latest request answer register，只保存当前 runtime 最近一次匹配并消费的 request result。
-BehaviorResultTransition：从某个 Branch step 按 ResultKind / ReasonMatchMode / ReasonId 跳到 NextStepIndex。
+BehaviorResultTransition：从某个 Branch step 按 ResultClassId / ReasonMatchMode / ReasonId 跳到 NextStepIndex。
 BranchOnLastResult / Jump：BehaviorStep 的最小控制 op。
 ```
 
 `BehaviorLastResult` 挂在 `BehaviorRuntimeEntity` 上，不挂 owner / actor / target，不是世界事实，也不是多历史 result slot。它由 matching request result 覆盖旧值，`BranchOnLastResult` 读取但不清除。当前 runtime 同时只等待一个 active request，不做 ResultSlot、WaitAny / WaitAll 或多 request pending。
 
 该扩展只改 runtime 的 StepIndex / state / wait，不写权威世界事实。`ReasonId` 是运行时分支主键，`FixedString Reason` 只作为调试和 Trace 文本。当前 transition 使用显式 `ReasonMatchMode = Exact / Any` 表达 exact reason 与 any reason，`ReasonId = 0` 可以作为普通 exact reason id，不再隐式表示 wildcard。新增行为优先通过 step / transition 配置组合已有 request；只有新增世界后果、resolver、claim 或 commit 语义时才新增对应系统。
+
+VM branch 只比较数字 `BehaviorResultReasonId`。模块专属 reason（例如 MovePush 的 `PushRequestCreated`）由模块静态 id 或 generated static config 提供，不要求 Pipeline common 的 `BehaviorResultReasons` 认识模块业务名。request-result lifecycle 仍创建同一套 `BehaviorResult`，不会因为模块 reason 另开 result path。
 
 ### Resolver Strategy / Scope / Group / Cache
 
@@ -455,7 +479,7 @@ BehaviorRequest + BehaviorResolveResult(Succeeded)
 -> Consequence Resolve 显式产出 BehaviorConsequencePlan + BehaviorGridDisplacementEffect + BehaviorPlanConflictKey
 -> Plan Arbitration 把 plan 标记为 Accepted
 -> TickPipelineEvent.Flags 包含 Commit
--> BehaviorGridPositionCommitSystem
+-> BehaviorGridPositionCommitSystem（Movement/Grid commit adapter）
 -> 校验 request id / PlanTick / PlanArbitrated / target 可用性 / FromCell
 -> 写 GridPosition
 -> 写 BehaviorCommitApplied
@@ -491,10 +515,21 @@ BehaviorAcceptedClaimIntent：只是显式资源锁 winner 记录，不是所有
 ### Program Runtime
 
 ```text
-BehaviorStartRequest(Owner, Anchor, RuntimeId, Definition)
+StaticConfig / BehaviorGeneratedDefinitionBootstrapSystem
+-> BehaviorGeneratedDefinitionCatalog
+-> 预创建 BehaviorDefinition entity
+-> 写入 BehaviorDefinition / BehaviorStep / BehaviorResultTransition
+-> 校验通过后写入 BehaviorDefinitionId
+-> 校验失败时写入 BehaviorGeneratedDefinitionValidationDiagnostic 且不暴露给 start lookup
+```
+
+```text
+BehaviorStartRequest(Owner, Anchor, RuntimeId, DefinitionId)
 -> BehaviorStartRequestSystem
+-> 通过 BehaviorDefinitionId 查找预创建 definition entity
 -> 创建 runtime entity
 -> runtime entity 持有 BehaviorRuntime / BehaviorRuntimeId / BehaviorDefinitionRef / BehaviorStackFrame / BehaviorRequestSequence
+-> 可选复制同次启动请求上的运行时输入到 runtime entity
 ```
 
 ```text
@@ -502,6 +537,7 @@ BehaviorRuntime Running
 -> BehaviorProgramRuntimeAdvanceSystem
 -> 按 BehaviorStep 推进
 -> WaitRequest step 创建 BehaviorRequest
+-> 若 runtime input target 与 RequestTypeId 匹配，复制 typed runtime input 到该 request
 -> BehaviorRequest 携带 RequestTypeId / Priority 和 typed request input 所需的声明上下文
 -> runtime 进入 WaitingForRequest
 ```
@@ -612,7 +648,7 @@ TagWrite(edge)
 
 ```text
 BehaviorClaimCandidateSystem
--> BehaviorRequestTerminal(ResultKind = Rejected, Reason = ClaimFailed, Detail = NoClaimCandidate)
+-> BehaviorRequestTerminal(ResultClassId = Rejected, ReasonId = ClaimFailed, Detail = NoClaimCandidate)
 -> request-result lifecycle 后续统一产生 BehaviorResult
 ```
 
@@ -628,7 +664,7 @@ BehaviorClaimCandidateGenerated(Tick = current tick)
 -> priority 相同按 Actor / Owner / Anchor StableEntityId，缺失时用 candidate StableSortKey
 -> StableSortKey 相同按 RequestId.RuntimeId.Value / LocalSequence tuple
 -> winner 获得 BehaviorAcceptedClaimIntent buffer
--> loser 标记 BehaviorRequestTerminal(ResultKind = Rejected, Reason = ArbitrationFailed, Detail = ResourceKey...)
+-> loser 标记 BehaviorRequestTerminal(ResultClassId = Rejected, ReasonId = ArbitrationFailed, Detail = ResourceKey...)
 ```
 
 仲裁只处理同 tick 已生成 candidate、未 terminal、未 arbitrated 的 request。不同资源 key 不互斥，可以并行通过。一个 request 如果任意资源 claim 输掉，会整体 rejected；当前不做部分通过、merge、queue、additive 或 motion plan 回溯。排序不依赖 ECS query 顺序或 `Entity.Index / Version` 作为最终 tie-break。
@@ -734,6 +770,16 @@ BehaviorRuntime_ResultWaitsWithoutBehaviorVmFlag
 BehaviorRuntime_NotReadyResultWaitsForNextAuthorizedTick
 BehaviorProgramRuntime_StackLivesOnRuntimeEntity
 BehaviorProgramRuntime_RequestStepCreatesRequestAndWaits
+BehaviorProgramRuntime_StartRequestUsesDefinitionId
+BehaviorProgramRuntime_UnknownDefinitionIdDoesNotCreateRuntime
+BehaviorProgramRuntime_GeneratedDefinitionBootstrapCreatesRuntimeDefinitions
+BehaviorProgramRuntime_GeneratedDefinitionStartsByIdAndEmitsEnvelopeOnly
+BehaviorProgramRuntime_GeneratedMoveTransfersRuntimeInputEquivalentToOldMoveEntry
+BehaviorProgramRuntime_DoesNotTransferMoveInputToOtherRequestTypes
+BehaviorProgramRuntime_GeneratedDefinitionBranchesExactAndAnyReasons
+BehaviorProgramRuntime_GeneratedDefinitionCatalogStaysOutOfPipeline
+BehaviorProgramRuntime_HotPathDoesNotReadSourceConfigOrMovementInternals
+BehaviorProgramRuntime_ResultClassIncludesStableInterruptedClass
 BehaviorProgramRuntime_ResultResolveRecordsMatchingLastResult
 BehaviorProgramRuntime_NonSucceededResultCanReturnToProgramBranch
 BehaviorProgramRuntime_SucceededResultBranchesToConfiguredStep
@@ -748,6 +794,10 @@ BehaviorProgramRuntime_BranchLoopIsRuntimeBudgetBounded
 BehaviorProgramRuntime_JumpLoopIsWorldBudgetBounded
 BehaviorProgramRuntime_NonmatchingResultDoesNotPolluteNewRequestWait
 BehaviorProgramRuntime_BranchAndJumpDoNotWriteWorldFactsDirectly
+BehaviorDefinitionConfigWriter_CreatesRuntimeDefinitionFromGeneratedData
+BehaviorDefinitionConfigWriter_ValidationReportsInvalidTargetsWithoutRuntimeWork
+BehaviorProgramRuntime_ConfiguredDefinitionEmitsEnvelopeAndDoesNotWriteAuthorityFacts
+BehaviorProgramRuntime_PushRequestCreatedBranchDoesNotEmitDuplicatePushRequest
 BehaviorServiceModularContract_RuntimeRequestReachesDeclarationResolverClaimAndArbitrationSameTick
 BehaviorServiceModularContract_RequestDeclarationAddsResolverAndClaimDeclarations
 BehaviorServiceModularContract_TestOnlyResolverAndMapperFlowThroughExistingArbitration
@@ -844,9 +894,9 @@ PresentationBodyAnimationTests
 2. 配置一个 BehaviorDefinition：WaitRequest -> BranchOnLastResult -> Finish / PushRequest / Fail 等分支 step。
 3. 给 definition 添加 `BehaviorResultTransition`，至少覆盖 `Succeeded -> Finish`、`Blocked -> Push step`、`Rejected -> Fail`、`Failed -> Fail`；transition 必须显式使用 `ReasonMatchMode = Exact / Any`。
 4. 让 runtime 执行 WaitRequest，确认只创建 BehaviorRequest，不写 GridPosition / TreeChild / GraphEdge / BodyMember / PendingDestroy / GameplayTag。
-5. 分别创建 matching `BehaviorResult`，设置不同 `Kind` 和 `ReasonId`，推进 BehaviorVm tick。
+5. 分别创建 matching `BehaviorResult`，设置不同 `ClassId` 和 `ReasonId`，推进 BehaviorVm tick。
 6. 确认 `BehaviorResultResolveSystem` 只记录 `BehaviorLastResult`、消费 result，并让 runtime 回到 Running 或 WaitingForTick。
-7. 再推进 Program Runtime，确认 `BranchOnLastResult` 按 ResultKind / ReasonMatchMode / ReasonId 跳到配置 step；Any reason 由显式 match mode 表达，不依赖 `ReasonId = 0`。
+7. 再推进 Program Runtime，确认 `BranchOnLastResult` 按 ResultClassId / ReasonMatchMode / ReasonId 跳到配置 step；Any reason 由显式 match mode 表达，不依赖 `ReasonId = 0`。
 8. 配置 `ResultContinuationDelayTicks = 3`，确认 matching result ready 并消费后，runtime 进入 `WaitingForTick`，直到 currentTick + 3 才继续。
 9. 配置越界 NextStepIndex，确认 runtime 进入 Failed，且没有写任何权威世界事实。
 10. 配置 Branch / Jump 自循环，确认 runtime 级和 world 级 step budget 会截断同 tick 推进。

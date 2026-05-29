@@ -136,13 +136,13 @@ BehaviorStep
 
 BehaviorLastResult
   RequestId
-  ResultKind
+  ResultClassId
   ReasonId
   Tick
 
 BehaviorResultTransition
   FromStepIndex
-  ResultKind
+  ResultClassId
   ReasonMatchMode = Exact / Any
   ReasonId
   NextStepIndex
@@ -366,7 +366,7 @@ RequestId
 Caster
 Target
 TargetBody
-ResultKind
+ResultClassId
 Reason
 Tick
 Substep
@@ -536,7 +536,7 @@ Runtime Kernel v0 鐨?DoD 鏇村皬锛?
 ```text
 BehaviorRuntime 鍙互琛ㄨ揪 Running / WaitingForRequest / Finished / Failed / Interrupted
 BehaviorWaitRequest 璁板綍 RequestId
-BehaviorResult 璁板綍 RequestId / ResultKind / Reason
+BehaviorResult 璁板綍 RequestId / ResultClassId / Reason
 鍖归厤 Result 鑳藉湪 BehaviorVm tick 涓仮澶?runtime
 涓嶅尮閰?Result 涓嶅奖鍝?runtime
 Finished / Failed / Interrupted 涓嶈鏃?Result 鎭㈠
@@ -550,7 +550,7 @@ GA Result Branch / Program Control Flow 鐨?DoD锛?
 ```text
 鎺у埗娴佸睘浜?Behavior Program Runtime锛屼笉鏂板鐙珛琛屼负鍏ュ彛鎴栧悗鏋滄眰瑙ｅ眰
 BehaviorResultResolveSystem 鍖归厤 result 鍚庤兘璁板綍 BehaviorLastResult 鎴栫瓑浠锋暟鎹?BehaviorLastResult 鏄?runtime-local latest request answer register锛屽彧鑳界敱 matching request result 鍐欏叆锛屽彧琚悓涓€ runtime 鐨?Program Runtime 璇诲彇
-Program Runtime 鑳芥寜 ResultKind / ReasonMatchMode / ReasonId 閫夋嫨 NextStepIndex
+Program Runtime 鑳芥寜 ResultClassId / ReasonMatchMode / ReasonId 閫夋嫨 NextStepIndex
 鏈尮閰?transition 鑳借蛋 default next 鎴栨槑纭け璐ョ瓥鐣?闈?Succeeded result 涓嶅啀鍙兘鍥哄畾璁?runtime Failed锛岃€屾槸鐢遍厤缃喅瀹氬け璐ャ€佽烦杞垨缁撴潫
 BranchOnLastResult / Jump 鍙?runtime 绾у拰 world 绾?step budget 绾︽潫
 transition 涓嶈兘璺冲嚭褰撳墠 BehaviorDefinition 鐨?step 鑼冨洿

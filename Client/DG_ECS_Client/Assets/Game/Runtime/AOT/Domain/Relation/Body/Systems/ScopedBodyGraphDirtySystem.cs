@@ -1,4 +1,3 @@
-using Unity.Collections;
 using Unity.Entities;
 
 public abstract partial class ScopedBodyGraphDirtySystem<TScope, TEdgeTag> : SystemBase
@@ -17,79 +16,38 @@ public abstract partial class ScopedBodyGraphDirtySystem<TScope, TEdgeTag> : Sys
     {
         var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
-        if ((tickEvent.Flags & (TickPipelineFlags.ActiveGameplay | TickPipelineFlags.Cleanup)) == 0)
+        if ((tickEvent.Flags & TickPipelineFlags.ActiveGameplay) == 0)
         {
             return;
         }
 
-        if (HasGraphMismatch())
+        if (HasGraphRequestChange())
         {
             MarkBodyDirty();
         }
     }
 
-    private bool HasGraphMismatch()
+    private bool HasGraphRequestChange()
     {
-        var sourceQuery = EntityManager.CreateEntityQuery(typeof(BodySourceTag<TScope>));
-        var bodyQuery = EntityManager.CreateEntityQuery(typeof(BodyTag<TScope>), typeof(BodyMember));
-        var edgeQuery = EntityManager.CreateEntityQuery(typeof(GraphEdge), typeof(TEdgeTag));
-        var sources = sourceQuery.ToEntityArray(Allocator.Temp);
-        var bodies = bodyQuery.ToEntityArray(Allocator.Temp);
-        var edges = edgeQuery.ToEntityArray(Allocator.Temp);
-        var sourceToIndex = BuildAvailableSourceIndex(sources);
-        var hasMismatch = HasMissingMerge(edges, bodies, sourceToIndex)
-            || HasStaleMultiMemberBody(bodies, edges, sourceToIndex);
-
-        sourceToIndex.Dispose();
-        edges.Dispose();
-        bodies.Dispose();
-        sources.Dispose();
-        edgeQuery.Dispose();
-        bodyQuery.Dispose();
-        sourceQuery.Dispose();
-        return hasMismatch;
+        return HasCreateRequestChange()
+            || HasRetagRequestChange()
+            || HasDestroyRequestChange();
     }
 
-    private NativeHashMap<Entity, int> BuildAvailableSourceIndex(NativeArray<Entity> sources)
+    private bool HasCreateRequestChange()
     {
-        var sourceToIndex = new NativeHashMap<Entity, int>(MinimumCapacity(sources.Length), Allocator.Temp);
+        using var query = EntityManager.CreateEntityQuery(
+            ComponentType.ReadOnly<GraphCreateRequest>(),
+            ComponentType.ReadOnly<TEdgeTag>());
+        using var requests = query.ToEntityArray(Unity.Collections.Allocator.Temp);
 
-        for (int i = 0; i < sources.Length; i++)
+        for (int i = 0; i < requests.Length; i++)
         {
-            var source = sources[i];
+            var request = EntityManager.GetComponentData<GraphCreateRequest>(requests[i]);
 
-            if (EntityLifecycle.CanUse(EntityManager, source))
-            {
-                sourceToIndex.TryAdd(source, i);
-            }
-        }
-
-        return sourceToIndex;
-    }
-
-    private bool HasMissingMerge(
-        NativeArray<Entity> edges,
-        NativeArray<Entity> bodies,
-        NativeHashMap<Entity, int> sourceToIndex)
-    {
-        for (int i = 0; i < edges.Length; i++)
-        {
-            var edge = edges[i];
-
-            if (!IsAvailableScopeEdge(edge))
-            {
-                continue;
-            }
-
-            var graphEdge = EntityManager.GetComponentData<GraphEdge>(edge);
-
-            if (!sourceToIndex.ContainsKey(graphEdge.A)
-                || !sourceToIndex.ContainsKey(graphEdge.B))
-            {
-                continue;
-            }
-
-            if (FindAvailableBodyContaining(bodies, graphEdge.A) != FindAvailableBodyContaining(bodies, graphEdge.B))
+            if (request.A != request.B
+                && EntityLifecycle.CanUse(EntityManager, request.A)
+                && EntityLifecycle.CanUse(EntityManager, request.B))
             {
                 return true;
             }
@@ -98,29 +56,21 @@ public abstract partial class ScopedBodyGraphDirtySystem<TScope, TEdgeTag> : Sys
         return false;
     }
 
-    private bool HasStaleMultiMemberBody(
-        NativeArray<Entity> bodies,
-        NativeArray<Entity> edges,
-        NativeHashMap<Entity, int> sourceToIndex)
+    private bool HasRetagRequestChange()
     {
-        for (int i = 0; i < bodies.Length; i++)
+        using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<GraphRetagRequest>());
+        using var requests = query.ToEntityArray(Unity.Collections.Allocator.Temp);
+
+        for (int i = 0; i < requests.Length; i++)
         {
-            var body = bodies[i];
+            var requestEntity = requests[i];
+            var request = EntityManager.GetComponentData<GraphRetagRequest>(requestEntity);
+            var hadScopeTag = EntityLifecycle.CanUse(EntityManager, request.Edge)
+                && EntityManager.HasComponent<GraphEdge>(request.Edge)
+                && EntityManager.HasComponent<TEdgeTag>(request.Edge);
+            var willHaveScopeTag = EntityManager.HasComponent<TEdgeTag>(requestEntity);
 
-            if (!EntityLifecycle.CanUse(EntityManager, body)
-                || !EntityManager.HasBuffer<BodyMember>(body))
-            {
-                continue;
-            }
-
-            var buffer = EntityManager.GetBuffer<BodyMember>(body);
-
-            if (buffer.Length <= 1)
-            {
-                continue;
-            }
-
-            if (!MembersAreConnectedByScopeEdges(buffer, edges, sourceToIndex))
+            if (hadScopeTag != willHaveScopeTag)
             {
                 return true;
             }
@@ -129,124 +79,24 @@ public abstract partial class ScopedBodyGraphDirtySystem<TScope, TEdgeTag> : Sys
         return false;
     }
 
-    private bool MembersAreConnectedByScopeEdges(
-        DynamicBuffer<BodyMember> members,
-        NativeArray<Entity> edges,
-        NativeHashMap<Entity, int> sourceToIndex)
+    private bool HasDestroyRequestChange()
     {
-        var parents = new NativeArray<int>(members.Length, Allocator.Temp);
-        var memberToLocalIndex = new NativeHashMap<Entity, int>(MinimumCapacity(members.Length), Allocator.Temp);
+        using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<GraphDestroyRequest>());
+        using var requests = query.ToEntityArray(Unity.Collections.Allocator.Temp);
 
-        for (int i = 0; i < members.Length; i++)
+        for (int i = 0; i < requests.Length; i++)
         {
-            parents[i] = i;
-            var member = members[i].Member;
+            var request = EntityManager.GetComponentData<GraphDestroyRequest>(requests[i]);
 
-            if (!EntityLifecycle.CanUse(EntityManager, member)
-                || !sourceToIndex.ContainsKey(member))
+            if (EntityManager.Exists(request.Edge)
+                && EntityManager.HasComponent<GraphEdge>(request.Edge)
+                && EntityManager.HasComponent<TEdgeTag>(request.Edge))
             {
-                memberToLocalIndex.Dispose();
-                parents.Dispose();
-                return false;
-            }
-
-            memberToLocalIndex.TryAdd(member, i);
-        }
-
-        for (int i = 0; i < edges.Length; i++)
-        {
-            var edge = edges[i];
-
-            if (!IsAvailableScopeEdge(edge))
-            {
-                continue;
-            }
-
-            var graphEdge = EntityManager.GetComponentData<GraphEdge>(edge);
-
-            if (memberToLocalIndex.TryGetValue(graphEdge.A, out var aIndex)
-                && memberToLocalIndex.TryGetValue(graphEdge.B, out var bIndex))
-            {
-                Union(parents, aIndex, bIndex);
+                return true;
             }
         }
 
-        var root = FindRoot(parents, 0);
-
-        for (int i = 1; i < parents.Length; i++)
-        {
-            if (FindRoot(parents, i) != root)
-            {
-                memberToLocalIndex.Dispose();
-                parents.Dispose();
-                return false;
-            }
-        }
-
-        memberToLocalIndex.Dispose();
-        parents.Dispose();
-        return true;
-    }
-
-    private Entity FindAvailableBodyContaining(NativeArray<Entity> bodies, Entity member)
-    {
-        for (int i = 0; i < bodies.Length; i++)
-        {
-            var body = bodies[i];
-
-            if (!EntityLifecycle.CanUse(EntityManager, body)
-                || !EntityManager.HasBuffer<BodyMember>(body))
-            {
-                continue;
-            }
-
-            var buffer = EntityManager.GetBuffer<BodyMember>(body);
-
-            for (int j = 0; j < buffer.Length; j++)
-            {
-                if (buffer[j].Member == member)
-                {
-                    return body;
-                }
-            }
-        }
-
-        return Entity.Null;
-    }
-
-    private bool IsAvailableScopeEdge(Entity edge)
-    {
-        if (!EntityLifecycle.CanUse(EntityManager, edge)
-            || !EntityManager.HasComponent<GraphEdge>(edge)
-            || !EntityManager.HasComponent<TEdgeTag>(edge))
-        {
-            return false;
-        }
-
-        var graphEdge = EntityManager.GetComponentData<GraphEdge>(edge);
-        return EntityLifecycle.CanUse(EntityManager, graphEdge.A)
-            && EntityLifecycle.CanUse(EntityManager, graphEdge.B);
-    }
-
-    private int FindRoot(NativeArray<int> parents, int index)
-    {
-        while (parents[index] != index)
-        {
-            index = parents[index];
-        }
-
-        return index;
-    }
-
-    private void Union(NativeArray<int> parents, int a, int b)
-    {
-        var rootA = FindRoot(parents, a);
-        var rootB = FindRoot(parents, b);
-
-        if (rootA != rootB)
-        {
-            parents[rootB] = rootA;
-        }
+        return false;
     }
 
     private void MarkBodyDirty()
@@ -260,10 +110,5 @@ public abstract partial class ScopedBodyGraphDirtySystem<TScope, TEdgeTag> : Sys
         }
 
         query.Dispose();
-    }
-
-    private int MinimumCapacity(int length)
-    {
-        return length > 0 ? length : 1;
     }
 }

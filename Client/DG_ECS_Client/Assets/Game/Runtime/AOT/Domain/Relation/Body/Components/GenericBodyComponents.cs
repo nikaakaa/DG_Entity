@@ -15,6 +15,11 @@ public struct BodyDirtyTag<TScope> : IComponentData
 {
 }
 
+public struct BodyMemberOwnerIndexDirtyTag<TScope> : IComponentData
+    where TScope : unmanaged, IComponentData
+{
+}
+
 public struct BodyMemberOwner<TScope> : IComponentData
     where TScope : unmanaged, IComponentData
 {

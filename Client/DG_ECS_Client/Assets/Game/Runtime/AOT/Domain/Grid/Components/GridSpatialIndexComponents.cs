@@ -89,6 +89,43 @@ public struct GridSpatialIndexState : IComponentData
     public int CellCount;
 }
 
+public struct GridSpatialIndexDirtyTag : IComponentData
+{
+}
+
+public struct GridSpatialIndexInputFingerprint : IComponentData
+{
+    public ulong Hash;
+    public int Count;
+}
+
+public static class GridSpatialIndexDirty
+{
+    public static void Mark(EntityManager entityManager)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(GridSpatialIndexDirtyTag));
+
+        if (!query.IsEmptyIgnoreFilter)
+        {
+            return;
+        }
+
+        var entity = entityManager.CreateEntity();
+        entityManager.AddComponentData(entity, new GridSpatialIndexDirtyTag());
+    }
+
+    public static void Clear(EntityManager entityManager)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(GridSpatialIndexDirtyTag));
+        using var entities = query.ToEntityArray(Unity.Collections.Allocator.Temp);
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            entityManager.DestroyEntity(entities[i]);
+        }
+    }
+}
+
 public static class GridSpatialIndexKeys
 {
     public const int DefaultChunkSize = 32;

@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -29,14 +29,15 @@ public sealed class BehaviorRequestLifecycleTests
         world.Dispose();
     }
 
-    [TestCase(BehaviorRequestTerminalReason.ResolverFailed)]
-    [TestCase(BehaviorRequestTerminalReason.ClaimFailed)]
-    [TestCase(BehaviorRequestTerminalReason.ArbitrationFailed)]
-    public void BehaviorRequestLifecycle_TerminalFailureEmitsFinalResult(BehaviorRequestTerminalReason reason)
+    [TestCase(1u)]
+    [TestCase(2u)]
+    [TestCase(3u)]
+    public void BehaviorRequestLifecycle_TerminalFailureEmitsFinalResult(uint reasonValue)
     {
+        var reason = new BehaviorResultReasonId { Value = reasonValue };
         var request = CreateTerminalRequest(
             CreateRequestId(1),
-            BehaviorResultKind.Rejected,
+            BehaviorResultClasses.Rejected,
             reason,
             createdTick: 1);
         SetTick(2, TickPipelineFlags.BehaviorVm);
@@ -46,8 +47,8 @@ public sealed class BehaviorRequestLifecycleTests
         var result = GetSingleBehaviorResult();
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
         Assert.That(result.RequestId.LocalSequence, Is.EqualTo(1));
-        Assert.That(result.Kind, Is.EqualTo(BehaviorResultKind.Rejected));
-        Assert.That(result.ReasonId, Is.EqualTo((uint)reason));
+        Assert.That(result.ClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(result.ReasonId, Is.EqualTo(reason));
         Assert.That(result.Reason.ToString(), Is.EqualTo(reason.ToString()));
         Assert.That(result.ReadyTick, Is.EqualTo(2));
         Assert.That(terminal.ResultEmitted, Is.EqualTo((byte)1));
@@ -58,14 +59,14 @@ public sealed class BehaviorRequestLifecycleTests
     {
         CreateTerminalRequest(
             CreateRequestId(2),
-            BehaviorResultKind.Failed,
-            BehaviorRequestTerminalReason.CommitFailed,
+            BehaviorResultClasses.Failed,
+            BehaviorResultReasons.CommitFailed,
             createdTick: 1);
         SetTick(2, TickPipelineFlags.BehaviorVm);
 
         lifecycleSystem.Update();
 
-        Assert.That(GetSingleBehaviorResult().Kind, Is.EqualTo(BehaviorResultKind.Failed));
+        Assert.That(GetSingleBehaviorResult().ClassId, Is.EqualTo(BehaviorResultClasses.Failed));
     }
 
     [Test]
@@ -74,16 +75,16 @@ public sealed class BehaviorRequestLifecycleTests
         var requestId = CreateRequestId(3);
         var request = CreateTerminalRequest(
             requestId,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1);
-        CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 1, readyTick: 1);
+        CreateResult(requestId, BehaviorResultClasses.Succeeded, createdTick: 1, readyTick: 1);
         SetTick(2, TickPipelineFlags.BehaviorVm);
 
         lifecycleSystem.Update();
 
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(1));
-        Assert.That(GetSingleBehaviorResult().Kind, Is.EqualTo(BehaviorResultKind.Succeeded));
+        Assert.That(GetSingleBehaviorResult().ClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
         Assert.That(Count<BehaviorRequestLifecycleConflict>(), Is.EqualTo(1));
         Assert.That(Count<BehaviorResultClosed>(), Is.EqualTo(1));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultEmitted, Is.EqualTo((byte)0));
@@ -95,17 +96,17 @@ public sealed class BehaviorRequestLifecycleTests
         var requestId = CreateRequestId(30);
         CreateTerminalRequest(
             requestId,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1);
-        CreateResult(requestId, BehaviorResultKind.Rejected, 1, 1, "ResolverFailed", (uint)BehaviorRequestTerminalReason.ResolverFailed);
+        CreateResult(requestId, BehaviorResultClasses.Rejected, 1, 1, "ResolverFailed", BehaviorResultReasons.ResolverFailed);
         SetTick(2, TickPipelineFlags.BehaviorVm);
 
         lifecycleSystem.Update();
 
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(1));
         Assert.That(Count<BehaviorRequestLifecycleConflict>(), Is.EqualTo(0));
-        Assert.That(GetSingleBehaviorResult().Kind, Is.EqualTo(BehaviorResultKind.Rejected));
+        Assert.That(GetSingleBehaviorResult().ClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
     }
 
     [Test]
@@ -115,8 +116,8 @@ public sealed class BehaviorRequestLifecycleTests
         var runtime = CreateWaitingRuntime(requestId);
         var request = CreateTerminalRequest(
             requestId,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1);
         SetTick(2, TickPipelineFlags.BehaviorVm | TickPipelineFlags.Cleanup);
 
@@ -142,7 +143,7 @@ public sealed class BehaviorRequestLifecycleTests
     {
         var requestId = CreateRequestId(5);
         var runtime = CreateWaitingRuntime(requestId);
-        CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 1, readyTick: 1);
+        CreateResult(requestId, BehaviorResultClasses.Succeeded, createdTick: 1, readyTick: 1);
         SetTick(2, TickPipelineFlags.BehaviorVm | TickPipelineFlags.Cleanup);
 
         resultSystem.Update();
@@ -157,7 +158,7 @@ public sealed class BehaviorRequestLifecycleTests
     public void BehaviorRequestLifecycle_CleanupClosesOrphanReadyResult()
     {
         var requestId = CreateRequestId(50);
-        CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 1, readyTick: 1);
+        CreateResult(requestId, BehaviorResultClasses.Succeeded, createdTick: 1, readyTick: 1);
         SetTick(2, TickPipelineFlags.Cleanup);
 
         retirementSystem.Update();
@@ -170,7 +171,7 @@ public sealed class BehaviorRequestLifecycleTests
     {
         var requestId = CreateRequestId(51);
         CreateWaitingRuntime(requestId);
-        CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 1, readyTick: 1);
+        CreateResult(requestId, BehaviorResultClasses.Succeeded, createdTick: 1, readyTick: 1);
         SetTick(2, TickPipelineFlags.Cleanup);
 
         retirementSystem.Update();
@@ -183,7 +184,7 @@ public sealed class BehaviorRequestLifecycleTests
     public void BehaviorRequestLifecycle_CleanupKeepsNotReadyOrphanResult()
     {
         var requestId = CreateRequestId(52);
-        CreateResult(requestId, BehaviorResultKind.Succeeded, createdTick: 2, readyTick: 3);
+        CreateResult(requestId, BehaviorResultClasses.Succeeded, createdTick: 2, readyTick: 3);
         SetTick(2, TickPipelineFlags.Cleanup);
 
         retirementSystem.Update();
@@ -197,7 +198,7 @@ public sealed class BehaviorRequestLifecycleTests
     {
         var requestId = CreateRequestId(53);
         CreateRuntime(requestId, BehaviorRuntimeState.Failed);
-        CreateResult(requestId, BehaviorResultKind.Failed, createdTick: 1, readyTick: 1);
+        CreateResult(requestId, BehaviorResultClasses.Failed, createdTick: 1, readyTick: 1);
         SetTick(2, TickPipelineFlags.Cleanup);
         var resultEntity = GetSingleEntity<BehaviorResult>();
         var result = entityManager.GetComponentData<BehaviorResult>(resultEntity);
@@ -223,8 +224,8 @@ public sealed class BehaviorRequestLifecycleTests
     {
         CreateTerminalRequest(
             CreateRequestId(6),
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1);
         SetTick(2, TickPipelineFlags.Cleanup);
 
@@ -249,8 +250,8 @@ public sealed class BehaviorRequestLifecycleTests
         var requestId = CreateRequestId(7);
         var request = CreateTerminalRequest(
             requestId,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1);
         CreateWaitingRuntime(requestId);
         SetTick(2, TickPipelineFlags.BehaviorVm | TickPipelineFlags.Cleanup);
@@ -276,10 +277,10 @@ public sealed class BehaviorRequestLifecycleTests
         var requestId = CreateRequestId(8);
         var request = CreateTerminalRequest(
             requestId,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1);
-        CreateResult(requestId, BehaviorResultKind.Rejected, createdTick: 1, readyTick: 1, reason: "ResolverFailed");
+        CreateResult(requestId, BehaviorResultClasses.Rejected, createdTick: 1, readyTick: 1, reason: "ResolverFailed");
         entityManager.AddComponentData(GetSingleEntity<BehaviorResult>(), new BehaviorResultClosed
         {
             Reason = BehaviorResultCloseReason.RuntimeMissing,
@@ -301,8 +302,8 @@ public sealed class BehaviorRequestLifecycleTests
     {
         CreateTerminalRequest(
             CreateRequestId(9),
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1,
             detail: "MissingTarget");
         SetTick(2, TickPipelineFlags.BehaviorVm);
@@ -318,10 +319,10 @@ public sealed class BehaviorRequestLifecycleTests
         var requestId = CreateRequestId(31);
         CreateTerminalRequest(
             requestId,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ResolverFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ResolverFailed,
             createdTick: 1);
-        CreateResult(requestId, BehaviorResultKind.Rejected, 1, 1, "ResolverFailed", (uint)BehaviorRequestTerminalReason.ClaimFailed);
+        CreateResult(requestId, BehaviorResultClasses.Rejected, 1, 1, "ResolverFailed", BehaviorResultReasons.ClaimFailed);
         SetTick(2, TickPipelineFlags.BehaviorVm);
 
         lifecycleSystem.Update();
@@ -331,8 +332,8 @@ public sealed class BehaviorRequestLifecycleTests
 
     private Entity CreateTerminalRequest(
         BehaviorRequestId requestId,
-        BehaviorResultKind resultKind,
-        BehaviorRequestTerminalReason reason,
+        BehaviorResultClassId ResultClassId,
+        BehaviorResultReasonId reason,
         uint createdTick,
         string detail = "")
     {
@@ -352,8 +353,8 @@ public sealed class BehaviorRequestLifecycleTests
         });
         entityManager.AddComponentData(request, new BehaviorRequestTerminal
         {
-            ResultKind = resultKind,
-            Reason = reason,
+            ResultClassId = ResultClassId,
+            ReasonId = reason,
             Detail = new FixedString64Bytes(detail),
             ResultEmitted = 0,
             TerminalTick = createdTick
@@ -390,34 +391,34 @@ public sealed class BehaviorRequestLifecycleTests
         return runtime;
     }
 
-    private void CreateResult(BehaviorRequestId requestId, BehaviorResultKind kind, uint createdTick, uint readyTick)
+    private void CreateResult(BehaviorRequestId requestId, BehaviorResultClassId kind, uint createdTick, uint readyTick)
     {
         CreateResult(requestId, kind, createdTick, readyTick, kind.ToString());
     }
 
     private void CreateResult(
         BehaviorRequestId requestId,
-        BehaviorResultKind kind,
+        BehaviorResultClassId kind,
         uint createdTick,
         uint readyTick,
         string reason)
     {
-        CreateResult(requestId, kind, createdTick, readyTick, reason, 0);
+        CreateResult(requestId, kind, createdTick, readyTick, reason, BehaviorResultReasons.None);
     }
 
     private void CreateResult(
         BehaviorRequestId requestId,
-        BehaviorResultKind kind,
+        BehaviorResultClassId kind,
         uint createdTick,
         uint readyTick,
         string reason,
-        uint reasonId)
+        BehaviorResultReasonId reasonId)
     {
         var result = entityManager.CreateEntity();
         entityManager.AddComponentData(result, new BehaviorResult
         {
             RequestId = requestId,
-            Kind = kind,
+            ClassId = kind,
             ReasonId = reasonId,
             Reason = new FixedString64Bytes(reason),
             CreatedTick = createdTick,

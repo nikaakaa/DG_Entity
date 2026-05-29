@@ -58,3 +58,12 @@ docs/Goal/Infrastructure/math-utility-goal.md
 docs/Goal/Service/Gameplay/gameplay-pipeline-contract-goal.md
 docs/Goal/Service/Gameplay/Effect/gameplay-effect-goal.md
 ```
+
+当前 Behavior Service 目标：
+
+```text
+docs/Goal/Service/Behavior/behavior-vm-runtime-goal.md
+docs/Goal/Service/Behavior/behavior-vm-arbitration-goal.md
+docs/Goal/Service/Behavior/behavior-pipeline-static-config-goal.md
+docs/Goal/Service/Behavior/move-push-business-goal.md
+```

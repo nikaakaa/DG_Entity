@@ -4,7 +4,7 @@
 
 Grid 是 Domain 层的 2D 离散空间模块。
 
-当前已经实现基础 Grid 事实组件与 `GridSpatialIndexBuildSystem`。GridSpatialIndex 从 `GridPosition + GridPresenceTag` 收集 job-ready build input，再由纯数据 builder 批量重建 cell / chunk 查询视图，并提供同 cell occupant、blocker、summary 和 chunk occupant 查询。
+当前已经实现基础 Grid 事实组件与 `GridSpatialIndexBuildSystem`。GridSpatialIndex 从 `GridPosition + GridPresenceTag` 收集 job-ready build input，并用 `GridSpatialIndexInputFingerprint` / `GridSpatialIndexDirtyTag` 判断快照是否失效；只有输入变化或显式 dirty 时，才由纯数据 builder 批量重建 cell / chunk 查询视图，并提供同 cell occupant、blocker、summary 和 chunk occupant 查询。
 
 GridSpatialIndex 是可丢弃、可重建的派生快照，不是权威空间事实。权威位置仍只在 entity 的 `GridPosition` 上，Commit 或具体规则系统才允许写运动结果。
 
@@ -29,7 +29,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GridSpatialIndexTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior 显式 claim mapper 可读取 member 当前 GridPosition 生成 CurrentGridCell 候选；默认 claim candidate 不再从 resolver output 自动生成格子资源锁，后续行为后果求解读取 GridSpatialIndex 判断目标 cell 的 blocker、effect 和 terrain provider。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照，判断 CanMove、BlockedByObstacle、BlockedByPushable 或 Invalid。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 只写权威 GridPosition，不写 GridSpatialIndex；提交后的空间查询变化依赖 GridSpatialIndexBuildSystem 在后续 TickEnd 授权阶段重建快照。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 只读 endpoint GridPosition 判断曼哈顿 rope distance，最终 GridPosition 写入仍由 Movement plan / Commit 完成。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 只写权威 GridPosition，不写 GridSpatialIndex；提交成功后只标记 GridSpatialIndexDirtyTag，提交后的空间查询变化依赖下一次授权的 GridSpatialIndexBuildSystem 重建快照。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push consequence resolve 读取 GridSpatialIndex blocker 快照判断空格、不可推动 blocker 和 PushableTag blocker；downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug spawn 只创建最小 `GridPosition + GridPresenceTag + StableEntityId` 调试 entity，后续索引和表现仍走现有 Grid / Presentation 链路。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 读取和写入 Development-only debug fixture 的 `GridPosition + GridPresenceTag`，GridSpatialIndex 仍是派生快照，不作为编辑器权威缓存。
@@ -50,20 +51,23 @@ GridCellSummary
 GridSpatialIndexBuildInput
 GridSpatialIndexBuildResult
 GridSpatialIndexState
+GridSpatialIndexDirtyTag
+GridSpatialIndexInputFingerprint
 GridSpatialIndexKeys
 ```
 
 `GridPresenceTag` 当前语义是“参与空间查询”，不是“占用”。本 change 不新增 `GridQueryableTag`，也不做 rename；后续如需改名必须单独走 OpenSpec。
 
-`GridCellKey` / `GridChunkKey` 只是索引 key，不是 ECS 权威事实组件。当前只有 `GridSpatialIndexState` 作为 state entity，记录 `ChunkSize`、`Version`、`OccupantCount` 和 `CellCount`。
+`GridCellKey` / `GridChunkKey` 只是索引 key，不是 ECS 权威事实组件。`GridSpatialIndexState` 作为 state entity，记录 `ChunkSize`、`Version`、`OccupantCount` 和 `CellCount`。`GridSpatialIndexInputFingerprint` 记录上一版已发布快照的输入指纹，`GridSpatialIndexDirtyTag` 是派生索引失效标记；它们都不是位置权威来源。
 
 ## 当前系统
 
 ```text
 GridSpatialIndexBuildSystem
--> TickEndSystemGroup
+-> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> TickPipelineEvent.Flags 包含 ActiveGameplay / Commit / Cleanup 时全量 rebuild
+-> TickPipelineEvent.Flags 包含 ActiveGameplay / Commit / Cleanup 时检查输入 fingerprint / dirty tag
+-> 只有输入变化或 dirty tag 存在时才全量 rebuild
 ```
 
 当前保留全量 rebuild，但已经拆出 job-ready 数据边界：
@@ -96,9 +100,12 @@ TickPipelineEvent 授权
 -> 缺少 GridLayer 时使用 layer 0
 -> 读取 GridBlockerTag 生成 blocker flag
 -> 收集 GridSpatialIndexBuildInput
+-> 按 entity identity / GridPosition / GridLayer / StableEntityId / GridBlockerTag / ChunkSize 计算输入 fingerprint
+-> 如果 fingerprint 未变化且没有 GridSpatialIndexDirtyTag，保留旧快照并不增加 Version
 -> GridSpatialIndexBuildJob 调用 GridSpatialIndexBuilder 计算 cell key / chunk key / local cell
 -> builder 写入 cell occupants、chunk occupants 和 cell summary
 -> 更新 GridSpatialIndexState.Version / OccupantCount / CellCount
+-> 更新 GridSpatialIndexInputFingerprint 并清除 GridSpatialIndexDirtyTag
 ```
 
 Build system 只负责 ECS fact collect 与 state publish。`GridSpatialIndexBuildJob` / `GridSpatialIndexBuilder` 只消费 unmanaged input 与 Native 容器，不访问 `EntityManager`，不读取或写入 `GridPosition` / `GridPresenceTag` / `GridBlockerTag` / `GridLayer` / `StableEntityId` 等 ECS 事实组件。
@@ -163,11 +170,12 @@ GridSpatialIndex 是 tick 快照：
 -> Behavior Consequence Resolve 读取 blocker 快照生成非权威 GridDisplacement effect
 -> Behavior Consequence Resolve 同时生成 WriteGridPosition / OccupyGridCell / MoveTarget conflict key
 -> Behavior Commit v0 通过 accepted BehaviorConsequencePlan / BehaviorGridDisplacementEffect 统一写 GridPosition
--> TickEnd 授权阶段重建索引
+-> 成功 Commit 标记 GridSpatialIndexDirtyTag
+-> 下一次授权的 GridSpatialIndexBuildSystem 更新重建索引
 -> 查询才反映新 GridPosition
 ```
 
-当前没有物理双缓冲。第一版通过阶段隔离和显式 rebuild 保持快照语义；后续如需同 tick 新旧索引共存，可单独设计 `ReadIndex / WriteIndex / Swap`。
+当前没有物理双缓冲，也没有 post-commit 空间索引阶段。第一版通过阶段隔离、fingerprint 和 dirty gate 保持快照语义；后续如需同 tick commit 后立刻发布新空间索引，必须单独设计系统顺序或 `ReadIndex / WriteIndex / Swap`。
 
 ## 地形边界
 
@@ -215,12 +223,16 @@ chunk 当前只是索引 key，后续可以成为 terrain / AOI / dirty / snapsh
 2. 后续扩展 push / rebound / terrain rule 时继续读取 GridSpatialIndex 查询目标 cell blocker / effect / terrain provider，但不能把 GridSpatialIndex 作为写入入口。
 3. 如需 dirty chunk 增量 rebuild，单独 OpenSpec 设计状态与失效边界。
 4. 如需把 GridPresenceTag 重命名为 GridQueryableTag，单独 OpenSpec 做命名迁移。
+5. 如需 Commit 后同 tick 刷新空间索引，单独 OpenSpec 设计 post-commit 派生快照阶段。
 ```
 
 ## 测试清单
 
 ```text
 GridSpatialIndex_GetEntitiesAtCellReturnsOnlyMatchingCell
+GridSpatialIndex_ActiveGameplayWithoutInputChangeDoesNotIncrementVersion
+GridSpatialIndex_CommitWithoutInputChangeDoesNotIncrementVersion
+GridSpatialIndex_CleanupWithoutInputChangeDoesNotIncrementVersion
 GridSpatialIndex_DoesNotIncludeNonPresenceEntity
 GridSpatialIndex_DoesNotIncludePendingDestroyEntity
 GridSpatialIndex_BlockerRequiresPresenceEntity
@@ -231,6 +243,12 @@ GridSpatialIndex_MissingGridLayerUsesZero
 GridSpatialIndex_NegativeCellUsesFloorDivChunk
 GridSpatialIndex_GetEntitiesInChunkReturnsChunkOccupants
 GridSpatialIndex_HasAnyBlockerUsesCellSummary
+GridSpatialIndex_PositionChangeIncrementsVersionAndMovesRecord
+GridSpatialIndex_PresenceChangeIncrementsVersion
+GridSpatialIndex_BlockerChangeIncrementsVersionAndUpdatesSummary
+GridSpatialIndex_LayerAndStableIdChangeIncrementVersionAndUpdateOrdering
+GridSpatialIndex_CleanupPendingDestroyIncrementsVersionAndExcludesEntity
+GridSpatialIndex_ExplicitDirtyRebuildsAndClearsDirty
 GridSpatialIndex_CellSummaryCountsOccupantsAndBlockers
 GridSpatialIndex_RebuildProducesTickSnapshot
 GridSpatialIndex_SmallThenLargeRebuildKeepsAllRecords
@@ -254,6 +272,7 @@ BehaviorConsequencePlan_OwnOldCellDoesNotBlockRigidDisplacement
 4. 打开包含 ActiveGameplay 或 Cleanup 的 TickPipelineEvent，运行 GridSpatialIndexBuildSystem。
 5. 按 cell 查询，确认三者都能被返回。
 6. 查询 blocker，确认只有角色阻挡。
-7. 修改角色 GridPosition 后，在索引重建前确认旧快照不变。
-8. 再次运行 GridSpatialIndexBuildSystem 后，确认新 cell 能查询到角色。
+7. 不改变任何 Grid 输入，再次运行 GridSpatialIndexBuildSystem，确认 GridSpatialIndexState.Version 不增加。
+8. 修改角色 GridPosition 后，在索引重建前确认旧快照不变。
+9. 再次运行 GridSpatialIndexBuildSystem 后，确认新 cell 能查询到角色。
 ```

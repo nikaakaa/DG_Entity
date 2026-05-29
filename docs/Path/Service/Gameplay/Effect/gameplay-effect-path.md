@@ -47,6 +47,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayEffectTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 GE 作为当前 Gameplay State / State View 落地路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime 只把 GE 视为并列 Service/Gameplay 权威状态；后续 Behavior 可以申请 apply request 或读取派生视图，但不拥有 active effect 生命周期。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement 后续如需 Rooted / PushWeight 等 GE 派生参数，只能读取 GE 派生视图或经过批准的 typed producer，不复用 Movement Reducer 作为 GE aggregator。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 可通过只读 capability query 读取 `Ropeable` 或 movement lock 这类 GE 派生 tag view；GE 不遍历 rope graph、不计算距离约束、不写 movement contribution。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前不消费 GE；后续 MovementPermission / PushWeight 只能读取 GE 派生视图，不建立第二套 movement path。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 GE 调试入口只创建 GameplayEffectApplyRequest，layout 通过 `ActiveGameplayEffect` 反查 target 当前 active 的 `SpecId` 列表重建 `ActiveSpecIds`，不再把 `OwnedGameplayTag` 作为 layout 真相；inspection 仍只读 `OwnedGameplayTag` 做 port 标签展示。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 只读 `OwnedGameplayTag` 派生视图，并通过 `GameplayTagViewQuery` 做精确 tag 查询后提交 Relation Protocol input。
@@ -104,6 +105,8 @@ GameplayEffectApplyRequest
 ```
 
 无 `ActiveGameplay` flag 时，apply request 保留。missing spec 或 unavailable target 会在 ActiveGameplay 授权 tick 中 deterministic 消费，但不创建 active effect 或派生视图。
+
+GE / port 诊断日志默认关闭，`GameplayEffectApplySystem` 不在普通 tick 或每个 apply request 上写 Console；需要排查 Runtime World Editor 的 GE 调试入口时，才显式启用 `GameplayPortDiagnostics.Enabled`。
 
 Duration：
 
@@ -197,7 +200,7 @@ Presentation cue / view
 static registry 是临时 provider，还没有 Luban 配置源。
 active effect 清理当前只发 DestroyRequest，真实销毁仍等待 Cleanup 授权 tick。
 view rebuild 当前按 dirty target 全量扫描 active effects，尚未做增量索引。
-OwnedGameplayTag / GameplayModifierAggregate 目前由 Gameplay RigidBody / HealthBody relation adapter 消费 body source 与 port tag；Movement 通过 MovementCapabilityQuery 读取 `Movement.Pushable` 与 `Movement.TranslationLocked`。Presentation 仍只做只读 inspection。
+OwnedGameplayTag / GameplayModifierAggregate 目前由 Gameplay RigidBody / HealthBody relation adapter 消费 body source 与 port tag；Movement 通过 MovementCapabilityQuery 读取 `Movement.Pushable` 与 `Movement.TranslationLocked`。RopeConstraint 通过 RopeConstraintCapabilityQuery 读取 `Ropeable` 兼容 tag / GE tag view 与 movement translation lock，但 rope 求解仍属于 Behavior / Movement module。Presentation 仍只做只读 inspection。
 没有 stack / refresh / replace / immunity / dispel query。
 没有 Attribute base/current、damage、heal、cost、cooldown。
 没有 periodic / triggered executor，GE 不会自动创建 BehaviorRequest。

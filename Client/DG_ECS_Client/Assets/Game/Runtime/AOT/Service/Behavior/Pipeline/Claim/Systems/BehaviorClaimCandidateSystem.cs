@@ -1,4 +1,4 @@
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 
 [UpdateInGroup(typeof(BehaviorClaimCandidateBuildSystemGroup))]
@@ -92,8 +92,8 @@ public partial class BehaviorClaimCandidateSystem : SystemBase
             tick,
             BehaviorTraceStage.ClaimCandidate,
             BehaviorTraceKind.Failed,
-            BehaviorResultKind.Rejected,
-            BehaviorRequestTerminalReason.ClaimFailed,
+            BehaviorResultClasses.Rejected,
+            BehaviorResultReasons.ClaimFailed,
             new FixedString64Bytes("NoClaimCandidate"));
     }
 
