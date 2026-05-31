@@ -144,7 +144,43 @@ public partial class PresentationMaterializationSystem : SystemBase
             }
 
             SetRelationState(presentation, view);
+            SetRopeRelationStateIfPresent(presentation, view.SourceEdge);
         }
+    }
+
+    private void SetRopeRelationStateIfPresent(Entity presentation, Entity sourceEdge)
+    {
+        if (!EntityManager.HasComponent<BehaviorPresentationRopeRelationView>(sourceEdge))
+        {
+            if (EntityManager.HasComponent<PresentationRopeRelationState>(presentation))
+            {
+                EntityManager.RemoveComponent<PresentationRopeRelationState>(presentation);
+            }
+
+            return;
+        }
+
+        var view = EntityManager.GetComponentData<BehaviorPresentationRopeRelationView>(sourceEdge);
+        var state = new PresentationRopeRelationState
+        {
+            SourceEdge = view.SourceEdge,
+            A = view.A,
+            B = view.B,
+            DefinitionId = view.DefinitionId,
+            RestLengthCells = view.RestLengthCells,
+            MaxLengthCells = view.MaxLengthCells,
+            CurrentLengthCells = view.CurrentLengthCells,
+            VisualStyleId = view.VisualStyleId,
+            Tick = view.Tick
+        };
+
+        if (EntityManager.HasComponent<PresentationRopeRelationState>(presentation))
+        {
+            EntityManager.SetComponentData(presentation, state);
+            return;
+        }
+
+        EntityManager.AddComponentData(presentation, state);
     }
 
     private void MaterializeBodyDebug<TScope>(

@@ -2,7 +2,6 @@ using Unity.Entities;
 
 [UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
 [UpdateAfter(typeof(GraphLifecycleSystem))]
-[UpdateBefore(typeof(RigidBodyDirtyFromDestroySystem))]
 public partial class RigidBodySourceDirtySystem : ScopedBodySourceDirtySystem<RigidBodyScopeTag>
 {
 }
@@ -10,21 +9,19 @@ public partial class RigidBodySourceDirtySystem : ScopedBodySourceDirtySystem<Ri
 [UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
 [UpdateAfter(typeof(RigidBodySourceCommandSystem))]
 [UpdateBefore(typeof(GraphLifecycleSystem))]
-[UpdateBefore(typeof(RigidBodyDirtyFromDestroySystem))]
 public partial class RigidBodyGraphDirtySystem : ScopedBodyGraphDirtySystem<RigidBodyScopeTag, HardEdgeTag>
 {
 }
 
-[UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
-[UpdateAfter(typeof(RigidBodyGraphDirtySystem))]
-[UpdateBefore(typeof(RigidBodyLifecycleSystem))]
+[UpdateInGroup(typeof(TickCommitSystemGroup))]
+[UpdateAfter(typeof(DeferredDestroySystem))]
 public partial class RigidBodyDirtyFromDestroySystem : ScopedBodyDirtyFromDestroySystem<RigidBodyScopeTag, HardEdgeTag>
 {
 }
 
 [UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
-[UpdateAfter(typeof(RigidBodyDirtyFromDestroySystem))]
 [UpdateAfter(typeof(RigidBodyGraphDirtySystem))]
+[UpdateAfter(typeof(GraphIncidentIndexBuildSystem))]
 [UpdateBefore(typeof(RigidBodyMemberOwnerIndexSystem))]
 public partial class RigidBodyLifecycleSystem : ScopedBodyLifecycleSystem<RigidBodyScopeTag, HardEdgeTag>
 {

@@ -6,8 +6,6 @@ using Unity.Mathematics;
 [UpdateBefore(typeof(BehaviorMovementContributionReducerSystem))]
 public partial class BehaviorRopeConstraintSystem : SystemBase
 {
-    private const int MaxPropagationIterations = 16;
-
     protected override void OnCreate()
     {
         RequireForUpdate<TickPipelineEvent>();
@@ -40,7 +38,6 @@ public partial class BehaviorRopeConstraintSystem : SystemBase
             endpointSnapshots.AsArray(),
             edgeSnapshots.AsArray(),
             tick,
-            MaxPropagationIterations,
             corrections,
             terminals);
         ApplyCorrections(corrections, tick);
@@ -115,11 +112,17 @@ public partial class BehaviorRopeConstraintSystem : SystemBase
             }
 
             var edge = EntityManager.GetComponentData<GraphEdge>(edgeEntity);
+            var definitionId = EntityManager.HasComponent<RopeEdgeDefinitionRef>(edgeEntity)
+                ? EntityManager.GetComponentData<RopeEdgeDefinitionRef>(edgeEntity).DefinitionId
+                : default;
+            var definition = BehaviorRopeDefinitionRegistry.Resolve(definitionId);
             edgeSnapshots.Add(new BehaviorRopeConstraintEdgeSnapshot
             {
                 Edge = edgeEntity,
                 A = edge.A,
-                B = edge.B
+                B = edge.B,
+                MaxLengthCells = definition.MaxLengthCells,
+                SolverBudget = definition.SolverBudget
             });
             AddEndpointSnapshot(edge.A, endpointSnapshots, capabilityQuery);
             AddEndpointSnapshot(edge.B, endpointSnapshots, capabilityQuery);
@@ -322,12 +325,13 @@ public static class BehaviorRopeConstraintDecider
         NativeArray<BehaviorRopeConstraintEndpointSnapshot> endpoints,
         NativeArray<BehaviorRopeConstraintEdgeSnapshot> edges,
         uint tick,
-        int maxIterations,
         NativeList<BehaviorRopeConstraintCorrectionOutput> corrections,
         NativeList<BehaviorRopeConstraintTerminalOutput> terminals)
     {
         corrections.Clear();
         terminals.Clear();
+
+        var maxIterations = ResolveSolverBudget(edges);
 
         if (inputs.Length == 0 || edges.Length == 0 || maxIterations <= 0)
         {
@@ -460,7 +464,7 @@ public static class BehaviorRopeConstraintDecider
             {
                 var passiveMovedCell = passiveEndpoint.Cell + passiveMovement.Direction;
 
-                if (Manhattan(activeMovedCell, passiveMovedCell) > 1)
+                if (Manhattan(activeMovedCell, passiveMovedCell) > ResolveMaxLength(edge))
                 {
                     AddTerminal(terminals, active, passiveEndpoint.Endpoint, BehaviorRopeConstraintTerminalDetail.IncompatibleActiveMovement);
                 }
@@ -468,12 +472,15 @@ public static class BehaviorRopeConstraintDecider
                 continue;
             }
 
-            if (Manhattan(activeMovedCell, passiveEndpoint.Cell) <= 1)
+            var maxLength = ResolveMaxLength(edge);
+
+            if (Manhattan(activeMovedCell, passiveEndpoint.Cell) <= maxLength)
             {
                 continue;
             }
 
             var correction = activeMovedCell - passiveEndpoint.Cell;
+            correction = ShortestCardinalCorrection(correction, maxLength);
 
             if (!TryNormalizeCardinal(correction, out var direction))
             {
@@ -757,5 +764,56 @@ public static class BehaviorRopeConstraintDecider
     private static int Manhattan(int2 a, int2 b)
     {
         return math.abs(a.x - b.x) + math.abs(a.y - b.y);
+    }
+
+    private static int ResolveMaxLength(BehaviorRopeConstraintEdgeSnapshot edge)
+    {
+        return edge.MaxLengthCells > 0 ? edge.MaxLengthCells : BehaviorRopeDefinitionRegistry.DefaultDefinition.MaxLengthCells;
+    }
+
+    private static int ResolveSolverBudget(NativeArray<BehaviorRopeConstraintEdgeSnapshot> edges)
+    {
+        var budget = int.MaxValue;
+
+        for (int i = 0; i < edges.Length; i++)
+        {
+            if (edges[i].SolverBudget > 0 && edges[i].SolverBudget < budget)
+            {
+                budget = edges[i].SolverBudget;
+            }
+        }
+
+        return budget == int.MaxValue ? BehaviorRopeDefinitionRegistry.DefaultDefinition.SolverBudget : budget;
+    }
+
+    private static int2 ShortestCardinalCorrection(int2 correction, int maxLength)
+    {
+        if (correction.x > maxLength)
+        {
+            correction.x -= maxLength;
+        }
+        else if (correction.x < -maxLength)
+        {
+            correction.x += maxLength;
+        }
+        else
+        {
+            correction.x = 0;
+        }
+
+        if (correction.y > maxLength)
+        {
+            correction.y -= maxLength;
+        }
+        else if (correction.y < -maxLength)
+        {
+            correction.y += maxLength;
+        }
+        else
+        {
+            correction.y = 0;
+        }
+
+        return correction;
     }
 }

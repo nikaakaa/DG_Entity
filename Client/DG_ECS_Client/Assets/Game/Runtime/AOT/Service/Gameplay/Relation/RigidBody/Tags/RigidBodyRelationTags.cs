@@ -89,6 +89,7 @@ public static class GameplayEffectMenuCatalog
     private static readonly GameplayEffectMenuEntry[] entries =
     {
         new GameplayEffectMenuEntry("BodySource", "Rigid", RigidBodyRelationEffectSpecIds.BodySourceRigid, RigidBodyRelationEffectSpecRegistration.Register),
+        new GameplayEffectMenuEntry("Capability", "Ropeable", RopeConstraintGameplayEffectSpecIds.Ropeable, null),
         new GameplayEffectMenuEntry("Port", "Right", GameplayPortEffectSpecIds.Right, PortEffectSpecRegistration.Register),
         new GameplayEffectMenuEntry("Port", "Down", GameplayPortEffectSpecIds.Down, PortEffectSpecRegistration.Register),
         new GameplayEffectMenuEntry("Port", "Left", GameplayPortEffectSpecIds.Left, PortEffectSpecRegistration.Register),

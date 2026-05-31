@@ -7,15 +7,25 @@ using Unity.Entities;
 public partial class GraphLifecycleSystem : SystemBase
 {
     private static readonly FixedString64Bytes GraphEdgeDestroyReason = new FixedString64Bytes("GraphEdge");
+    private EntityQuery tickQuery;
+    private EntityQuery createRequestQuery;
+    private EntityQuery retagRequestQuery;
+    private EntityQuery destroyRequestQuery;
+    private EntityQuery incidentDirtyQuery;
 
     protected override void OnCreate()
     {
-        RequireForUpdate<TickPipelineEvent>();
+        tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        createRequestQuery = GetEntityQuery(typeof(GraphCreateRequest));
+        retagRequestQuery = GetEntityQuery(typeof(GraphRetagRequest));
+        destroyRequestQuery = GetEntityQuery(typeof(GraphDestroyRequest));
+        incidentDirtyQuery = GetEntityQuery(typeof(GraphIncidentIndexDirtyTag));
+        RequireForUpdate(tickQuery);
     }
 
     protected override void OnUpdate()
     {
-        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+        var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
         if ((tickEvent.Flags & TickPipelineFlags.ActiveGameplay) == 0)
         {
@@ -29,8 +39,7 @@ public partial class GraphLifecycleSystem : SystemBase
 
     private void ProcessCreateRequests()
     {
-        var query = EntityManager.CreateEntityQuery(typeof(GraphCreateRequest));
-        var entities = query.ToEntityArray(Allocator.Temp);
+        var entities = createRequestQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -41,7 +50,8 @@ public partial class GraphLifecycleSystem : SystemBase
             {
                 var edge = CreateGraphEdge(request);
                 CopyEdgeTags(requestEntity, edge);
-                GraphIncidentIndexDirty.Mark(EntityManager);
+                CopyEdgeMetadata(requestEntity, edge);
+                MarkIncidentIndexDirty();
             }
 
             EntityManager.DestroyEntity(requestEntity);
@@ -52,8 +62,7 @@ public partial class GraphLifecycleSystem : SystemBase
 
     private void ProcessRetagRequests()
     {
-        var query = EntityManager.CreateEntityQuery(typeof(GraphRetagRequest));
-        var entities = query.ToEntityArray(Allocator.Temp);
+        var entities = retagRequestQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -73,8 +82,7 @@ public partial class GraphLifecycleSystem : SystemBase
 
     private void ProcessDestroyRequests()
     {
-        var query = EntityManager.CreateEntityQuery(typeof(GraphDestroyRequest));
-        var entities = query.ToEntityArray(Allocator.Temp);
+        var entities = destroyRequestQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -85,7 +93,7 @@ public partial class GraphLifecycleSystem : SystemBase
             {
                 if (CreateDestroyRequest(request.Edge))
                 {
-                    GraphIncidentIndexDirty.Mark(EntityManager);
+                    MarkIncidentIndexDirty();
                 }
             }
 
@@ -131,6 +139,7 @@ public partial class GraphLifecycleSystem : SystemBase
         SetTag<HardEdgeTag>(target, EntityManager.HasComponent<HardEdgeTag>(source));
         SetTag<HealthEdgeTag>(target, EntityManager.HasComponent<HealthEdgeTag>(source));
         SetTag<RopeEdgeTag>(target, EntityManager.HasComponent<RopeEdgeTag>(source));
+        SetTag<SnakeTendonEdgeTag>(target, EntityManager.HasComponent<SnakeTendonEdgeTag>(source));
         SetTag<CircuitEdgeTag>(target, EntityManager.HasComponent<CircuitEdgeTag>(source));
         SetTag<ContactEdgeTag>(target, EntityManager.HasComponent<ContactEdgeTag>(source));
         SetTag<DeleteBoundaryEdgeTag>(target, EntityManager.HasComponent<DeleteBoundaryEdgeTag>(source));
@@ -139,6 +148,31 @@ public partial class GraphLifecycleSystem : SystemBase
     private void RetagGraphEdge(Entity requestEntity, Entity edge)
     {
         CopyEdgeTags(requestEntity, edge);
+        CopyEdgeMetadata(requestEntity, edge);
+    }
+
+    private void CopyEdgeMetadata(Entity source, Entity target)
+    {
+        if (EntityManager.HasComponent<RopeEdgeDefinitionRef>(source))
+        {
+            var definition = EntityManager.GetComponentData<RopeEdgeDefinitionRef>(source);
+
+            if (EntityManager.HasComponent<RopeEdgeDefinitionRef>(target))
+            {
+                EntityManager.SetComponentData(target, definition);
+            }
+            else
+            {
+                EntityManager.AddComponentData(target, definition);
+            }
+
+            return;
+        }
+
+        if (EntityManager.HasComponent<RopeEdgeDefinitionRef>(target))
+        {
+            EntityManager.RemoveComponent<RopeEdgeDefinitionRef>(target);
+        }
     }
 
     private void SetTag<T>(Entity target, bool shouldHave) where T : unmanaged, IComponentData
@@ -158,5 +192,16 @@ public partial class GraphLifecycleSystem : SystemBase
     private bool CreateDestroyRequest(Entity edge)
     {
         return EntityLifecycle.TryRequestDestroy(EntityManager, edge, GraphEdgeDestroyReason, out _);
+    }
+
+    private void MarkIncidentIndexDirty()
+    {
+        if (!incidentDirtyQuery.IsEmptyIgnoreFilter)
+        {
+            return;
+        }
+
+        var entity = EntityManager.CreateEntity();
+        EntityManager.AddComponentData(entity, new GraphIncidentIndexDirtyTag());
     }
 }

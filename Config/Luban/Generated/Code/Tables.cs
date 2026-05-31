@@ -21,6 +21,10 @@ public partial class Tables
     public TbBehaviorProgramStep TbBehaviorProgramStep {get; }
     public TbBehaviorResultTransition TbBehaviorResultTransition {get; }
     public TbBehaviorCommandBinding TbBehaviorCommandBinding {get; }
+    public TbGameplayEffectDefinition TbGameplayEffectDefinition {get; }
+    public TbGameplayEffectGrantedTag TbGameplayEffectGrantedTag {get; }
+    public TbGameplayEffectModifier TbGameplayEffectModifier {get; }
+    public TbGameplayEffectTriggerBinding TbGameplayEffectTriggerBinding {get; }
 
     public Tables(System.Func<string, JSONNode> loader)
     {
@@ -31,6 +35,10 @@ public partial class Tables
         TbBehaviorProgramStep = new TbBehaviorProgramStep(loader("behavior_program_steps"));
         TbBehaviorResultTransition = new TbBehaviorResultTransition(loader("behavior_result_transitions"));
         TbBehaviorCommandBinding = new TbBehaviorCommandBinding(loader("behavior_command_bindings"));
+        TbGameplayEffectDefinition = new TbGameplayEffectDefinition(loader("gameplay_effect_definitions"));
+        TbGameplayEffectGrantedTag = new TbGameplayEffectGrantedTag(loader("gameplay_effect_granted_tags"));
+        TbGameplayEffectModifier = new TbGameplayEffectModifier(loader("gameplay_effect_modifiers"));
+        TbGameplayEffectTriggerBinding = new TbGameplayEffectTriggerBinding(loader("gameplay_effect_trigger_bindings"));
         ResolveRef();
     }
     
@@ -43,6 +51,10 @@ public partial class Tables
         TbBehaviorProgramStep.ResolveRef(this);
         TbBehaviorResultTransition.ResolveRef(this);
         TbBehaviorCommandBinding.ResolveRef(this);
+        TbGameplayEffectDefinition.ResolveRef(this);
+        TbGameplayEffectGrantedTag.ResolveRef(this);
+        TbGameplayEffectModifier.ResolveRef(this);
+        TbGameplayEffectTriggerBinding.ResolveRef(this);
     }
 }
 

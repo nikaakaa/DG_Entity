@@ -4,11 +4,16 @@
 
 Movement RopeConstraint 是 Service / Behavior 的 Movement 业务族模块，位于 movement contribution producer 之后、Movement Contribution Reducer 之前。它读取当前 tick 的 movement contribution、已有 `GraphEdge + RopeEdgeTag`、endpoint grid / lifecycle / movement capability snapshot，输出非权威 rope correction `BehaviorMovementContribution` 或 request terminal / Trace。
 
-v0 表达不可形变、曼哈顿距离为 1 的相邻绳约束：
+当前表达不可形变、整数格曼哈顿绳约束。无 edge definition ref 时使用默认定义：
 
 ```text
-abs(dx) + abs(dy) <= 1
+RestLengthCells = 1
+MaxLengthCells = 1
+SolverBudget = 16
+RequiredEndpointTag = Ropeable
 ```
+
+带 `RopeEdgeDefinitionRef` 的 edge 可引用静态 `BehaviorRopeDefinition`，例如 `LengthTwoId` 的 `MaxLengthCells = 2`。`RestLengthCells` 当前只用于状态 / 可视化语义，不产生弹性拉回；`Breakable` 当前只是静态占位，不触发 Graph lifecycle。
 
 RopeConstraint 不新增 `RopeRequest`，不写 `GridPosition`，不创建 final plan，不写 `GraphEdge` / `RopeEdgeTag`，不创建 `BehaviorResult`，也不新增 private TickPipeline / EventBus / hidden queue / private commit / private result lifecycle。
 
@@ -18,6 +23,7 @@ RopeConstraint 不新增 `RopeRequest`，不写 `GridPosition`，不创建 final
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Components/BehaviorRopeConstraintComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Semantics/RopeConstraintCapabilityQuery.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Systems/BehaviorRopeConstraintSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Systems/BehaviorRopePresentationBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/Components/BehaviorMovementComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementSolveSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorMovementPlanBuildSystem.cs
@@ -41,6 +47,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRopeConstraintTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 文档依赖本路径说明 rope correction 在 reducer 前产生，且 reducer 不成为通用 rope solver。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Consequence Plan 文档依赖本路径说明 rope correction 不创建 private plan，而是追加到现有 GridDisplacement plan。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation rope bridge 依赖本路径说明 rope relation facts 与 RopeDefinition 的只读投影边界。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 依赖本路径说明 Ropeable / rope edge debug 入口只服务于 rope constraint 验证，不参与 rope 求解。
 
 ## 当前组件
 
@@ -54,11 +62,16 @@ BehaviorRopeConstraintEdgeSnapshot
 BehaviorRopeConstraintCorrectionOutput
 BehaviorRopeConstraintTerminalOutput
 BehaviorRopeConstraintTerminalDetail
+BehaviorRopeDefinition
+BehaviorRopeDefinitionRegistry
+RopeDefinitionId
+RopeVisualStyleId
+RopeEdgeDefinitionRef
 BehaviorMovementContributionSourceKind.RopeConstraint
 BehaviorMovementPlanBuildGenerated
 ```
 
-`RopeableTag` 是 v0 兼容 tag；长期可由 GE 派生 `OwnedGameplayTag(Ropeable)` 提供。RopeConstraint 只通过 `RopeConstraintCapabilityQuery` 读取 ropeable 和 movement translation lock，不直接比较 active effect 或 concrete spec id。
+`RopeableTag` 是 v0 兼容 tag；正式配置来源是 GE 表源中的 `GameplayEffectDefinition(可被绳子拉动)` + `GameplayEffectGrantedTag(Ropeable)`，运行时由 `OwnedGameplayTag(Ropeable)` 表达。RopeConstraint 只通过 `RopeConstraintCapabilityQuery` 读取 ropeable 和 movement translation lock，不直接比较 active effect 或 concrete spec id。
 
 ## 当前系统
 
@@ -102,7 +115,13 @@ active / passive endpoint 只是 propagation round 内角色：
 passive correction 可在后续 bounded round 中成为新的 active movement
 ```
 
-v0 若某条 rope edge 在 proposed movement 后仍满足距离 1，不输出 correction。若超过距离 1 且 passive endpoint ropeable / can translate / available，则输出同方向 cardinal correction。若任一 endpoint 不可用、不可 ropeable、不可 translate，或同 endpoint correction 冲突、两端主动 movement 不兼容、预算内不稳定，则通过 `BehaviorRequestTerminalWriter` 标记 blocked / failed，并写 request-owned Trace。
+当前按 edge 的 `MaxLengthCells` 判断违反：
+
+```text
+abs(dx) + abs(dy) <= MaxLengthCells
+```
+
+若 proposed movement 后仍满足最大长度，不输出 correction。若超过最大长度且 passive endpoint ropeable / can translate / available，则输出同方向 cardinal correction。若任一 endpoint 不可用、不可 ropeable、不可 translate，或同 endpoint correction 冲突、两端主动 movement 不兼容、预算内不稳定，则通过 `BehaviorRequestTerminalWriter` 标记 blocked / failed / unresolved，并写 request-owned Trace。
 
 ## 与 Movement Solve / Plan Build 的关系
 
@@ -153,10 +172,10 @@ Presentation view / cue
 ## 当前问题
 
 ```text
-v0 固定 ropeLength = 1，不读取 edge data 或静态配置里的绳长。
-v0 只支持 cardinal correction，不支持 diagonal、弹性、摆动、旋转、断绳或力学 *2 模型。
-v0 使用 fixed propagation budget；复杂环和冲突以 unresolved / terminal 收口。
-Ropeable v0 同时支持 RopeableTag 与 GE tag view，后续若要统一成配置 id 或 GE spec，需要单独 OpenSpec。
+当前静态 registry 已支持默认长度 1 与长度 2 测试定义，尚未接入正式 Luban RopeDefinition 表源。
+当前只支持 cardinal correction，不支持 diagonal、弹性、摆动、旋转、断绳或力学 *2 模型。
+当前使用 definition SolverBudget；复杂环和冲突以 unresolved / terminal 收口。
+Ropeable 已有 GE generated provider 配置源；`RopeableTag` 仍为测试 / 迁移兼容入口。
 ```
 
 ## 下一步
@@ -166,6 +185,7 @@ Ropeable v0 同时支持 RopeableTag 与 GE tag view，后续若要统一成配�
 2. 如需 attach / detach / throw rope，新增 Relation Protocol / Graph lifecycle 边界 proposal。
 3. 如需 UI 调试入口，在 Runtime World Editor 只创建 approved graph request 或只读 inspection，不让 Presentation 写 domain facts。
 4. 如需更强求解，单独定义多绳节点拓扑、预算、冲突 detail 和 plan atomicity。
+5. 如需移除 `RopeableTag` 兼容入口，先确认所有测试和调试入口已通过 GE apply / OwnedGameplayTag 表达 Ropeable。
 ```
 
 ## 测试清单
@@ -175,8 +195,11 @@ BehaviorRopeConstraintTests
 RopeConstraint_NoContributionProducesNoCorrection
 RopeConstraint_NoRopeEdgeProducesNoCorrection
 RopeConstraint_SlackMovementProducesNoCorrection
+RopeDefinition_InvalidLengthCombinationIsRejected
+RopeDefinition_MissingReferenceResolvesDefaultDefinition
 RopeConstraint_ViolatedRopeCreatesPassiveCorrection
 RopeConstraint_ImmovableEndpointBlocksRelatedMovement
+RopeConstraint_ReadsOwnedGameplayTagWithoutConcreteRopeableTag
 RopeConstraint_SameEndpointSameDirectionCorrectionsMerge
 RopeConstraint_OpposingCorrectionsBecomeUnresolved
 RopeConstraint_PerpendicularCorrectionsBecomeUnresolvedWithoutDiagonal
@@ -186,6 +209,12 @@ RopeConstraint_CorrectionEntersMovementReducer
 RopeConstraint_DoesNotCreateDeleteOrRetagGraphEdge
 RopeConstraint_DoesNotWriteGridPlanResultOrTransientEvent
 RopeConstraint_CorrectionsCanShareOneMovementPlanAndCommitTogether
+RopeConstraint_WallBlocksRequiredCorrectionAndPreventsPartialCommit
+RopeConstraint_ChainWallBlockPreventsPartialCommit
+RopeConstraint_ArbitrationConflictRejectsRelatedSetWithoutPartialCommit
+RopeConstraint_LengthTwoDefinitionAllowsSlackMovement
+RopeConstraint_LengthTwoDefinitionCreatesCorrectionAfterMaxLengthViolation
+GeneratedRopeableGameplayEffectApply_GrantsOwnedTag
 ```
 
 ## 手动端到端验证

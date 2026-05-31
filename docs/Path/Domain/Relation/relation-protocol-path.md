@@ -63,6 +63,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 当前通过 declaration validation 与 concrete strategy systems 只读 Relation public facts，不调用 Relation Protocol CRUD 写入口；后续 Behavior / Resolver 若要提交 Relation 变更，只能通过 Relation Protocol，不直接写底层 Relation 事实、dirty tag 或生命周期细节。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 通过 RelationCrud 创建 rigid source grant 和带 `HardEdgeTag` 的 GraphCreateRequest，不直接写 Graph / Body 权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 通过 RelationCrud 创建 health source grant，不直接写 Body 权威事实。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 通过 RelationCrud 创建 / 删除 rope edge request，不直接写 `GraphEdge` / `RopeEdgeTag`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 依赖 Relation Protocol 把外部 snake tendon 创建 / 删除收口到 Graph request，求解系统只读落地后的 edge。
 
 ## 当前对外写入口
 
@@ -98,10 +100,20 @@ StructureEdgeTag
 HardEdgeTag
 HealthEdgeTag
 RopeEdgeTag
+SnakeTendonEdgeTag
 CircuitEdgeTag
 ContactEdgeTag
 DeleteBoundaryEdgeTag
 ```
+
+rope edge 可通过 approved metadata command 携带静态 definition：
+
+```text
+RelationCrud.CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(definitionId)
+RelationCrud.RetagEdge(edge).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(definitionId)
+```
+
+`WithRopeDefinition` 只把 `RopeEdgeDefinitionRef(DefinitionId)` 写到 Graph request / retag request entity 上，不写最终 `GraphEdge`，也不携带当前距离、blocker、winner、correction、unresolved 或 presentation state。Relation Protocol 不检查 endpoint 是否 Ropeable；RWE debug UX 可以在创建 rope edge 前检查 Ropeable tag view，但正式 Graph authority 不把 GE 能力检查塞进协议或 lifecycle。
 
 不引入 runtime registry。未批准的泛型类型会在 helper 层拒绝。
 
@@ -121,6 +133,22 @@ RelationCrud.CreateEdge(a, b).WithEdgeTag<HardEdgeTag>()
 -> 不写 GraphEdge
 -> Body 模块的 graph dirty bridge 可在 GraphLifecycleSystem 前读取该 request 并标记对应 BodyDirtyTag<TScope>
 -> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge 并复制 edge tags
+```
+
+```text
+RelationCrud.CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(definitionId)
+-> 创建 GraphCreateRequest(a, b)
+-> request entity 上携带 RopeEdgeTag + RopeEdgeDefinitionRef
+-> 不写 GraphEdge / RopeEdgeTag authority
+-> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge，并复制 rope tag 与 definition ref
+```
+
+```text
+RelationCrud.CreateEdge(leader, follower).WithEdgeTag<SnakeTendonEdgeTag>()
+-> 创建 GraphCreateRequest(leader, follower)
+-> request entity 上携带 SnakeTendonEdgeTag
+-> 不写 GraphEdge / SnakeTendonEdgeTag authority
+-> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge，并复制 snake tendon tag
 ```
 
 ```text
@@ -280,8 +308,13 @@ CrudDetach_CreatesTreeDetachRequestOnly
 CrudMoveSubtree_CreatesTreeMoveSubtreeRequestOnly
 CrudDestroySubtree_CreatesTreeDestroySubtreeRequestOnly
 CrudCreateEdgeWithGenericTag_CreatesGraphCreateRequestOnly
+CrudCreateRopeEdgeWithDefinition_CreatesGraphCreateRequestOnly
+CrudCreateSnakeTendonEdge_CreatesGraphCreateRequestOnly
 CrudRetagEdgeWithGenericTag_CreatesGraphRetagRequestOnly
 CrudDestroyEdge_CreatesGraphDestroyRequestOnly
+CrudDestroyRopeEdge_CreatesGraphDestroyRequestOnly
+CrudDestroySnakeTendonEdge_CreatesGraphDestroyRequestOnly
+ProtocolRopeEdge_DoesNotRequireRopeableTag
 CrudDeclareBodySource_CreatesDeclareRequestOnly
 RigidDeclareRequest_ActiveGameplayWritesSourceAndDirty
 RigidDeclareRequest_WaitsWithoutActiveGameplay

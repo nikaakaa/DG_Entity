@@ -1,0 +1,8 @@
+[
+  {
+    "effectId": "可被绳子拉动",
+    "tagId": "Ropeable",
+    "enabled": true,
+    "desc": "RopeConstraint 只读 tag view"
+  }
+]

@@ -15,7 +15,7 @@ GameplayEffectApplyRequest
 -> EntityLifecycle 清理 active effect entity
 ```
 
-GE v0 不属于 Behavior Runtime 私有状态，不自动创建 `BehaviorRequest`，不写 Grid / Tree / Graph / Body / Presentation 权威事实。
+GE 不属于 Behavior Runtime 私有状态，不自动创建 `BehaviorRequest`，不写 Grid / Tree / Graph / Body / Presentation 权威事实。GE 触发行为时只能通过 `GameplayEffectTriggerAdapterSystem` 聚合后创建标准 `BehaviorStartRequest`，后续仍交给 Behavior VM 和行为管线。
 
 在 Gameplay Pipeline Contract 中，GE 当前落在 `State Update` 与 `Gameplay State / State View`：`ActiveGameplayEffect` 是来源状态，`OwnedGameplayTag` 与 `GameplayModifierAggregate` 是派生只读视图。后续 adapter 只能把这些视图翻译成已批准 gate input、typed contribution input、Relation Protocol command 或 Presentation cue input，不能直接写其他权威事实。
 
@@ -24,12 +24,21 @@ GE v0 不属于 Behavior Runtime 私有状态，不自动创建 `BehaviorRequest
 ```text
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Components/GameplayEffectComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Spec/GameplayEffectSpecProvider.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/StaticConfig/Generated/GameplayEffectGeneratedStaticCatalog.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectSystemGroups.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Tag/GameplayTagComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Tag/GameplayTagViewQuery.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectApplySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectLifecycleSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectViewRebuildSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectTriggerAdapterSystem.cs
+Config/Luban/Defines/gameplay_effect_static_config.xml
+Config/Luban/Datas/GameplayEffectDefinition.xlsx
+Config/Luban/Datas/GameplayEffectGrantedTag.xlsx
+Config/Luban/Datas/GameplayEffectModifier.xlsx
+Config/Luban/Datas/GameplayEffectTriggerBinding.xlsx
+Tool/GameplayEffectStaticConfig/generate_gameplay_effect_static_catalog.py
+Tool/GameplayEffectStaticConfig/write_gameplay_effect_static_config_tables.py
 Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayEffectTests.cs
 ```
 
@@ -66,6 +75,12 @@ ActiveGameplayEffectState
 GameplayEffectRemoveRequest
 GameplayEffectRuntimeState
 GameplayEffectViewDirty
+GameplayEffectTriggerBindingId
+GameplayEffectTriggerEventId
+GameplayEffectTriggerPolicyId
+GameplayEffectEntityBindingId
+GameplayEffectTriggerBinding
+GameplayEffectTriggerEmission
 ActiveGameplayEffectGrantedTag
 ActiveGameplayEffectModifier
 OwnedGameplayTag
@@ -73,6 +88,8 @@ GameplayModifierAggregate
 GameplayEffectSpec
 GameplayEffectModifierSpec
 GameplayEffectStaticSpecRegistry
+GameplayEffectSpecProvider
+GameplayEffectGeneratedSpecProvider
 GameplayTagViewQuery
 ```
 
@@ -83,9 +100,10 @@ GameplayEffectSystemGroup
 GameplayEffectApplySystem
 GameplayEffectLifecycleSystem
 GameplayEffectViewRebuildSystem
+GameplayEffectTriggerAdapterSystem
 ```
 
-`GameplayEffectSystemGroup` 挂在 `TickServiceSystemGroup`，早于 Behavior request gate。当前 Behavior 系统没有读取 GE 视图，因此该顺序只提供后续稳定边界，不改变现有 Behavior 链路。
+`GameplayEffectSystemGroup` 挂在 `TickServiceSystemGroup`，早于 Behavior request gate。`GameplayEffectTriggerAdapterSystem` 挂在 `TickServiceSystemGroup`，明确 `UpdateAfter(GameplayEffectSystemGroup)` 且 `UpdateBefore(BehaviorStartRequestSystem)`，是 GE state / view 到 Behavior start 的唯一聚合点。
 
 ## 当前流程
 
@@ -94,7 +112,7 @@ Apply：
 ```text
 GameplayEffectApplyRequest
 -> ActiveGameplay tick
--> static registry 读取 GameplayEffectSpec
+-> GameplayEffectSpecProvider 读取 generated catalog，测试 / 迁移 spec 才回退到 static registry
 -> EntityLifecycle.CanUse 校验 target
 -> 创建 ActiveGameplayEffect
 -> 复制 spec granted tags 到 ActiveGameplayEffectGrantedTag
@@ -137,6 +155,17 @@ GameplayEffectViewDirty target
 -> 移除 GameplayEffectViewDirty
 ```
 
+Trigger Adapter：
+
+```text
+ActiveGameplayEffect + generated trigger binding
+-> 收集 OnApplied / OnActiveTick 候选
+-> 按 Target + TriggerEventId + BehaviorDefinitionId + Tick 去重
+-> 按 binding budget 限制创建数量
+-> 创建标准 BehaviorStartRequest
+-> BehaviorStartRequestSystem / Behavior VM 继续执行
+```
+
 Tag v0 只做精确 id 聚合，不做层级查询。`GameplayTagViewQuery` 是当前只读查询 helper，只判断目标是否拥有精确 tag 且 count > 0，不做父级 / 前缀匹配。
 
 Modifier v0 规则：
@@ -160,6 +189,7 @@ OwnedGameplayTag
 GameplayModifierAggregate
 GameplayEffectRuntimeState
 GameplayEffectViewDirty
+GameplayEffectTriggerEmission
 DestroyRequest(active effect only, through EntityLifecycle.TryRequestDestroy)
 ```
 
@@ -170,7 +200,7 @@ SimulationTick
 TickPipelineEvent
 GameplayEffectApplyRequest
 GameplayEffectRemoveRequest
-GameplayEffectStaticSpecRegistry
+GameplayEffectSpecProvider / generated static catalog
 PendingDestroy / EntityLifecycle.CanUse
 ```
 
@@ -192,27 +222,29 @@ Presentation cue / view
 
 `OwnedGameplayTag` 和 `GameplayModifierAggregate` 是派生视图，不是来源事实。来源事实是 `ActiveGameplayEffect` 加静态 spec provider 中的 spec 数据。
 
-`GameplayEffectStaticSpecRegistry` 是 v0 provider。后续 Luban 只替换 provider，不改变 active effect、tag view 和 modifier aggregate runtime 语义。
+`GameplayEffectGeneratedStaticCatalog` 是正式配置源，来自 Excel / Luban / Python 生成链路。`GameplayEffectStaticSpecRegistry` 只保留为测试 / 迁移支持，不再是生产配置路径。
+
+`GameplayEffectTriggerAdapterSystem` 可以创建 `BehaviorStartRequest`，但不能创建 `BehaviorRequest`、不能执行 VM step、不能写 GE source authority，也不能写 Grid / Graph / Body / Presentation 权威事实。
 
 ## 当前问题
 
 ```text
-static registry 是临时 provider，还没有 Luban 配置源。
+GE provider 已接入 Excel / Luban generated catalog；Relation port GE 仍有 C# registry 迁移入口。
 active effect 清理当前只发 DestroyRequest，真实销毁仍等待 Cleanup 授权 tick。
 view rebuild 当前按 dirty target 全量扫描 active effects，尚未做增量索引。
 OwnedGameplayTag / GameplayModifierAggregate 目前由 Gameplay RigidBody / HealthBody relation adapter 消费 body source 与 port tag；Movement 通过 MovementCapabilityQuery 读取 `Movement.Pushable` 与 `Movement.TranslationLocked`。RopeConstraint 通过 RopeConstraintCapabilityQuery 读取 `Ropeable` 兼容 tag / GE tag view 与 movement translation lock，但 rope 求解仍属于 Behavior / Movement module。Presentation 仍只做只读 inspection。
 没有 stack / refresh / replace / immunity / dispel query。
 没有 Attribute base/current、damage、heal、cost、cooldown。
-没有 periodic / triggered executor，GE 不会自动创建 BehaviorRequest。
+Trigger Adapter 第一版只支持 GE state/view 到 `BehaviorStartRequest`，不支持直接 damage、heal、relation write 或 Presentation cue。
 ```
 
 ## 下一步
 
 ```text
-1. 后续接 Luban provider 时保持当前 spec provider 边界。
+1. 后续迁移 Relation port / BodySource GE 时，把 C# registry 迁移到 GE Excel 表，避免生产配置分裂。
 2. 后续 Behavior / Movement 读取 Rooted / PushWeight 时，只读 OwnedGameplayTag / GameplayModifierAggregate，不按 concrete spec id 写规则。
 3. 后续新增 Relation adapter 读取 GE tag / intent 后，必须沿用 Gameplay Relation adapter 的边界：只读派生视图，并通过 Relation Protocol request 或 BodySource grant input 改变 Relation。
-4. 如需 stack / refresh / replace、periodic executor、Attribute 或 cooldown，单独 OpenSpec。
+4. 如需 stack / refresh / replace、Attribute、damage、cooldown 或 Presentation cue，单独 OpenSpec。
 ```
 
 ## 测试清单
@@ -232,6 +264,13 @@ GameplayEffectModifierView_SelectsHighestPriorityOverride
 GameplayEffectModifierView_TieBreaksBySpecThenActiveEffectId
 GameplayEffectRemove_RemovesActiveEffectAndUpdatesViews
 GameplayEffectLifecycle_DoesNotWriteGridTreeGraphBodyOrBehaviorRequest
+GeneratedGameplayEffectProvider_ResolvesRopeableSpec
+GeneratedRopeableGameplayEffectApply_GrantsOwnedTag
+GeneratedRopeableGameplayEffectRemove_RemovesOwnedTagView
+GeneratedRopeableGameplayEffectApply_DoesNotWriteGraphOrMovementFacts
+GameplayEffectCore_DoesNotCreateBehaviorStartRequest
+GameplayEffectTriggerAdapter_CreatesStandardBehaviorStartRequest
+GameplayEffectTriggerAdapter_DedupesDuplicateActiveEffectsSameTick
 PortGameplayEffectApply_GrantsOwnedPortTag
 PortGameplayEffectApply_DoesNotCreateRelationBodyOrBehaviorFacts
 PortGameplayEffectApply_WaitsWithoutActiveGameplay

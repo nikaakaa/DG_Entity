@@ -16,20 +16,24 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
     private NativeParallelMultiHashMap<GridChunkKey, GridOccupantRecord> chunkOccupants;
     private NativeParallelHashMap<GridCellKey, GridCellSummary> cellSummaries;
     private NativeList<GridSpatialIndexBuildInput> buildInputs;
+    private EntityQuery tickQuery;
     private EntityQuery stateQuery;
     private EntityQuery fingerprintQuery;
     private EntityQuery dirtyQuery;
+    private EntityQuery inputQuery;
 
     protected override void OnCreate()
     {
+        tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
         stateQuery = GetEntityQuery(typeof(GridSpatialIndexState));
         fingerprintQuery = GetEntityQuery(typeof(GridSpatialIndexInputFingerprint));
         dirtyQuery = GetEntityQuery(typeof(GridSpatialIndexDirtyTag));
+        inputQuery = GetEntityQuery(typeof(GridPosition), typeof(GridPresenceTag));
         EnsureStateEntity();
         EnsureFingerprintEntity();
         CreateContainers(1);
         buildInputs = new NativeList<GridSpatialIndexBuildInput>(1, Allocator.Persistent);
-        RequireForUpdate<TickPipelineEvent>();
+        RequireForUpdate(tickQuery);
     }
 
     protected override void OnDestroy()
@@ -39,7 +43,7 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
 
     protected override void OnUpdate()
     {
-        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+        var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
         if ((tickEvent.Flags & (TickPipelineFlags.ActiveGameplay | TickPipelineFlags.Commit | TickPipelineFlags.Cleanup)) == 0)
         {
@@ -115,7 +119,7 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
             ChunkOccupants = chunkOccupants,
             CellSummaries = cellSummaries,
             Result = resultArray
-        }.Run();
+        }.Schedule().Complete();
 
         var result = resultArray[0];
 
@@ -125,17 +129,14 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         state.CellCount = result.CellCount;
         EntityManager.SetComponentData(stateEntity, state);
         EntityManager.SetComponentData(fingerprintEntity, nextFingerprint);
-        GridSpatialIndexDirty.Clear(EntityManager);
+        ClearDirtyTags();
     }
 
     private void CollectInputs()
     {
         buildInputs.Clear();
 
-        using var query = EntityManager.CreateEntityQuery(
-            typeof(GridPosition),
-            typeof(GridPresenceTag));
-        using var entities = query.ToEntityArray(Allocator.Temp);
+        using var entities = inputQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -166,6 +167,16 @@ public partial class GridSpatialIndexBuildSystem : SystemBase
         }
 
         return EntityManager.GetComponentData<GridLayer>(entity).Value;
+    }
+
+    private void ClearDirtyTags()
+    {
+        using var dirtyTags = dirtyQuery.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < dirtyTags.Length; i++)
+        {
+            EntityManager.DestroyEntity(dirtyTags[i]);
+        }
     }
 
     private GridSpatialIndexInputFingerprint ComputeFingerprint(int chunkSize)
@@ -441,18 +452,22 @@ public readonly struct GridSpatialIndexReadOnly
 
     public NativeList<GridOccupantRecord> GetBlockersAt(int2 cell, Allocator allocator)
     {
-        var all = GetEntitiesAt(cell, allocator);
         var blockers = new NativeList<GridOccupantRecord>(allocator);
+        var key = GridSpatialIndexKeys.ToCellKey(cell);
 
-        for (int i = 0; i < all.Length; i++)
+        if (cellOccupants.TryGetFirstValue(key, out var record, out var iterator))
         {
-            if (all[i].IsBlocker != 0)
+            do
             {
-                blockers.Add(all[i]);
+                if (record.IsBlocker != 0)
+                {
+                    blockers.Add(record);
+                }
             }
+            while (cellOccupants.TryGetNextValue(out record, ref iterator));
         }
 
-        all.Dispose();
+        Sort(blockers);
         return blockers;
     }
 

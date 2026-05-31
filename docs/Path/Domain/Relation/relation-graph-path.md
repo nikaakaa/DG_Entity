@@ -39,7 +39,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GraphLifecycleSystemTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 IncidentEdgeScopedBody concrete strategy systems 读取 `GraphIncidentEdge`、`GraphEdge` 和 edge semantic tag，并按 request entity 上的 EdgeFilter marker 做一跳候选解析；它不写 Graph 权威事实或 incident index。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：Movement RopeConstraint 只读已有 `GraphEdge + RopeEdgeTag` 作为不可形变距离约束输入，不创建、删除或 retag edge。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body lifecycle 读取 `GraphEdge` 与 scope 对应 edge tag；Graph 只提供边事实，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Movement Snake Tendon Follow 只读已有 `GraphEdge + SnakeTendonEdgeTag` 作为 leader->follower 跟随输入，不创建、删除或 retag edge。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body lifecycle 读取 `GraphIncidentEdge` 作为邻接入口，并逐条验证当前 `GraphEdge`、scope 对应 edge tag 与 endpoint 可用性；Graph 只提供边事实和 endpoint incident index，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 通过 Graph lifecycle request 收口外部 Graph 写入口，GraphLifecycleSystem 仍负责写 Graph 权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 读取现有 `GraphEdge + HardEdgeTag` 去重，并只通过 GraphCreateRequest 请求新 HardEdge。
 
@@ -94,6 +95,21 @@ public struct GraphRetagRequest : IComponentData
 {
     public Entity Edge;
 }
+
+public struct RopeDefinitionId
+{
+    public ulong Value;
+}
+
+public struct RopeVisualStyleId
+{
+    public ulong Value;
+}
+
+public struct RopeEdgeDefinitionRef : IComponentData
+{
+    public RopeDefinitionId DefinitionId;
+}
 ```
 
 当前 edge 业务 tag：
@@ -103,12 +119,17 @@ StructureEdgeTag
 HardEdgeTag
 HealthEdgeTag
 RopeEdgeTag
+SnakeTendonEdgeTag
 CircuitEdgeTag
 ContactEdgeTag
 DeleteBoundaryEdgeTag
 ```
 
 这些 tag 挂在 edge entity 上，是 Graph 权威边事实的一部分。同一条 edge 可以叠加多个业务 tag。未来如果某种关系需要方向、长度、电阻、绳长或接触法线，应新增具体 data component，不使用共享 enum / bitmask。
+
+`RopeEdgeDefinitionRef` 是当前已批准的 rope edge metadata。它只保存静态 `RopeDefinitionId`，不保存 endpoint、当前距离、blocker、winner、correction、unresolved 状态或 presentation state。无该 component 的 `GraphEdge + RopeEdgeTag` 仍是合法 rope connection，消费者需要 rope 配置时使用默认 RopeDefinition。
+
+`SnakeTendonEdgeTag` 是当前已批准的有向跟随 edge tag。`GraphEdge.A` 表示 leader，`GraphEdge.B` 表示 follower。edge 不保存上一格、目标格、求解状态或表现状态。
 
 ## 与泛型 Body Scope 的关系
 
@@ -140,21 +161,36 @@ RelationCrud.RetagEdge(edge).WithEdgeTag<TEdgeTag>() -> GraphRetagRequest + 目�
 RelationCrud.DestroyEdge(edge) -> GraphDestroyRequest
 ```
 
+Rope edge 可附带静态 definition ref：
+
+```text
+RelationCrud.CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(definitionId)
+RelationCrud.RetagEdge(edge).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(definitionId)
+```
+
+Snake tendon edge 使用普通 edge tag 表达方向：
+
+```text
+RelationCrud.CreateEdge(leader, follower).WithEdgeTag<SnakeTendonEdgeTag>()
+```
+
 Gameplay RigidBody relation adapter 是当前已落地的 Graph request adapter：它从 GE port tag view 判断相邻互补 port，只创建带 `HardEdgeTag` 的 `GraphCreateRequest`，最终 `GraphEdge` 仍由 GraphLifecycleSystem 写入。
 
 Protocol helper 只创建 request，不直接写 `GraphEdge`、`PendingDestroy`、`DestroyRequest` 或 `BodyDirtyTag<TScope>`。
 
-Body 模块可以在同一 `ActiveGameplay` tick 中、`GraphLifecycleSystem` 之前读取 `GraphCreateRequest` / `GraphRetagRequest` / `GraphDestroyRequest`，并按 scope 对应 edge tag 是否变化写 `BodyDirtyTag<TScope>`。这个 dirty bridge 仍属于 Relation Body 模块；GraphLifecycleSystem 不拥有 Body dirty 语义，也不写 `BodyDirtyTag<TScope>`。
+Body 模块可以在同一 `ActiveGameplay` tick 中、`GraphLifecycleSystem` 之前读取 `GraphCreateRequest` / `GraphRetagRequest` / `GraphDestroyRequest`，并按 scope 对应 edge tag 是否变化写 `BodyDirtyTag<TScope>` 与 scoped affected set。这个 dirty bridge 仍属于 Relation Body 模块；GraphLifecycleSystem 不拥有 Body dirty 语义，也不写 `BodyDirtyTag<TScope>`。
 
 ```text
 GraphCreateRequest
 -> request entity 上挂目标 edge tags
+-> request entity 可携带 approved edge metadata（例如 RopeEdgeDefinitionRef）
 -> TickPipelineEvent.Flags 包含 ActiveGameplay
 -> GraphLifecycleSystem
 -> endpoint 通过 EntityLifecycle.CanUse 且 A/B 不相同
 -> 创建 edge entity
 -> 写 GraphEdge(A, B)
 -> 复制 request entity 上的 edge tags 到 edge entity
+-> 复制 approved edge metadata 到 edge entity
 -> 标记 GraphIncidentIndexDirtyTag
 -> 销毁 request entity
 ```
@@ -162,11 +198,13 @@ GraphCreateRequest
 ```text
 GraphRetagRequest
 -> request entity 上挂 retag 后要保留的 edge tags
+-> request entity 可携带 retag 后要保留的 approved edge metadata
 -> TickPipelineEvent.Flags 包含 ActiveGameplay
 -> GraphLifecycleSystem
 -> Edge 通过 EntityLifecycle.CanUse 且带 GraphEdge
 -> endpoints 不变
 -> edge tags 被更新为 request 上声明的集合
+-> approved edge metadata 被更新为 request 上声明的集合；request 未携带 RopeEdgeDefinitionRef 时会移除 edge 上旧 ref
 -> 不标记 GraphIncidentIndexDirtyTag，因为 incident buffer 只记录 edge entity 引用，不按 tag 分桶
 -> 销毁 request entity
 ```
@@ -197,7 +235,7 @@ Cleanup 中 EntityDestroyingEvent 指向 GraphEdge
 Cleanup 中 EntityDestroyingEvent 指向有 incident buffer 或当前可用 GraphEdge 端点的 entity
 ```
 
-`GraphRetagRequest` 只改变 edge semantic tag，不改变 `GraphEdge.A/B`，因此不会单独触发 incident index rebuild。Resolver 读取 `GraphIncidentEdge` 后仍会读取 edge entity 上的当前 tag，所以 retag 不需要刷新 endpoint incident buffer。
+`GraphRetagRequest` 只改变 edge semantic tag，不改变 `GraphEdge.A/B`，因此不会单独触发 incident index rebuild。Resolver 和 Body lifecycle 读取 `GraphIncidentEdge` 后仍会读取 edge entity 上的当前 tag，所以 retag 不需要刷新 endpoint incident buffer。
 
 `GraphIncidentIndexDirtyFromDestroySystem` 挂在 `TickCommitSystemGroup`，晚于 `DeferredDestroySystem`。它消费 `EntityDestroyingEvent` 后标记 dirty；由于 `GraphIncidentIndexBuildSystem` 在同一管线中更早运行，cleanup destroy 造成的 dirty 会由下一次授权的 relation rebuild 消化，不新增 post-destroy rebuild 路径。
 
@@ -206,15 +244,16 @@ Cleanup 中 EntityDestroyingEvent 指向有 incident buffer 或当前可用 Grap
 ```text
 没有 GraphIncidentIndexDirtyTag 时保留旧 snapshot
 存在 GraphIncidentIndexDirtyTag 且当前阶段是 ActiveGameplay 或 Cleanup
-先清空所有旧 GraphIncidentEdge buffer
-扫描当前可用 GraphEdge
-跳过 PendingDestroy edge
-跳过缺失 endpoint 或 PendingDestroy endpoint 参与的 edge
-两端都会获得 incident entry
+collect 阶段先清空所有旧 GraphIncidentEdge buffer
+collect 阶段扫描 GraphEdge 并采样 edge、endpoint A/B 和 EntityLifecycle availability
+GraphIncidentIndexBuildJob 只消费 unmanaged input，输出 endpoint incident records
+job 跳过 PendingDestroy edge
+job 跳过缺失 endpoint 或 PendingDestroy endpoint 参与的 edge
+apply 阶段把 job 输出发布回两端 GraphIncidentEdge buffer
 重建完成后清除 GraphIncidentIndexDirtyTag
 ```
 
-第一版使用重建式索引。后续是否改成增量维护，需要性能数据和新的 OpenSpec 批准。
+第一版仍使用重建式索引，但中间 incident record 计算已是 `[BurstCompile] IJob` 同帧 schedule + complete。job 不读取 `EntityManager`、DynamicBuffer 或 Body / Resolver state，也不写 Graph 权威事实。后续是否改成增量维护或并行 chunk build，需要性能数据和新的 OpenSpec 批准。
 
 ## Resolver 读取边界
 
@@ -229,6 +268,22 @@ IncidentEdgeScopedBody
 ```
 
 Resolver 不写 `GraphEdge`，不写 `GraphIncidentEdge`，不重建 incident index，不新增 Graph traversal 缓存。第一版只做一跳；多跳 traversal、visited set、顺序规则和预算需要后续独立 OpenSpec。
+
+## Body 读取边界
+
+Relation Body lifecycle 可以把 `GraphIncidentEdge` 当作只读邻接入口来避免为单点 Body reconcile 扫描全 scope edge：
+
+```text
+candidate source
+-> endpoint 上的 GraphIncidentEdge buffer
+-> edge entity
+-> 验证当前 GraphEdge 存在且可用
+-> 验证 edge 带当前 Body scope 对应的 edge tag
+-> 验证两个 endpoint 当前可用
+-> 验证 opposite endpoint 仍有 BodySourceTag<TScope>
+```
+
+`GraphIncidentEdge` 不是 Body authority，也不按 scope 或 tag 分桶。Body 每次读取 incident entry 后都必须重新验证当前 Graph facts 和 edge tag；Graph 不写 `BodyMember`、`BodyMemberOwner<TScope>`、`BodyDirtyTag<TScope>` 或 Body affected set。
 
 ## 当前边界
 
@@ -271,6 +326,9 @@ GraphRetagRequest_PreservesHealthEdgeTagAsAuthority
 GraphRetagRequest_ConsumesMissingEdgeRequestWithoutCreatingEdge
 GraphRetagRequest_ConsumesPendingEdgeRequestWithoutChangingTags
 GraphRetagRequest_ConsumesMalformedEdgeWithoutChangingTags
+GraphLifecycle_CreatesRopeEdgeWithDefinitionFromProtocolRequest
+GraphLifecycle_RopeEdgeWithoutDefinitionRemainsValid
+GraphLifecycle_InvalidEndpointDoesNotCreateGraphEdge
 IncidentIndex_AddsEdgeToBothEndpointBuffers
 IncidentIndex_ActiveGameplayWithoutDirtyKeepsExistingBuffers
 IncidentIndex_CleanupWithoutDirtyKeepsExistingBuffers

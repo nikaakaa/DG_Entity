@@ -49,6 +49,14 @@ public sealed class GameplayPipelineContractTests
     }
 
     [Test]
+    public void GeneratedGameplayEffectCodeStaysOutsideBehaviorPipelineFolders()
+    {
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Gameplay/Effect/StaticConfig/Generated/GameplayEffectGeneratedStaticCatalog.cs"), Is.True);
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Generated/GameplayEffectGeneratedStaticCatalog.cs"), Is.False);
+        Assert.That(FileExists("Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Generated/GameplayEffectGeneratedStaticCatalog.cs"), Is.False);
+    }
+
+    [Test]
     public void BehaviorPreCommitStagesDoNotWriteAuthorityFactsOrResults()
     {
         var target = CreateAuthorityProbeEntity(new int2(4, 5));
@@ -280,6 +288,11 @@ public sealed class GameplayPipelineContractTests
         Assert.That(Count<BehaviorPresentationNodeView>(), Is.EqualTo(0));
         Assert.That(Count<PresentationNodeState>(), Is.EqualTo(0));
         Assert.That(Count<PresentationSource>(), Is.EqualTo(0));
+    }
+
+    private static bool FileExists(string projectRelativePath)
+    {
+        return System.IO.File.Exists(System.IO.Path.Combine(UnityEngine.Application.dataPath, "..", projectRelativePath));
     }
 
     private int Count<T>() where T : unmanaged

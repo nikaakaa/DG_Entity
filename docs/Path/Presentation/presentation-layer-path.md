@@ -43,6 +43,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Animation/Systems/Pres
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Authoring/PresentationPrefabCatalogAuthoring.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/PrefabCatalog/Bakers/PresentationPrefabCatalogBaker.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationNodeEmissionSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/RopeConstraint/Systems/BehaviorRopePresentationBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Components/BehaviorPresentationBodyMotionBridgeComponents.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Grid/Systems/BehaviorPresentationBodyMotionBridgeSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Materialization/Systems/PresentationMaterializationSystem.cs
@@ -61,6 +62,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/PresentationSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Presentation cue 应复用 TransientEventTag / TransientEventWriter / EventCleanupSystem，不新增 EventBus。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\math-utility-path.md：Presentation 后续插值可以复用 RuntimeEasing 进行 presentation-only 数值采样，但当前 materialization 仍保持跳格行为。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior / Service 侧复用 Presentation 输入契约，并通过 node emission 发出 `BehaviorPresentationNodeView`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：Rope presentation bridge 读取 rope relation facts 并投影为 presentation view；materialization 不直接读 Relation Graph。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Presentation Layer 作为 Presentation Read 阶段受 Gameplay Pipeline Contract 约束，只读 view / cue，不写玩法权威事实。
 
 ## 被谁依赖
@@ -119,12 +121,29 @@ BehaviorMovementSolveOutcome(BlockedByObstacle / BlockedByPushable)
 
 `RuntimeEasing` 当前是可复用数学函数库。Body 动画 sampler 复用它计算 eased progress；普通 node materialization 没有 ownership 时仍直接把 `GridPosition(x, y)` 映射到 `LocalTransform(x, 0, y)`。
 
+## 当前 rope relation view 流程
+
+```text
+GraphEdge + RopeEdgeTag + endpoint GridPosition + RopeEdgeDefinitionRef(optional)
+-> BehaviorRopePresentationBridgeSystem
+-> BehaviorPresentationRelationView + BehaviorPresentationRopeRelationView
+-> PresentationMaterializationSystem
+-> PresentationRelationState + PresentationRopeRelationState
+```
+
+`BehaviorRopePresentationBridgeSystem` 是已批准的 Service / Presentation bridge，可以读取 Relation Graph edge、endpoint `GridPosition` 和静态 RopeDefinition。它只写 presentation view，不写 `GraphEdge`、`RopeEdgeTag`、`GridPosition`、GE authority facts 或 Behavior result facts。若任一 endpoint 缺少可用 `GridPosition`，bridge 会移除 / 不生成 rope relation view。
+
+`PresentationMaterializationSystem` 只消费 `BehaviorPresentationRelationView` / `BehaviorPresentationRopeRelationView` 与 prefab catalog。它不直接扫描 Relation Graph，也不自行计算 rope blocked / unresolved authority；`PresentationRopeRelationState` 中的 length / style 只用于展示。
+
 ## 测试清单
 
 ```text
 RuntimeEasingTests
 PresentationSystemTests
 BehaviorPresentationEmissionTests
+RopePresentationBridge_EmitsRopeRelationView
+RopePresentationBridge_SkipsMissingEndpointPosition
+PresentationMaterialization_ConsumesRopeRelationView
 PresentationBodyAnimationTests
 RuntimeWorldEditorTests
 MovePushDebugPlaytestTests

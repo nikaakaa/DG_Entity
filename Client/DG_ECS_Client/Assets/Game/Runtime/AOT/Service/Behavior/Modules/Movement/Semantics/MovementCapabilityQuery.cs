@@ -3,12 +3,12 @@ using Unity.Entities;
 public readonly struct MovementCapabilityQuery
 {
     private readonly EntityManager entityManager;
-    private readonly GameplayTagViewQuery tagQuery;
+    private readonly GameplaySemanticQuery semanticQuery;
 
     public MovementCapabilityQuery(EntityManager entityManager)
     {
         this.entityManager = entityManager;
-        tagQuery = new GameplayTagViewQuery(entityManager);
+        semanticQuery = new GameplaySemanticQuery(entityManager);
     }
 
     public bool CanTranslate(Entity body)
@@ -24,7 +24,7 @@ public readonly struct MovementCapabilityQuery
 
         for (int i = 0; i < members.Length; i++)
         {
-            if (tagQuery.HasTag(members[i].Member, MovementGameplayTags.TranslationLocked))
+            if (semanticQuery.HasTag(members[i].Member, MovementGameplayTags.TranslationLocked))
             {
                 return false;
             }
@@ -71,7 +71,7 @@ public readonly struct MovementCapabilityQuery
         return entity != Entity.Null
             && entityManager.Exists(entity)
             && (entityManager.HasComponent<PushableTag>(entity)
-                || tagQuery.HasTag(entity, MovementGameplayTags.Pushable));
+                || semanticQuery.HasTag(entity, MovementGameplayTags.Pushable));
     }
 
     private Entity ResolveRigidBody(Entity entity)

@@ -6,12 +6,24 @@ public abstract partial class ScopedBodyDirtyFromDestroySystem<TScope, TEdgeTag>
     where TEdgeTag : unmanaged, IComponentData
 {
     private EntityQuery tickQuery;
+    private EntityQuery destroyEventQuery;
+    private EntityQuery scopeEdgeQuery;
+    private EntityQuery dirtyQuery;
+    private EntityQuery affectedSetQuery;
 
     protected override void OnCreate()
     {
         tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        destroyEventQuery = GetEntityQuery(typeof(EntityDestroyingEvent));
+        scopeEdgeQuery = GetEntityQuery(typeof(GraphEdge), typeof(TEdgeTag));
+        dirtyQuery = GetEntityQuery(typeof(BodyDirtyTag<TScope>));
+        affectedSetQuery = GetEntityQuery(
+            typeof(BodyAffectedSource<TScope>),
+            typeof(BodyAffectedEndpoint<TScope>),
+            typeof(BodyAffectedEdge<TScope>),
+            typeof(BodyAffectedBody<TScope>));
         RequireForUpdate(tickQuery);
-        RequireForUpdate<EntityDestroyingEvent>();
+        RequireForUpdate(destroyEventQuery);
     }
 
     protected override void OnUpdate()
@@ -23,18 +35,16 @@ public abstract partial class ScopedBodyDirtyFromDestroySystem<TScope, TEdgeTag>
             return;
         }
 
-        var query = EntityManager.CreateEntityQuery(typeof(EntityDestroyingEvent));
-        var events = query.ToEntityArray(Allocator.Temp);
+        var events = destroyEventQuery.ToEntityArray(Allocator.Temp);
         var shouldMarkDirty = false;
 
         for (int i = 0; i < events.Length; i++)
         {
             var destroyingEvent = EntityManager.GetComponentData<EntityDestroyingEvent>(events[i]);
 
-            if (AffectsBodyLifecycle(destroyingEvent.Target))
+            if (RecordAffectedDestroyTarget(destroyingEvent.Target))
             {
                 shouldMarkDirty = true;
-                break;
             }
         }
 
@@ -44,34 +54,62 @@ public abstract partial class ScopedBodyDirtyFromDestroySystem<TScope, TEdgeTag>
         }
 
         events.Dispose();
-        query.Dispose();
     }
 
-    private bool AffectsBodyLifecycle(Entity target)
+    private bool RecordAffectedDestroyTarget(Entity target)
     {
         if (target == Entity.Null || !EntityManager.Exists(target))
         {
             return false;
         }
 
+        var affectedSet = Entity.Null;
+        var changed = false;
+
         if (EntityManager.HasComponent<BodySourceTag<TScope>>(target))
         {
-            return true;
+            affectedSet = GetOrCreateAffectedSet(affectedSet);
+            BodyAffectedSet.AddSource<TScope>(EntityManager, affectedSet, target);
+            MarkAffectedOwnerBody(affectedSet, target);
+            changed = true;
         }
 
         if (EntityManager.HasComponent<GraphEdge>(target)
             && EntityManager.HasComponent<TEdgeTag>(target))
         {
-            return true;
+            affectedSet = GetOrCreateAffectedSet(affectedSet);
+            MarkAffectedEdge(affectedSet, target);
+            changed = true;
         }
 
-        return IsScopeEdgeEndpoint(target);
+        if (IsScopeEdgeEndpoint(target, ref affectedSet))
+        {
+            BodyAffectedSet.AddEndpoint<TScope>(EntityManager, affectedSet, target);
+            MarkAffectedOwnerBody(affectedSet, target);
+            changed = true;
+        }
+
+        if (EntityManager.HasComponent<BodyTag<TScope>>(target))
+        {
+            affectedSet = GetOrCreateAffectedSet(affectedSet);
+            BodyAffectedSet.AddBody<TScope>(EntityManager, affectedSet, target);
+            changed = true;
+        }
+
+        return changed;
     }
 
-    private bool IsScopeEdgeEndpoint(Entity target)
+    private Entity GetOrCreateAffectedSet(Entity affectedSet)
     {
-        var query = EntityManager.CreateEntityQuery(typeof(GraphEdge), typeof(TEdgeTag));
-        var edges = query.ToEntityArray(Allocator.Temp);
+        return affectedSet == Entity.Null
+            ? BodyAffectedSet.GetOrCreate<TScope>(EntityManager, affectedSetQuery)
+            : affectedSet;
+    }
+
+    private bool IsScopeEdgeEndpoint(Entity target, ref Entity affectedSet)
+    {
+        var edges = scopeEdgeQuery.ToEntityArray(Allocator.Temp);
+        var isEndpoint = false;
 
         for (int i = 0; i < edges.Length; i++)
         {
@@ -86,27 +124,54 @@ public abstract partial class ScopedBodyDirtyFromDestroySystem<TScope, TEdgeTag>
 
             if (graphEdge.A == target || graphEdge.B == target)
             {
-                edges.Dispose();
-                query.Dispose();
-                return true;
+                affectedSet = GetOrCreateAffectedSet(affectedSet);
+                MarkAffectedEdge(affectedSet, edge);
+                isEndpoint = true;
             }
         }
 
         edges.Dispose();
-        query.Dispose();
-        return false;
+        return isEndpoint;
     }
 
     private void MarkBodyDirty()
     {
-        var query = EntityManager.CreateEntityQuery(typeof(BodyDirtyTag<TScope>));
-
-        if (query.IsEmptyIgnoreFilter)
+        if (dirtyQuery.IsEmptyIgnoreFilter)
         {
             var dirty = EntityManager.CreateEntity();
             EntityManager.AddComponentData(dirty, new BodyDirtyTag<TScope>());
         }
+    }
 
-        query.Dispose();
+    private void MarkAffectedEdge(Entity affectedSet, Entity edge)
+    {
+        BodyAffectedSet.AddEdge<TScope>(EntityManager, affectedSet, edge);
+
+        if (!EntityManager.HasComponent<GraphEdge>(edge))
+        {
+            return;
+        }
+
+        var graphEdge = EntityManager.GetComponentData<GraphEdge>(edge);
+        BodyAffectedSet.AddEndpoint<TScope>(EntityManager, affectedSet, graphEdge.A);
+        BodyAffectedSet.AddEndpoint<TScope>(EntityManager, affectedSet, graphEdge.B);
+        MarkAffectedOwnerBody(affectedSet, graphEdge.A);
+        MarkAffectedOwnerBody(affectedSet, graphEdge.B);
+    }
+
+    private void MarkAffectedOwnerBody(Entity affectedSet, Entity member)
+    {
+        if (!EntityManager.Exists(member)
+            || !EntityManager.HasComponent<BodyMemberOwner<TScope>>(member))
+        {
+            return;
+        }
+
+        var owner = EntityManager.GetComponentData<BodyMemberOwner<TScope>>(member);
+
+        if (owner.Body != Entity.Null)
+        {
+            BodyAffectedSet.AddBody<TScope>(EntityManager, affectedSet, owner.Body);
+        }
     }
 }

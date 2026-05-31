@@ -158,6 +158,22 @@ public readonly struct RelationEdgeCreateCommand
         return this;
     }
 
+    public RelationEdgeCreateCommand WithRopeDefinition(RopeDefinitionId definitionId)
+    {
+        var definition = new RopeEdgeDefinitionRef { DefinitionId = definitionId };
+
+        if (entityManager.HasComponent<RopeEdgeDefinitionRef>(Request))
+        {
+            entityManager.SetComponentData(Request, definition);
+        }
+        else
+        {
+            entityManager.AddComponentData(Request, definition);
+        }
+
+        return this;
+    }
+
     private void AddTag<T>()
         where T : unmanaged, IComponentData
     {
@@ -185,6 +201,22 @@ public readonly struct RelationEdgeRetagCommand
     {
         RelationProtocolTypes.RequireApprovedEdgeTag<TEdgeTag>();
         AddTag<TEdgeTag>();
+        return this;
+    }
+
+    public RelationEdgeRetagCommand WithRopeDefinition(RopeDefinitionId definitionId)
+    {
+        var definition = new RopeEdgeDefinitionRef { DefinitionId = definitionId };
+
+        if (entityManager.HasComponent<RopeEdgeDefinitionRef>(Request))
+        {
+            entityManager.SetComponentData(Request, definition);
+        }
+        else
+        {
+            entityManager.AddComponentData(Request, definition);
+        }
+
         return this;
     }
 
@@ -222,6 +254,7 @@ internal static class RelationProtocolTypes
             || type == typeof(HardEdgeTag)
             || type == typeof(HealthEdgeTag)
             || type == typeof(RopeEdgeTag)
+            || type == typeof(SnakeTendonEdgeTag)
             || type == typeof(CircuitEdgeTag)
             || type == typeof(ContactEdgeTag)
             || type == typeof(DeleteBoundaryEdgeTag))

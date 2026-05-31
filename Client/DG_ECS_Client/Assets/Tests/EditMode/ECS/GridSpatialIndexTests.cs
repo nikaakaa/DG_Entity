@@ -158,7 +158,7 @@ public sealed class GridSpatialIndexTests
             ChunkOccupants = jobChunkOccupants,
             CellSummaries = jobCellSummaries,
             Result = jobResult
-        }.Run();
+        }.Schedule().Complete();
 
         Assert.That(jobResult[0].OccupantCount, Is.EqualTo(builderResult.OccupantCount));
         Assert.That(jobResult[0].CellCount, Is.EqualTo(builderResult.CellCount));

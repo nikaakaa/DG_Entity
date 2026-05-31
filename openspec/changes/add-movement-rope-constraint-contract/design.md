@@ -1,147 +1,157 @@
 ## Context
 
-当前 Move / Push 已经通过标准行为管线落地：
+当前基线已经确认：
 
 ```text
-BehaviorRequest
--> declaration / resolver
--> BehaviorMovementContribution
--> Movement Contribution Reducer
--> Movement Solve
--> Movement Plan Build
--> Plan Arbitration
--> Commit
--> Result Lifecycle
+GE -> OwnedGameplayTag / modifier view
+Relation Protocol -> GraphCreateRequest / GraphDestroyRequest
+Graph lifecycle -> GraphEdge + edge tag authority
+Movement producer -> BehaviorMovementContribution
+RopeConstraint -> correction BehaviorMovementContribution
+Movement Reducer -> Solve -> Plan -> Arbitration -> Commit -> Result
+Presentation bridge -> Presentation view
+Presentation materialization -> ECS presentation entity
 ```
 
-`Movement Contribution Reducer` 只负责同 tick、同 body 的 cardinal movement contribution 聚合，不实现 rope、rotate、rebound、GE、Tag 或 Attribute 聚合。现有 `RopeEdgeTag` 属于 Domain / Relation Graph 的 edge tag，表达长期关系事实；Behavior 模块可以读取它，但不能在未批准 authority boundary 下创建或删除它。
-
-本 change 只定义不可形变 rope constraint 的模块契约：它作为 Movement 业务族内的 concrete module adapter，在 Movement Reducer 前读取当前 tick movement contribution 和 rope graph snapshot，输出 rope correction movement contribution。它不是独立 `RopeRequest`，也不是 GE lifecycle 的一部分。
+本 change 不新增第二套 Ability、Motion、Relation、Presentation 或 EventBus。绳子要沿用现有四层边界：GE 只给能力视图，Relation Graph 只持有连接事实，RopeConstraint 只做 Movement module，Presentation 只读 view / cue。
 
 ## Goals
 
-- 定义 RopeConstraint 模块在 Behavior / Movement 管线里的位置。
-- 定义 RopeConstraint 与 GE / Tag / capability、Relation Graph、Movement Reducer、Plan Arbitration、Commit 的边界。
-- 定义模块化静态配置可声明什么、不能声明什么。
-- 定义 v0 的不可形变曼哈顿 rope constraint 语义边界和失败 / unresolved 策略。
-- 为后续实现拆出足够细的代码、测试、文档和手动验证任务。
+- 把 Ropeable、rope edge、rope solver、rope visualization 和 RWE debug entry 串成一个可实现的一期链路。
+- 支持整数格绳长配置：`RestLengthCells`、`MaxLengthCells` 和 `SolverBudget`。
+- 保持 RopeConstraint 不写 `GridPosition`、`GraphEdge`、`BehaviorConsequencePlan`、`BehaviorResult` 或 Presentation state。
+- 保持 GE 不遍历 rope graph、不计算距离、不产生 movement contribution。
+- 保持 RWE 只作为 Editor / Development Build debug 入口，并通过 GE apply/remove request、Relation Protocol、TickPipeline 和 Presentation view 使用正式路径。
+- 明确墙阻挡、多绳冲突、cycle / budget 超限、非 Ropeable endpoint 等边界的失败策略。
 
 ## Non-Goals
 
-- 不实现代码。
-- 不实现完整 rope 行为、RopeRequest、抓取 / 发射绳子、attach / detach 操作。
-- 不创建、不删除、不 retag `GraphEdge` 或 `RopeEdgeTag`。
-- 不新增 Relation Graph commit boundary。
-- 不实现连续物理、力学张力、弹性、断绳、摆动、旋转或 diagonal correction。
-- 不把 Movement Reducer 改成 Rope / Damage / Tag / Relation 的通用 aggregator。
-- 不让 GE 执行 rope graph 遍历、距离约束求解或 movement contribution 写入。
-- 不新增私有 TickPipeline、EventBus、隐藏队列、runtime mutable handler registry、private commit 或 private result lifecycle。
+- 不实现连续物理绳、弹性、摆动、旋转、斜向 correction 或力学张力。
+- 不实现断绳；`Breakable` 仅可作为静态配置占位，不能触发 Relation Graph lifecycle。
+- 不新增 `RopeRequest`、私有 TickPipeline、私有 Commit、私有 Result lifecycle、EventBus 或 hidden queue。
+- 不让 RWE 直接写 `OwnedGameplayTag`、`ActiveGameplayEffect`、`GraphEdge`、`RopeEdgeTag`、`GridPosition` 移动结果或 Presentation authority state。
+- 不让 Presentation 直接扫描 Relation Graph 来生成表现；必须经 bridge 投影成 view。
 
 ## Decisions
 
-### Decision: RopeConstraint 是 Movement 模块，不是独立行为
+### Decision: 绳边事实属于 Relation Graph
 
-RopeConstraint v0 不新增 request type，也不要求 VM 发起 `RopeRequest`。它由已有 Move / Push 或后续已批准 movement producer 产生的 `BehaviorMovementContribution` 触发：
+绳子连接事实使用：
 
 ```text
-Movement producer
--> BehaviorMovementContribution
--> RopeConstraint module
+GraphEdge
++ RopeEdgeTag
++ RopeEdgeDefinitionRef(optional, approved edge metadata)
+```
+
+`GraphEdge + RopeEdgeTag` 是权威连接事实。`RopeEdgeDefinitionRef` 只引用静态定义，不携带当前距离、方向、blocker、winner、correction 或求解状态。
+
+创建、删除和 retag 必须通过 Relation Protocol command / request，由 Graph lifecycle 写入最终事实。RopeConstraint、GE、Presentation 和 RWE UI 都不能直接写 edge authority facts。
+
+### Decision: RopeDefinition 是静态配置，不是运行时状态
+
+一期静态定义包含：
+
+```text
+RopeDefinitionId
+RestLengthCells
+MaxLengthCells
+SolverBudget
+Breakable(false/true placeholder)
+VisualStyleId
+RequiredEndpointTag = Ropeable
+```
+
+`RestLengthCells` 和 `MaxLengthCells` 必须是整数格，且 `0 <= RestLengthCells <= MaxLengthCells`。一期使用 `MaxLengthCells` 作为不可伸长上限；`RestLengthCells` 可用于展示或后续 slack 语义，但不引入弹性。
+
+如果某条 rope edge 没有 definition ref，系统使用批准的默认 RopeDefinition。默认定义可以是 `MaxLengthCells = 1`，保持现有相邻绳基线。
+
+### Decision: Ropeable 来自 GE granted tag
+
+正式能力来源是：
+
+```text
+GameplayEffectApplyRequest
+-> ActiveGameplayEffect
+-> OwnedGameplayTag(Ropeable)
+-> RopeCapabilityQuery / GameplayTagViewQuery
+-> RopeConstraint read-only
+```
+
+`RopeableTag` 这类兼容组件只能作为迁移或测试夹具，不能成为正式配置来源。RWE 的 Apply / Remove Ropeable 操作必须创建 GE apply / remove request，并请求 ActiveGameplay tick。
+
+### Decision: 非 Ropeable endpoint 可以存在边，但求解会阻塞
+
+Relation Protocol 可以创建合法 endpoint 之间的 `RopeEdgeTag`，不把 GE 能力检查塞进 Graph lifecycle。
+
+RopeConstraint 求解时，如果任一 endpoint 缺少 required endpoint tag、不可移动或不可用，而相关 proposed movement 会违反 `MaxLengthCells`，相关移动集合必须 blocked / unresolved。RWE 为了调试体验应在创建 rope edge 时拒绝缺少 Ropeable 的选中对象，或先引导用户 Apply Ropeable GE；这只是 debug UX，不改变正式 Relation 权威规则。
+
+### Decision: RopeConstraint 只产生 Movement correction
+
+RopeConstraint 的接入点保持：
+
+```text
+current tick BehaviorMovementContribution snapshot
+-> RopeConstraint collect / decide / apply
 -> rope correction BehaviorMovementContribution
 -> Movement Contribution Reducer
 ```
 
-RopeConstraint 可以作为静态配置 / catalog 里的 module declaration 被声明，但运行时 concrete execution 仍通过 approved ECS system group 接入，不通过中心 switch 或 runtime handler registry 执行。
+RopeConstraint 不创建 final plan。它必须把 correction 与 root movement request / causality 关联，让 Movement Reducer、Movement Solve、Plan Arbitration、Commit 和 Result Lifecycle 继续负责最终成功、失败和权威事实写入。
 
-### Decision: Ropeable 是能力输入，不是求解器
+### Decision: 相关 rope 移动必须原子化
 
-`ropeable` 语义表示 endpoint 是否允许被 rope constraint 修正。它可以来自 GE 派生 tag、兼容 tag 或后续 approved capability view，但 RopeConstraint 只能通过 `RopeCapabilityQuery` 这类只读查询边界读取。
-
-GE 可以提供：
+一期语义是不可伸长约束，而不是“能动多少动多少”。因此 A 拉 B、B 拉 C 或多分支 rope correction 必须按相关移动集合处理：
 
 ```text
-OwnedGameplayTag(Ropeable)
-GameplayModifierAggregate 中后续批准的 rope 参数
+全部 required correction 可求解且下游 plan 可提交 -> 一起成功
+任一 required correction blocked / conflict / budget exceeded -> 相关 root request unresolved 或 blocked
 ```
 
-GE 不可以：
+如果墙或静态障碍阻挡 required correction，下游 Movement Solve / Plan 必须让相关 request 失败或 blocked，不能只提交 A 的移动而把 B / C 留在原地。
+
+### Decision: 多绳冲突先在 RopeConstraint 内归约
+
+RopeConstraint 先按 endpoint 聚合同 tick correction：
 
 ```text
-遍历 RopeEdgeTag graph
-计算曼哈顿距离约束
-写 BehaviorMovementContribution
-写 GridPosition / GraphEdge / RopeEdgeTag
+同 endpoint 同方向 -> 合并为一个 correction contribution
+同 endpoint 反向 / 垂直 / 不兼容 -> unresolved
 ```
 
-### Decision: 只读已有 RopeEdgeTag 图
+最终 `GridPosition` 写冲突仍交给 Plan Arbitration。RopeConstraint 不按 ECS query order 选 winner。
 
-RopeConstraint v0 只读取已存在的 `GraphEdge + RopeEdgeTag`。创建、删除、断裂、保存加载、跨 subtree 外部引用和 retag 都属于 Relation Graph authority 或后续 rope relation change，不属于本模块契约。
+### Decision: cycle 和复杂拓扑使用固定预算
 
-### Decision: v0 使用曼哈顿不可形变相邻约束
+RopeConstraint 必须有 `SolverBudget`，并维护 visited / propagation snapshot 或等价有界策略。cycle、分支或拓扑无法稳定时输出 unresolved / terminal / Trace，不继续无限处理，也不写部分 correction。
 
-v0 rope constraint 使用曼哈顿距离：
+### Decision: 可视化经 Presentation bridge
+
+正式 rope 可视化路径：
 
 ```text
-abs(dx) + abs(dy) <= ropeLength
+GraphEdge + RopeEdgeTag + RopeDefinitionRef + endpoint GridPosition
+-> Rope presentation bridge
+-> BehaviorPresentationRelationView 或 approved rope relation view
+-> Presentation materialization
 ```
 
-v0 固定 `ropeLength = 1`，只表达两个 endpoint 必须保持紧密相邻。它不从 edge data component、静态配置或运行时输入读取长度。
+bridge 可以读取 Domain / Service facts，因为它是被批准的投影系统；Presentation materialization 只读 presentation view / prefab catalog，不直接读 `GraphEdge` 或 `GridPosition`。
 
-当 movement contribution 会导致某条 rope edge endpoint 距离超过 1 时，RopeConstraint 可以计算 cardinal correction candidate。v0 不做 diagonal correction，不做连续长度，不做弹性。
-
-### Decision: 主动端 / 被动端是传播轮次内的角色
-
-主动端不是长期身份。每一轮传播中：
-
-```text
-已有 proposed movement / movement contribution 的 endpoint = 主动端
-通过 RopeEdgeTag 被该 proposed movement 影响的另一端 = 被动端
-```
-
-如果主动端移动后会让 rope distance 超过 1，且被动端可移动，RopeConstraint 可以给被动端生成同方向 correction movement contribution。该 correction 在下一轮传播中也可以成为新的主动输入，用于贪吃蛇式链式传播。
-
-如果两端同 tick 都有 proposed movement，则先用 snapshot 判断两端移动后的距离：
-
-```text
-距离仍 <= 1 -> 约束满足，不生成 correction
-距离 > 1 -> v0 视为不兼容主动位移，输出 unresolved / terminal
-```
-
-### Decision: 任一端不可移动会阻止相关 rope 位移
-
-v0 不使用“只有一端可动则另一端力度 *2”的力模型。不可形变相邻约束下，只要相关 rope edge 的任一 endpoint 不可移动，且 proposed movement 会违反距离 1，RopeConstraint 必须阻止相关位移，输出 approved terminal / unresolved / Trace，不生成绕过不可移动端的 correction。
-
-### Decision: 固定预算避免死循环
-
-RopeConstraint v0 使用 fixed iteration budget 和 visited / snapshot 语义，避免环和分叉导致死循环。超过预算、同 endpoint correction 冲突、垂直方向无法确定或拓扑无法稳定时，输出 unresolved / terminal / Trace，不写 movement contribution。
-
-### Decision: Rope correction 最终交给 Movement Reducer
-
-RopeConstraint 不创建 final plan。可移动 correction 必须转换为 `BehaviorMovementContribution`，再交给已有 Movement Reducer / Solve / Plan / Arbitration / Commit。
-
-```text
-rope correction
--> BehaviorMovementContribution
--> Movement Contribution Reducer
--> Movement Solve
--> GridDisplacement plan
--> Plan Arbitration
--> Commit
-```
-
-因此同一 body 上玩家 movement、push、rope correction 或未来 approved movement producer 的冲突仍由 Movement Reducer 处理，最终 GridPosition 写冲突仍由 Plan Arbitration 和 Commit 处理。
+RWE 可以额外画 Editor / Development Build debug overlay，但 overlay 只能读 snapshot，不写权威事实。
 
 ## Risks / Trade-offs
 
-- 风险：RopeConstraint 被误解为 GE 或独立行为。
-  - 缓解：spec 明确 GE 只提供能力 / 参数，RopeConstraint 是 Movement module，不新增 request。
-- 风险：RopeConstraint 读写 Relation Graph 形成隐藏 authority。
-  - 缓解：v0 只读 `RopeEdgeTag`，不创建 / 删除 / retag edge。
-- 风险：多节点 rope graph v0 求解不完整。
-  - 缓解：采用 fixed iteration budget，复杂冲突 unresolved；先保证确定性和不越界。
-- 风险：配置驱动被塞入运行时 rope 值。
-  - 缓解：静态配置只声明 module / input / output / reason / stage 契约，不包含 endpoint、方向、距离、blocker、winner 或 correction。
+- 风险：把 RopeDefinitionRef 做成 Relation Graph 运行时状态。
+  - 缓解：edge 只保存 definition id，所有长度 / style / required tag 来自静态定义；不保存 current distance / blocker / winner。
+- 风险：RWE 为了方便直接写 GE / Graph。
+  - 缓解：spec 要求 RWE Apply / Remove Ropeable 走 GE request，Create / Delete rope edge 走 Relation Protocol。
+- 风险：Presentation 为了画线直接读 Graph。
+  - 缓解：新增 bridge 投影，materialization 仍只读 view。
+- 风险：链式 rope 的完全求解复杂度过高。
+  - 缓解：一期只做整数格不可伸长、cardinal correction、固定预算和 deterministic unresolved。
 
 ## Open Questions
 
-- v0 阻止相关位移时，最终 terminal detail 命名使用 `RopeConstraintBlocked`、`RopeConstraintUnresolved`，还是复用现有 `ConsequenceBlocked` / `ConsequenceFailed` reason 并只在 detail 中区分？实现阶段需要保持 request-result lifecycle 路径，不新增 result owner。
+- `RopeEdgeDefinitionRef` 的最终命名可以在实现时按现有 Graph metadata 命名风格调整，但语义必须保持“静态定义引用，不是运行时求解状态”。
+- `Breakable` 一期是否完全不落 C# 字段，还是落静态配置占位字段但不被 runtime 读取；推荐落配置占位并在测试中确认不会触发 destroy。

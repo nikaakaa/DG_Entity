@@ -410,6 +410,51 @@ public sealed class MovePushDebugPlaytestTests
     }
 
     [Test]
+    public void GameplayRigidBodyRelationAdapterCompositeSplitsAfterPortRemoveAndMovesSeparately()
+    {
+        var pipeline = new MovePushPipeline(world);
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Left);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, box, RuntimeWorldEditorDirection.Left);
+        pipeline.RunQueuedTick();
+        var edge = GetSingleEntity<GraphEdge>();
+        var initialBody = entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(actor).Body;
+        Assert.That(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(box).Body, Is.EqualTo(initialBody));
+
+        var rightPortEffect = FindActiveGameplayEffect(actor, GameplayPortEffectSpecIds.Right);
+        Assert.That(rightPortEffect, Is.Not.EqualTo(Entity.Null));
+        CreateGameplayEffectRemoveRequest(rightPortEffect);
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+        Assert.That(new GameplayTagViewQuery(entityManager).HasTag(actor, GameplayPortTagIds.Right), Is.False);
+
+        new RelationCrud(entityManager).DestroyEdge(edge);
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+        RuntimeWorldEditorUtility.CreateCleanupRequest(entityManager);
+        pipeline.RunQueuedTick();
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+
+        Assert.That(entityManager.Exists(edge), Is.True);
+        Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.True);
+        Assert.That(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(actor).Body, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(box).Body, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(actor).Body, Is.Not.EqualTo(entityManager.GetComponentData<BodyMemberOwner<RigidBodyScopeTag>>(box).Body));
+
+        RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, actor, RuntimeWorldEditorDirection.Right);
+        RuntimeWorldEditorUtility.CreateFullTickRequest(entityManager);
+        pipeline.RunQueuedTick();
+        var move = FindMoveRequestByActor(actor);
+
+        Assert.That(entityManager.GetComponentData<GridPosition>(actor).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(box).Value, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(move).ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        Assert.That(FindPushRequestByTarget(box), Is.Not.EqualTo(Entity.Null));
+    }
+
+    [Test]
     public void SavedIpushLayoutPlacesPortedPushBoxesButNoMoveActor()
     {
         var pipeline = new MovePushPipeline(world);
@@ -501,6 +546,36 @@ public sealed class MovePushDebugPlaytestTests
         return Entity.Null;
     }
 
+    private Entity FindActiveGameplayEffect(Entity target, GameplayEffectSpecId specId)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(ActiveGameplayEffect));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < entities.Length; i++)
+        {
+            var active = entityManager.GetComponentData<ActiveGameplayEffect>(entities[i]);
+
+            if (active.Target == target
+                && active.State == ActiveGameplayEffectState.Active
+                && active.SpecId.Value == specId.Value)
+            {
+                return entities[i];
+            }
+        }
+
+        return Entity.Null;
+    }
+
+    private Entity CreateGameplayEffectRemoveRequest(Entity activeEffect)
+    {
+        var request = entityManager.CreateEntity();
+        entityManager.AddComponentData(request, new GameplayEffectRemoveRequest
+        {
+            ActiveEffect = activeEffect
+        });
+        return request;
+    }
+
     private Entity CreateMoveRequest(Entity actor, RuntimeWorldEditorDirection direction)
     {
         var request = entityManager.CreateEntity();
@@ -560,6 +635,7 @@ public sealed class MovePushDebugPlaytestTests
         private readonly SimulationTickDriverSystem driverSystem;
         private readonly SimulationTickSystem tickSystem;
         private readonly TickServiceSystemGroup serviceGroup;
+        private readonly TickCommitSystemGroup tickCommitGroup;
         private readonly TickEndSystemGroup endGroup;
         private readonly EventCleanupSystem eventCleanupSystem;
 
@@ -585,7 +661,6 @@ public sealed class MovePushDebugPlaytestTests
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<GraphLifecycleSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<GraphIncidentIndexBuildSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodySourceDirtySystem>());
-            gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyDirtyFromDestroySystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyLifecycleSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyMemberOwnerIndexSystem>());
             gameplayRelationGroup.AddSystemToUpdateList(world.CreateSystemManaged<GridSpatialIndexBuildSystem>());
@@ -650,9 +725,9 @@ public sealed class MovePushDebugPlaytestTests
             planGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorPlanArbitrationSystem>());
             planGroup.SortSystems();
 
-            var commitGroup = world.CreateSystemManaged<BehaviorCommitSystemGroup>();
-            commitGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorGridPositionCommitSystem>());
-            commitGroup.SortSystems();
+            var behaviorCommitGroup = world.CreateSystemManaged<BehaviorCommitSystemGroup>();
+            behaviorCommitGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorGridPositionCommitSystem>());
+            behaviorCommitGroup.SortSystems();
 
             serviceGroup = world.CreateSystemManaged<TickServiceSystemGroup>();
             serviceGroup.AddSystemToUpdateList(gameplayEffectGroup);
@@ -675,9 +750,14 @@ public sealed class MovePushDebugPlaytestTests
             serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorClaimArbitrationSystem>());
             serviceGroup.AddSystemToUpdateList(consequenceGroup);
             serviceGroup.AddSystemToUpdateList(planGroup);
-            serviceGroup.AddSystemToUpdateList(commitGroup);
+            serviceGroup.AddSystemToUpdateList(behaviorCommitGroup);
             serviceGroup.AddSystemToUpdateList(world.CreateSystemManaged<BehaviorRequestResultLifecycleSystem>());
             serviceGroup.SortSystems();
+
+            tickCommitGroup = world.CreateSystemManaged<TickCommitSystemGroup>();
+            tickCommitGroup.AddSystemToUpdateList(world.CreateSystemManaged<DeferredDestroySystem>());
+            tickCommitGroup.AddSystemToUpdateList(world.CreateSystemManaged<RigidBodyDirtyFromDestroySystem>());
+            tickCommitGroup.SortSystems();
 
             endGroup = world.CreateSystemManaged<TickEndSystemGroup>();
             endGroup.SortSystems();
@@ -688,6 +768,7 @@ public sealed class MovePushDebugPlaytestTests
             driverSystem.Update();
             tickSystem.Update();
             serviceGroup.Update();
+            tickCommitGroup.Update();
             endGroup.Update();
             eventCleanupSystem.Update();
         }

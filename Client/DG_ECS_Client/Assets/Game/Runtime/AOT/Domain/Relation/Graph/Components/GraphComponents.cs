@@ -6,6 +6,21 @@ public struct GraphEdge : IComponentData
     public Entity B;
 }
 
+public struct RopeDefinitionId
+{
+    public ulong Value;
+}
+
+public struct RopeVisualStyleId
+{
+    public ulong Value;
+}
+
+public struct RopeEdgeDefinitionRef : IComponentData
+{
+    public RopeDefinitionId DefinitionId;
+}
+
 public struct GraphIncidentEdge : IBufferElementData
 {
     public Entity Edge;
@@ -55,6 +70,10 @@ public struct HealthEdgeTag : IComponentData
 }
 
 public struct RopeEdgeTag : IComponentData
+{
+}
+
+public struct SnakeTendonEdgeTag : IComponentData
 {
 }
 

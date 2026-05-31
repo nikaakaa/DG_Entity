@@ -24,6 +24,86 @@
     "desc": "不需要显式 claim resource"
   },
   {
+    "id": "无GE堆叠策略",
+    "kind": "GameplayEffectStackPolicy",
+    "numericId": 0,
+    "owner": "GameplayEffect",
+    "displayName": "无GE堆叠策略",
+    "desc": "第一版不处理 stack 聚合"
+  },
+  {
+    "id": "无GE刷新策略",
+    "kind": "GameplayEffectRefreshPolicy",
+    "numericId": 0,
+    "owner": "GameplayEffect",
+    "displayName": "无GE刷新策略",
+    "desc": "第一版不处理 refresh"
+  },
+  {
+    "id": "GE每目标每行为每tick去重",
+    "kind": "GameplayEffectTriggerPolicy",
+    "numericId": 1,
+    "owner": "GameplayEffect",
+    "displayName": "GE每目标每行为每tick去重",
+    "desc": "Target + TriggerEventId + BehaviorDefinitionId + Tick"
+  },
+  {
+    "id": "GE目标作为Owner",
+    "kind": "GameplayEffectEntityBinding",
+    "numericId": 1,
+    "owner": "GameplayEffect",
+    "displayName": "GE目标作为Owner",
+    "desc": "BehaviorStartRequest.Owner 使用 effect target"
+  },
+  {
+    "id": "GE施加者作为Owner",
+    "kind": "GameplayEffectEntityBinding",
+    "numericId": 2,
+    "owner": "GameplayEffect",
+    "displayName": "GE施加者作为Owner",
+    "desc": "BehaviorStartRequest.Owner 使用 effect instigator"
+  },
+  {
+    "id": "GE目标作为Anchor",
+    "kind": "GameplayEffectEntityBinding",
+    "numericId": 3,
+    "owner": "GameplayEffect",
+    "displayName": "GE目标作为Anchor",
+    "desc": "BehaviorStartRequest.Anchor 使用 effect target"
+  },
+  {
+    "id": "GE施加者作为Anchor",
+    "kind": "GameplayEffectEntityBinding",
+    "numericId": 4,
+    "owner": "GameplayEffect",
+    "displayName": "GE施加者作为Anchor",
+    "desc": "BehaviorStartRequest.Anchor 使用 effect instigator"
+  },
+  {
+    "id": "GE目标作为Target",
+    "kind": "GameplayEffectEntityBinding",
+    "numericId": 5,
+    "owner": "GameplayEffect",
+    "displayName": "GE目标作为Target",
+    "desc": "预留给后续 adapter 输入"
+  },
+  {
+    "id": "GE触发OnApplied",
+    "kind": "GameplayEffectTriggerEvent",
+    "numericId": 1,
+    "owner": "GameplayEffect",
+    "displayName": "GE触发OnApplied",
+    "desc": "active effect StartTick == 当前 tick"
+  },
+  {
+    "id": "GE触发OnActiveTick",
+    "kind": "GameplayEffectTriggerEvent",
+    "numericId": 2,
+    "owner": "GameplayEffect",
+    "displayName": "GE触发OnActiveTick",
+    "desc": "active effect 激活期间按周期触发"
+  },
+  {
     "id": "网格位移输入",
     "kind": "InputSlot",
     "numericId": 1,
@@ -206,5 +286,45 @@
     "owner": "Core",
     "displayName": "Owner目标",
     "desc": "入口命令把 request target 绑定到 runtime owner"
+  },
+  {
+    "id": "可被绳子拉动",
+    "kind": "GameplayEffect",
+    "numericId": 430001,
+    "owner": "RopeConstraint",
+    "displayName": "可被绳子拉动",
+    "desc": "GE granted tag 示例"
+  },
+  {
+    "id": "Ropeable",
+    "kind": "GameplayTag",
+    "numericId": 431003,
+    "owner": "RopeConstraint",
+    "displayName": "Ropeable",
+    "desc": "绳子约束只读的 tag view"
+  },
+  {
+    "id": "GE示例权重",
+    "kind": "GameplayModifierChannel",
+    "numericId": 430101,
+    "owner": "GameplayEffect",
+    "displayName": "GE示例权重",
+    "desc": "GE modifier 示例 channel"
+  },
+  {
+    "id": "GE示例OnApplied启动尝试移动",
+    "kind": "GameplayEffectTriggerBinding",
+    "numericId": 430201,
+    "owner": "GameplayEffect",
+    "displayName": "GE示例OnApplied启动尝试移动",
+    "desc": "测试用 GE OnApplied trigger binding"
+  },
+  {
+    "id": "GE示例OnActiveTick启动尝试移动",
+    "kind": "GameplayEffectTriggerBinding",
+    "numericId": 430202,
+    "owner": "GameplayEffect",
+    "displayName": "GE示例OnActiveTick启动尝试移动",
+    "desc": "测试用 GE OnActiveTick trigger binding"
   }
 ]

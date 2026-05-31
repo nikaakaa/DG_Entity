@@ -18,6 +18,16 @@ ID_REGISTRY_ROWS = [
     ["无输入", "InputSlot", 0, "Core", "无输入", "不需要运行时输入槽"],
     ["无策略", "Policy", 0, "Core", "无策略", "不需要额外 policy"],
     ["无claim资源", "ClaimResource", 0, "Core", "无claim资源", "不需要显式 claim resource"],
+    ["无GE堆叠策略", "GameplayEffectStackPolicy", 0, "GameplayEffect", "无GE堆叠策略", "第一版不处理 stack 聚合"],
+    ["无GE刷新策略", "GameplayEffectRefreshPolicy", 0, "GameplayEffect", "无GE刷新策略", "第一版不处理 refresh"],
+    ["GE每目标每行为每tick去重", "GameplayEffectTriggerPolicy", 1, "GameplayEffect", "GE每目标每行为每tick去重", "Target + TriggerEventId + BehaviorDefinitionId + Tick"],
+    ["GE目标作为Owner", "GameplayEffectEntityBinding", 1, "GameplayEffect", "GE目标作为Owner", "BehaviorStartRequest.Owner 使用 effect target"],
+    ["GE施加者作为Owner", "GameplayEffectEntityBinding", 2, "GameplayEffect", "GE施加者作为Owner", "BehaviorStartRequest.Owner 使用 effect instigator"],
+    ["GE目标作为Anchor", "GameplayEffectEntityBinding", 3, "GameplayEffect", "GE目标作为Anchor", "BehaviorStartRequest.Anchor 使用 effect target"],
+    ["GE施加者作为Anchor", "GameplayEffectEntityBinding", 4, "GameplayEffect", "GE施加者作为Anchor", "BehaviorStartRequest.Anchor 使用 effect instigator"],
+    ["GE目标作为Target", "GameplayEffectEntityBinding", 5, "GameplayEffect", "GE目标作为Target", "预留给后续 adapter 输入"],
+    ["GE触发OnApplied", "GameplayEffectTriggerEvent", 1, "GameplayEffect", "GE触发OnApplied", "active effect StartTick == 当前 tick"],
+    ["GE触发OnActiveTick", "GameplayEffectTriggerEvent", 2, "GameplayEffect", "GE触发OnActiveTick", "active effect 激活期间按周期触发"],
     ["网格位移输入", "InputSlot", 1, "MovePush", "网格位移输入", "request 必须提供网格位移方向输入"],
     ["目标刚体范围解析", "ResolverContract", 1, "MovePush", "目标刚体范围解析", "按 request target 解析刚体作用范围"],
     ["后果失败", "ResultReason", 6, "Core", "后果失败", "ConsequenceFailed"],
@@ -41,6 +51,11 @@ ID_REGISTRY_ROWS = [
     ["尝试移动", "BehaviorDefinition", 3001, "MovePush", "尝试移动", "MoveRequest -> branch -> finish / push / fail"],
     ["调试移动", "Command", 4001, "RuntimeWorldEditor", "调试移动", "Runtime World Editor / Debug PlayerControl 移动命令"],
     ["Owner目标", "CommandTargetBinding", 1, "Core", "Owner目标", "入口命令把 request target 绑定到 runtime owner"],
+    ["可被绳子拉动", "GameplayEffect", 430001, "RopeConstraint", "可被绳子拉动", "GE granted tag 示例"],
+    ["Ropeable", "GameplayTag", 431003, "RopeConstraint", "Ropeable", "绳子约束只读的 tag view"],
+    ["GE示例权重", "GameplayModifierChannel", 430101, "GameplayEffect", "GE示例权重", "GE modifier 示例 channel"],
+    ["GE示例OnApplied启动尝试移动", "GameplayEffectTriggerBinding", 430201, "GameplayEffect", "GE示例OnApplied启动尝试移动", "测试用 GE OnApplied trigger binding"],
+    ["GE示例OnActiveTick启动尝试移动", "GameplayEffectTriggerBinding", 430202, "GameplayEffect", "GE示例OnActiveTick启动尝试移动", "测试用 GE OnActiveTick trigger binding"],
 ]
 
 

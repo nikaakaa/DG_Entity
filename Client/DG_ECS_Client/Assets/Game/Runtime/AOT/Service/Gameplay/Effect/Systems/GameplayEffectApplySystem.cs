@@ -35,7 +35,7 @@ public partial class GameplayEffectApplySystem : SystemBase
     private void ConsumeRequest(Entity requestEntity, uint tick)
     {
         var request = EntityManager.GetComponentData<GameplayEffectApplyRequest>(requestEntity);
-        var hasSpec = GameplayEffectStaticSpecRegistry.TryGet(request.SpecId, out var spec);
+        var hasSpec = GameplayEffectSpecProvider.TryGet(request.SpecId, out var spec);
         var targetUsable = EntityLifecycle.CanUse(EntityManager, request.Target);
 
         if (hasSpec && targetUsable)
@@ -86,7 +86,7 @@ public partial class GameplayEffectApplySystem : SystemBase
                     Channel = modifierSpecs[i].Channel,
                     Op = modifierSpecs[i].Op,
                     Value = modifierSpecs[i].Value,
-                    Priority = spec.Priority
+                    Priority = modifierSpecs[i].Priority == 0 ? spec.Priority : modifierSpecs[i].Priority
                 });
             }
         }

@@ -5,6 +5,17 @@ public static class RopeConstraintGameplayTags
     public static readonly GameplayTagId Ropeable = new GameplayTagId { Value = 431003 };
 }
 
+public static class RopeConstraintGameplayEffectSpecIds
+{
+    public static readonly GameplayEffectSpecId Ropeable = new GameplayEffectSpecId { Value = 430001 };
+}
+
+public static class GameplayEffectStaticIds
+{
+    public static readonly GameplayEffectSpecId Ropeable = RopeConstraintGameplayEffectSpecIds.Ropeable;
+    public static readonly GameplayTagId RopeableTag = RopeConstraintGameplayTags.Ropeable;
+}
+
 public struct RopeableTag : IComponentData
 {
 }
@@ -12,13 +23,13 @@ public struct RopeableTag : IComponentData
 public readonly struct RopeConstraintCapabilityQuery
 {
     private readonly EntityManager entityManager;
-    private readonly GameplayTagViewQuery tagQuery;
+    private readonly GameplaySemanticQuery semanticQuery;
     private readonly MovementCapabilityQuery movementQuery;
 
     public RopeConstraintCapabilityQuery(EntityManager entityManager)
     {
         this.entityManager = entityManager;
-        tagQuery = new GameplayTagViewQuery(entityManager);
+        semanticQuery = new GameplaySemanticQuery(entityManager);
         movementQuery = new MovementCapabilityQuery(entityManager);
     }
 
@@ -60,6 +71,6 @@ public readonly struct RopeConstraintCapabilityQuery
         return entity != Entity.Null
             && entityManager.Exists(entity)
             && (entityManager.HasComponent<RopeableTag>(entity)
-                || tagQuery.HasTag(entity, RopeConstraintGameplayTags.Ropeable));
+                || semanticQuery.HasTag(entity, RopeConstraintGameplayTags.Ropeable));
     }
 }

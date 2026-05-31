@@ -1,18 +1,27 @@
-﻿using Unity.Collections;
+using Unity.Burst;
+using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 [UpdateInGroup(typeof(BehaviorConsequencePlanBuildSystemGroup))]
 public partial class BehaviorMovementPlanBuildSystem : SystemBase
 {
+    private EntityQuery tickQuery;
+    private EntityQuery simulationTickQuery;
+    private EntityQuery solveOutcomeQuery;
+
     protected override void OnCreate()
     {
-        RequireForUpdate<TickPipelineEvent>();
+        tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        simulationTickQuery = GetEntityQuery(typeof(SimulationTick));
+        solveOutcomeQuery = GetEntityQuery(typeof(BehaviorMovementSolveOutcome));
+        RequireForUpdate(tickQuery);
     }
 
     protected override void OnUpdate()
     {
-        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+        var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
         if ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) == 0)
         {
@@ -20,8 +29,7 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
         }
 
         var tick = ReadSimulationTick();
-        using var query = EntityManager.CreateEntityQuery(typeof(BehaviorMovementSolveOutcome));
-        using var subjectBodies = query.ToEntityArray(Allocator.Temp);
+        using var subjectBodies = solveOutcomeQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < subjectBodies.Length; i++)
         {
@@ -100,13 +108,14 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
         return false;
     }
 
-    private bool TryCreatePlan(BehaviorMovementSolveOutcome outcome, NativeList<Entity> members, uint tick)
+private bool TryCreatePlan(BehaviorMovementSolveOutcome outcome, NativeList<Entity> members, uint tick)
     {
         var requestEntity = outcome.RepresentativeRequestEntity;
         var request = EntityManager.GetComponentData<BehaviorRequest>(requestEntity);
-        var memberInputs = new NativeList<BehaviorMovementPlanDraftMemberInput>(Allocator.Temp);
-        var effects = new NativeList<BehaviorMovementPlanDraftEffect>(Allocator.Temp);
-        var sources = new NativeList<BehaviorMovementPlanDraftSource>(Allocator.Temp);
+        var memberInputs = new NativeList<BehaviorMovementPlanDraftMemberInput>(Allocator.TempJob);
+        var effects = new NativeList<BehaviorMovementPlanDraftEffect>(Allocator.TempJob);
+        var sources = new NativeList<BehaviorMovementPlanDraftSource>(Allocator.TempJob);
+        var jobResult = new NativeArray<BehaviorMovementPlanDraftJobResult>(1, Allocator.TempJob);
 
         for (int i = 0; i < members.Length; i++)
         {
@@ -128,23 +137,29 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
         }
 
         CollectPlanSources(outcome.SubjectBody, requestEntity, request.RequestId, tick, sources);
-        var result = BehaviorMovementPlanDraftBuilder.Build(
-            new BehaviorMovementPlanDraftInput
+        new BehaviorMovementPlanDraftJob
+        {
+            Input = new BehaviorMovementPlanDraftInput
             {
                 Outcome = outcome,
                 PlanRequestId = request.RequestId,
                 PlanRequestEntity = requestEntity,
                 Tick = tick
             },
-            memberInputs.AsArray(),
-            sources,
-            effects);
+            Members = memberInputs.AsArray(),
+            Sources = sources.AsArray(),
+            Result = jobResult,
+            Effects = effects
+        }.Schedule().Complete();
+
+        var result = jobResult[0].Result;
 
         if (result.Status == BehaviorMovementPlanDraftStatus.MissingMemberGridPosition)
         {
             memberInputs.Dispose();
             effects.Dispose();
             sources.Dispose();
+            jobResult.Dispose();
             FailRequest(requestEntity, tick, "MissingMemberGridPosition");
             return false;
         }
@@ -198,6 +213,7 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
         memberInputs.Dispose();
         effects.Dispose();
         sources.Dispose();
+        jobResult.Dispose();
         return true;
     }
 
@@ -281,14 +297,12 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
 
     private uint ReadSimulationTick()
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
-
-        if (query.IsEmptyIgnoreFilter)
+        if (simulationTickQuery.IsEmptyIgnoreFilter)
         {
             return 0;
         }
 
-        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+        return EntityManager.GetComponentData<SimulationTick>(simulationTickQuery.GetSingletonEntity()).Value;
     }
 
     private static void AddUnique(NativeList<Entity> members, Entity member)
@@ -310,6 +324,67 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
         }
 
         return false;
+    }
+}
+
+public struct BehaviorMovementPlanDraftJobResult
+{
+    public BehaviorMovementPlanDraftResult Result;
+    public int EffectCount;
+    public int SourceCount;
+}
+
+[BurstCompile]
+public struct BehaviorMovementPlanDraftJob : IJob
+{
+    public BehaviorMovementPlanDraftInput Input;
+    [ReadOnly] public NativeArray<BehaviorMovementPlanDraftMemberInput> Members;
+    [ReadOnly] public NativeArray<BehaviorMovementPlanDraftSource> Sources;
+    public NativeArray<BehaviorMovementPlanDraftJobResult> Result;
+    public NativeList<BehaviorMovementPlanDraftEffect> Effects;
+
+    public void Execute()
+    {
+        Effects.Clear();
+
+        for (int i = 0; i < Members.Length; i++)
+        {
+            var member = Members[i];
+
+            if (member.IsAvailable == 0 || member.HasGridPosition == 0)
+            {
+                Result[0] = new BehaviorMovementPlanDraftJobResult
+                {
+                    Result = new BehaviorMovementPlanDraftResult
+                    {
+                        Status = BehaviorMovementPlanDraftStatus.MissingMemberGridPosition
+                    },
+                    SourceCount = Sources.Length
+                };
+                return;
+            }
+        }
+
+        for (int i = 0; i < Members.Length; i++)
+        {
+            var member = Members[i];
+            Effects.Add(new BehaviorMovementPlanDraftEffect
+            {
+                Target = member.Member,
+                FromCell = member.FromCell,
+                ToCell = member.ToCell
+            });
+        }
+
+        Result[0] = new BehaviorMovementPlanDraftJobResult
+        {
+            Result = new BehaviorMovementPlanDraftResult
+            {
+                Status = BehaviorMovementPlanDraftStatus.Created
+            },
+            EffectCount = Effects.Length,
+            SourceCount = Sources.Length
+        };
     }
 }
 

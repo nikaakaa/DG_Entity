@@ -23,7 +23,7 @@ public partial class GameplayHealthBodyRelationAdapterSystem : SystemBase
 
         using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<OwnedGameplayTag>());
         using var entities = query.ToEntityArray(Allocator.Temp);
-        var tagQuery = new GameplayTagViewQuery(EntityManager);
+        var semanticQuery = new GameplaySemanticQuery(EntityManager);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -34,13 +34,13 @@ public partial class GameplayHealthBodyRelationAdapterSystem : SystemBase
                 continue;
             }
 
-            if (tagQuery.HasTag(source, HealthBodyRelationTagIds.BodySourceHealth))
+            if (semanticQuery.HasTag(source, HealthBodyRelationTagIds.BodySourceHealth))
             {
                 SubmitGrant(source);
             }
         }
 
-        ReleaseMissingGrants(tagQuery);
+        ReleaseMissingGrants(semanticQuery);
     }
 
     private void SubmitGrant(Entity source)
@@ -51,7 +51,7 @@ public partial class GameplayHealthBodyRelationAdapterSystem : SystemBase
         }
     }
 
-    private void ReleaseMissingGrants(GameplayTagViewQuery tagQuery)
+    private void ReleaseMissingGrants(GameplaySemanticQuery semanticQuery)
     {
         using var grantQuery = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BodySourceGrant<HealthBodyScopeTag>>());
         using var grants = grantQuery.ToEntityArray(Allocator.Temp);
@@ -62,7 +62,7 @@ public partial class GameplayHealthBodyRelationAdapterSystem : SystemBase
 
             if (grant.Key.Value != GrantKey.Value
                 || HasPendingReleaseRequest(grant.Source)
-                || tagQuery.HasTag(grant.Source, HealthBodyRelationTagIds.BodySourceHealth))
+                || semanticQuery.HasTag(grant.Source, HealthBodyRelationTagIds.BodySourceHealth))
             {
                 continue;
             }

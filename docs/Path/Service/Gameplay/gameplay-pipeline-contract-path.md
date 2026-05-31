@@ -32,6 +32,7 @@ Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Components/
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectApplySystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectLifecycleSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectViewRebuildSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectTriggerAdapterSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Systems/BehaviorRequestReadyTickGateSystem.cs
@@ -92,7 +93,7 @@ Arbitration -> BehaviorClaimArbitrationSystem、BehaviorPlanArbitrationSystem
 Commit -> BehaviorGridPositionCommitSystem 与 future typed commit
 Result -> BehaviorRequestResultLifecycleSystem、BehaviorResultResolveSystem
 State Update -> GameplayEffectApplySystem、GameplayEffectLifecycleSystem、GameplayEffectViewRebuildSystem
-Adapter / Bridge -> GameplayRigidBodyRelationAdapterSystem、GameplayHealthBodyRelationAdapterSystem、MovementCapabilityQuery
+Adapter / Bridge -> GameplayEffectTriggerAdapterSystem、GameplayRigidBodyRelationAdapterSystem、GameplayHealthBodyRelationAdapterSystem、MovementCapabilityQuery
 Relation Update -> BodySource grant request / release / resolution、Relation Protocol command systems、Graph lifecycle、Body lifecycle
 Presentation Read -> BehaviorPresentationNodeEmissionSystem、PresentationMaterializationSystem
 ```
@@ -104,9 +105,12 @@ GridSpatialIndexBuildSystem 仍属于 TickPipeline 授权的 GridSpatialIndex re
 BehaviorMovementContributionReducerSystem 仍属于 BehaviorConsequenceReduceSystemGroup
 BehaviorMovementSolveSystem 仍属于 BehaviorConsequenceRuleSystemGroup
 BehaviorMovementPlanBuildSystem 仍属于 BehaviorConsequencePlanBuildSystemGroup
+RigidTargetScopedBodyResolverSystem / HealthTargetScopedBodyResolverSystem 仍属于 BehaviorResolverStrategySystemGroup
+GameplayRigidBodyRelationAdapterSystem 仍属于 GameplayRelationUpdateSystemGroup
+GraphIncidentIndexBuildSystem 仍属于 GameplayRelationUpdateSystemGroup
 ```
 
-decider / job 只消费 collect 阶段采样出的 unmanaged input；ECS buffer / component / terminal / Trace 写入仍停留在原 system 的 apply 阶段。本改造不新增 Gameplay pipeline stage、Motion layer、EventBus、singleton authority snapshot 或 alternate Commit path。
+decider / job 只消费 collect 阶段采样出的 unmanaged input；ECS buffer / component / terminal / Trace / RelationCrud request 写入仍停留在原 system 的 apply 阶段。本改造不新增 Gameplay pipeline stage、Motion layer、EventBus、singleton authority snapshot、跨帧 job queue 或 alternate Commit path。
 
 ## 允许链路
 
@@ -114,6 +118,7 @@ decider / job 只消费 collect 阶段采样出的 unmanaged input；ECS buffer 
 GE tag / modifier view -> approved request gate input
 GE modifier view -> approved typed movement parameter 或 contribution producer input
 Behavior result / rule outcome -> approved GameplayEffectApplyRequest
+GE state / view -> GameplayEffectTriggerAdapterSystem -> BehaviorStartRequest
 GE relation tag / intent -> approved Relation Protocol command
 State / result cue -> Presentation cue adapter
 Movement final outcome -> BehaviorConsequencePlan -> Plan Arbitration -> Commit
@@ -126,6 +131,8 @@ Behavior config source -> BehaviorDefinition / BehaviorStep / BehaviorResultTran
 
 ```text
 GE 自动创建 BehaviorRequest
+GE core 自动创建 BehaviorStartRequest
+GE Trigger Adapter 直接创建 BehaviorRequest
 GE 直接写 GridPosition / TreeChild / GraphEdge / BodyMember / Presentation view
 Adapter / bridge 直接写 ActiveGameplayEffect 或任何 Domain authority fact
 Gate / Resolver / Claim / Rule Producer / Plan Arbitration 直接写 GridPosition
@@ -143,6 +150,7 @@ Presentation 写 Domain / Behavior / GE / Attribute / Relation / Destroy authori
 本 contract 目前只记录链路语义，不实现任何具体 gameplay loop。
 GE v0 的 tag / modifier view 当前尚未被 Behavior / Movement / Relation / Presentation 正式消费。
 Attribute、Damage、Heal、Cost、Cooldown、GrantedAbility 和 GameplayCue bridge 尚未落地。
+GE Trigger Adapter 当前只桥接到标准 BehaviorStartRequest，不执行行为、不写请求结果、不写权威事实。
 当前只用 contract tests 和现有模块测试证明不越权，后续每个具体接入仍需要自己的 OpenSpec 与 EditMode 测试。
 ```
 
@@ -160,6 +168,7 @@ Attribute、Damage、Heal、Cost、Cooldown、GrantedAbility 和 GameplayCue bri
 ```text
 GameplayPipelineContractTests
 GameplayStateUpdateDoesNotCreateBehaviorOrAuthorityFacts
+GeneratedGameplayEffectCodeStaysOutsideBehaviorPipelineFolders
 BehaviorPreCommitStagesDoNotWriteAuthorityFactsOrResults
 PresentationReadConsumesViewsWithoutDomainGameplayOrDestroyAuthority
 GameplayEffectLifecycle_DoesNotWriteGridTreeGraphBodyOrBehaviorRequest

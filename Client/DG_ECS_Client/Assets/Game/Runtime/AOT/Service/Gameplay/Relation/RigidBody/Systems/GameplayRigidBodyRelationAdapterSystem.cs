@@ -1,5 +1,7 @@
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 [UpdateInGroup(typeof(GameplayRelationUpdateSystemGroup))]
@@ -30,9 +32,8 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
 
         try
         {
-            SubmitBodySourceGrants(ref frame);
-            SubmitPortEdges(ref frame);
-            ReleaseMissingGrants(ref frame);
+            RunAdapterJob(ref frame);
+            ApplyIntents(ref frame);
         }
         finally
         {
@@ -86,6 +87,48 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         CollectHardEdgePairs(ref frame);
         CollectPendingHardEdgePairs(ref frame);
         return frame;
+    }
+
+    private void RunAdapterJob(ref AdapterFrame frame)
+    {
+        var job = new AdapterJob
+        {
+            Candidates = frame.Candidates.AsArray(),
+            CellCandidates = frame.CellCandidates,
+            RigidSources = frame.RigidSources,
+            RigidSourceOrder = frame.RigidSourceOrder.AsArray(),
+            AdapterGrants = frame.AdapterGrants,
+            AdapterGrantOrder = frame.AdapterGrantOrder.AsArray(),
+            PendingGrantRequests = frame.PendingGrantRequests,
+            PendingReleaseRequests = frame.PendingReleaseRequests,
+            HardEdgePairs = frame.HardEdgePairs,
+            GrantIntents = frame.GrantIntents,
+            ReleaseIntents = frame.ReleaseIntents,
+            HardEdgeCreateIntents = frame.HardEdgeCreateIntents
+        };
+
+        job.Schedule().Complete();
+    }
+
+    private void ApplyIntents(ref AdapterFrame frame)
+    {
+        var crud = new RelationCrud(EntityManager);
+
+        for (int i = 0; i < frame.GrantIntents.Length; i++)
+        {
+            crud.GrantBodySource<RigidBodyScopeTag>(frame.GrantIntents[i].Source, GrantKey);
+        }
+
+        for (int i = 0; i < frame.HardEdgeCreateIntents.Length; i++)
+        {
+            var intent = frame.HardEdgeCreateIntents[i];
+            crud.CreateEdge(intent.A, intent.B).WithEdgeTag<HardEdgeTag>();
+        }
+
+        for (int i = 0; i < frame.ReleaseIntents.Length; i++)
+        {
+            crud.ReleaseBodySource<RigidBodyScopeTag>(frame.ReleaseIntents[i].Source, GrantKey);
+        }
     }
 
     private int CalculateFrameCapacity(int ownedTagCount)
@@ -410,7 +453,7 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         }
     }
 
-    private static int CompareEntity(Entity left, Entity right)
+    public static int CompareEntity(Entity left, Entity right)
     {
         if (left.Index != right.Index)
         {
@@ -425,14 +468,14 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         return 0;
     }
 
-    private struct CandidateRecord
+    public struct CandidateRecord
     {
         public Entity Entity;
         public GridCellKey Cell;
         public byte PortMask;
     }
 
-    private struct EntityPairKey : System.IEquatable<EntityPairKey>
+    public struct EntityPairKey : System.IEquatable<EntityPairKey>
     {
         public Entity A;
         public Entity B;
@@ -460,6 +503,166 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         }
     }
 
+    public struct BodySourceGrantIntent
+    {
+        public Entity Source;
+    }
+
+    public struct BodySourceReleaseIntent
+    {
+        public Entity Source;
+    }
+
+    public struct HardEdgeCreateIntent
+    {
+        public Entity A;
+        public Entity B;
+    }
+
+    [BurstCompile]
+    public struct AdapterJob : IJob
+    {
+        [ReadOnly] public NativeArray<CandidateRecord> Candidates;
+        [ReadOnly] public NativeParallelMultiHashMap<GridCellKey, int> CellCandidates;
+        [ReadOnly] public NativeHashSet<Entity> RigidSources;
+        [ReadOnly] public NativeArray<Entity> RigidSourceOrder;
+        [ReadOnly] public NativeHashSet<Entity> AdapterGrants;
+        [ReadOnly] public NativeArray<Entity> AdapterGrantOrder;
+        public NativeHashSet<Entity> PendingGrantRequests;
+        public NativeHashSet<Entity> PendingReleaseRequests;
+        public NativeHashSet<EntityPairKey> HardEdgePairs;
+        public NativeList<BodySourceGrantIntent> GrantIntents;
+        public NativeList<BodySourceReleaseIntent> ReleaseIntents;
+        public NativeList<HardEdgeCreateIntent> HardEdgeCreateIntents;
+
+        public void Execute()
+        {
+            SubmitGrantIntents();
+            SubmitHardEdgeIntents();
+            SubmitReleaseIntents();
+        }
+
+        private void SubmitGrantIntents()
+        {
+            for (int i = 0; i < RigidSourceOrder.Length; i++)
+            {
+                var source = RigidSourceOrder[i];
+
+                if (AdapterGrants.Contains(source)
+                    || PendingGrantRequests.Contains(source))
+                {
+                    continue;
+                }
+
+                GrantIntents.Add(new BodySourceGrantIntent { Source = source });
+                PendingGrantRequests.Add(source);
+            }
+        }
+
+        private void SubmitHardEdgeIntents()
+        {
+            for (int i = 0; i < Candidates.Length; i++)
+            {
+                var source = Candidates[i];
+
+                TryCreateForDirection(source, new int2(1, 0), PortRight, PortLeft);
+                TryCreateForDirection(source, new int2(-1, 0), PortLeft, PortRight);
+                TryCreateForDirection(source, new int2(0, 1), PortUp, PortDown);
+                TryCreateForDirection(source, new int2(0, -1), PortDown, PortUp);
+            }
+        }
+
+        private void SubmitReleaseIntents()
+        {
+            for (int i = 0; i < AdapterGrantOrder.Length; i++)
+            {
+                var source = AdapterGrantOrder[i];
+
+                if (PendingReleaseRequests.Contains(source)
+                    || RigidSources.Contains(source))
+                {
+                    continue;
+                }
+
+                ReleaseIntents.Add(new BodySourceReleaseIntent { Source = source });
+                PendingReleaseRequests.Add(source);
+            }
+        }
+
+        private void TryCreateForDirection(
+            CandidateRecord source,
+            int2 offset,
+            byte sourcePort,
+            byte targetPort)
+        {
+            if ((source.PortMask & sourcePort) == 0)
+            {
+                return;
+            }
+
+            var targetCell = new GridCellKey { Value = source.Cell.Value + offset };
+            var selected = Entity.Null;
+
+            if (!CellCandidates.TryGetFirstValue(targetCell, out var candidateIndex, out var iterator))
+            {
+                return;
+            }
+
+            do
+            {
+                var target = Candidates[candidateIndex];
+
+                if (target.Entity == source.Entity
+                    || CompareEntity(source.Entity, target.Entity) > 0
+                    || (target.PortMask & targetPort) == 0)
+                {
+                    continue;
+                }
+
+                var pair = EntityPairKey.Create(source.Entity, target.Entity);
+
+                if (HardEdgePairs.Contains(pair))
+                {
+                    continue;
+                }
+
+                if (selected == Entity.Null || CompareEntity(target.Entity, selected) < 0)
+                {
+                    selected = target.Entity;
+                }
+            }
+            while (CellCandidates.TryGetNextValue(out candidateIndex, ref iterator));
+
+            if (selected == Entity.Null)
+            {
+                return;
+            }
+
+            var selectedPair = EntityPairKey.Create(source.Entity, selected);
+            HardEdgeCreateIntents.Add(new HardEdgeCreateIntent
+            {
+                A = source.Entity,
+                B = selected
+            });
+            HardEdgePairs.Add(selectedPair);
+        }
+
+        private static int CompareEntity(Entity left, Entity right)
+        {
+            if (left.Index != right.Index)
+            {
+                return left.Index < right.Index ? -1 : 1;
+            }
+
+            if (left.Version != right.Version)
+            {
+                return left.Version < right.Version ? -1 : 1;
+            }
+
+            return 0;
+        }
+    }
+
     private struct AdapterFrame : System.IDisposable
     {
         public NativeList<CandidateRecord> Candidates;
@@ -471,18 +674,24 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
         public NativeHashSet<Entity> PendingGrantRequests;
         public NativeHashSet<Entity> PendingReleaseRequests;
         public NativeHashSet<EntityPairKey> HardEdgePairs;
+        public NativeList<BodySourceGrantIntent> GrantIntents;
+        public NativeList<BodySourceReleaseIntent> ReleaseIntents;
+        public NativeList<HardEdgeCreateIntent> HardEdgeCreateIntents;
 
         public AdapterFrame(int capacity)
         {
-            Candidates = new NativeList<CandidateRecord>(capacity, Allocator.Temp);
-            CellCandidates = new NativeParallelMultiHashMap<GridCellKey, int>(capacity, Allocator.Temp);
-            RigidSources = new NativeHashSet<Entity>(capacity, Allocator.Temp);
-            RigidSourceOrder = new NativeList<Entity>(capacity, Allocator.Temp);
-            AdapterGrants = new NativeHashSet<Entity>(capacity, Allocator.Temp);
-            AdapterGrantOrder = new NativeList<Entity>(capacity, Allocator.Temp);
-            PendingGrantRequests = new NativeHashSet<Entity>(capacity, Allocator.Temp);
-            PendingReleaseRequests = new NativeHashSet<Entity>(capacity, Allocator.Temp);
-            HardEdgePairs = new NativeHashSet<EntityPairKey>(capacity, Allocator.Temp);
+            Candidates = new NativeList<CandidateRecord>(capacity, Allocator.TempJob);
+            CellCandidates = new NativeParallelMultiHashMap<GridCellKey, int>(capacity, Allocator.TempJob);
+            RigidSources = new NativeHashSet<Entity>(capacity, Allocator.TempJob);
+            RigidSourceOrder = new NativeList<Entity>(capacity, Allocator.TempJob);
+            AdapterGrants = new NativeHashSet<Entity>(capacity, Allocator.TempJob);
+            AdapterGrantOrder = new NativeList<Entity>(capacity, Allocator.TempJob);
+            PendingGrantRequests = new NativeHashSet<Entity>(capacity, Allocator.TempJob);
+            PendingReleaseRequests = new NativeHashSet<Entity>(capacity, Allocator.TempJob);
+            HardEdgePairs = new NativeHashSet<EntityPairKey>(capacity, Allocator.TempJob);
+            GrantIntents = new NativeList<BodySourceGrantIntent>(capacity, Allocator.TempJob);
+            ReleaseIntents = new NativeList<BodySourceReleaseIntent>(capacity, Allocator.TempJob);
+            HardEdgeCreateIntents = new NativeList<HardEdgeCreateIntent>(capacity, Allocator.TempJob);
         }
 
         public void Dispose()
@@ -496,6 +705,9 @@ public partial class GameplayRigidBodyRelationAdapterSystem : SystemBase
             PendingGrantRequests.Dispose();
             PendingReleaseRequests.Dispose();
             HardEdgePairs.Dispose();
+            GrantIntents.Dispose();
+            ReleaseIntents.Dispose();
+            HardEdgeCreateIntents.Dispose();
         }
     }
 }

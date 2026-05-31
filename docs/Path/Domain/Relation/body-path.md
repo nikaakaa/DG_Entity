@@ -52,8 +52,8 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayBodyRelationAdapterTests.
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Relation Body 组件、系统和 EditMode 测试需要通过 ECS asmdef 编译。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\tree-path.md：Body 不表达 ownership，Tree 提供结构身份、保存边界和删除边界；Body resolver 后续需要能从 Tree 查结构上下文。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Body lifecycle 读取 `GraphEdge` 与 scope 对应 edge tag；Graph 只提供边事实，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Rigid / Health SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在 TickPipelineEvent 授权阶段工作，Lifecycle 只在存在对应 `BodyDirtyTag<TScope>` 时 reconcile Body。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-graph-path.md：Body lifecycle 读取 `GraphIncidentEdge` 作为邻接入口，并逐条验证当前 `GraphEdge`、scope 对应 edge tag 与 endpoint 可用性；Graph 只提供边事实和 endpoint incident index，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Tick\simulation-tick-path.md：Rigid / Health SourceCommand、SourceDirty 兼容壳、GraphDirty、DirtyFromDestroy、Lifecycle 和 MemberOwnerIndex systems 只在 TickPipelineEvent 授权阶段工作，Lifecycle 只在存在对应 `BodyDirtyTag<TScope>` 时 reconcile Body。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Body 成员、来源边或 Body 自身进入 PendingDestroy 时，Body lifecycle 通过 EntityLifecycle 判断可用性；废弃 Body entity 通过 DestroyRequest 进入延迟销毁流程。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：scoped Body created / changed / merged / split / destroyed 事件通过 TransientEventWriter 创建。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：外部 Body source 声明通过 Relation Protocol declare / revoke request 或 scoped BodySource grant resolution 进入，避免外部直接写 `BodySourceTag<TScope>`。
@@ -80,13 +80,19 @@ BodySourceGrantRequest<TScope>
 BodySourceReleaseRequest<TScope>
 BodySourceManagedByGrants<TScope>
 BodyDirtyTag<TScope>
+BodyAffectedSource<TScope>
+BodyAffectedEndpoint<TScope>
+BodyAffectedEdge<TScope>
+BodyAffectedBody<TScope>
 BodyMemberOwnerIndexDirtyTag<TScope>
+BodyMemberOwnerAffectedBody<TScope>
+BodyMemberOwnerAffectedMember<TScope>
 BodyMemberOwner<TScope>
 RigidBodyScopeTag
 HealthBodyScopeTag
 ```
 
-`BodyTag` 和 `BodyMember` 保留在 `BodyComponents.cs`。`BodyTag<TScope>`、`BodySourceTag<TScope>`、`BodyDirtyTag<TScope>`、`BodyMemberOwnerIndexDirtyTag<TScope>` 和 `BodyMemberOwner<TScope>` 放在 `GenericBodyComponents.cs`。`RigidBodyScopeTag`、`HealthBodyScopeTag` 放在 `BodyScopeComponents.cs`。
+`BodyTag` 和 `BodyMember` 保留在 `BodyComponents.cs`。`BodyTag<TScope>`、`BodySourceTag<TScope>`、`BodyDirtyTag<TScope>`、`BodyAffectedSource<TScope>`、`BodyAffectedEndpoint<TScope>`、`BodyAffectedEdge<TScope>`、`BodyAffectedBody<TScope>`、`BodyMemberOwnerIndexDirtyTag<TScope>`、`BodyMemberOwnerAffectedBody<TScope>`、`BodyMemberOwnerAffectedMember<TScope>` 和 `BodyMemberOwner<TScope>` 放在 `GenericBodyComponents.cs`。`RigidBodyScopeTag`、`HealthBodyScopeTag` 放在 `BodyScopeComponents.cs`。
 
 `BodyTag` 是所有 Body entity 的统一查询标记。`BodyTag<TScope>` 表达具体 scope。`BodyMember` 不泛型化，因为 scope 已在 body entity 上表达。
 
@@ -103,8 +109,20 @@ BodySourceTag<RigidBodyScopeTag>
 BodySourceTag<HealthBodyScopeTag>
 BodyDirtyTag<RigidBodyScopeTag>
 BodyDirtyTag<HealthBodyScopeTag>
+BodyAffectedSource<RigidBodyScopeTag>
+BodyAffectedSource<HealthBodyScopeTag>
+BodyAffectedEndpoint<RigidBodyScopeTag>
+BodyAffectedEndpoint<HealthBodyScopeTag>
+BodyAffectedEdge<RigidBodyScopeTag>
+BodyAffectedEdge<HealthBodyScopeTag>
+BodyAffectedBody<RigidBodyScopeTag>
+BodyAffectedBody<HealthBodyScopeTag>
 BodyMemberOwnerIndexDirtyTag<RigidBodyScopeTag>
 BodyMemberOwnerIndexDirtyTag<HealthBodyScopeTag>
+BodyMemberOwnerAffectedBody<RigidBodyScopeTag>
+BodyMemberOwnerAffectedBody<HealthBodyScopeTag>
+BodyMemberOwnerAffectedMember<RigidBodyScopeTag>
+BodyMemberOwnerAffectedMember<HealthBodyScopeTag>
 BodyMemberOwner<RigidBodyScopeTag>
 BodyMemberOwner<HealthBodyScopeTag>
 ```
@@ -151,6 +169,14 @@ ScopedBodyMemberOwnerIndexSystem<TScope>
 
 不引入 runtime scope registry、反射注册、独立事件分发或新的缓存管线。
 
+`refactor-ecs-hot-path-query-hygiene` 后，Relation Body 热路径系统在 `OnCreate` 缓存稳定 `EntityQuery` 字段。缓存的是查询契约，不缓存跨 tick 的 `ToEntityArray` 结果；每次 update 仍只读取当前 ECS 状态并在当前 update 内释放临时数组。
+
+`refactor-relation-body-derived-hot-path` 后，`ScopedBodySourceDirtySystem<TScope>` 只保留 tick 授权兼容壳，不再缓存或扫描全量 source / body coverage，也不再写 `BodyDirtyTag<TScope>`。正式 runtime dirty 来源收口到 source command、graph request dirty bridge 和 destroy dirty。
+
+`refactor-relation-body-local-reconcile` 后，`BodyAffectedSource<TScope>`、`BodyAffectedEndpoint<TScope>`、`BodyAffectedEdge<TScope>` 和 `BodyAffectedBody<TScope>` 作为 scoped affected set 输入存在。affected set 只说明本次 Body lifecycle 需要检查哪些 source / endpoint / edge / old body，不是 membership、Graph 连通性或 source 资格的权威事实；最终 membership 仍从当前可用 `BodySourceTag<TScope>` 出发，通过 endpoint 上的 `GraphIncidentEdge` 读取 edge entity，并验证当前 `GraphEdge + TEdgeTag + EntityLifecycle` 后计算。affected set 在 lifecycle 消费后销毁，不跨 tick 保存。
+
+`BodyMemberOwnerAffectedBody<TScope>` 和 `BodyMemberOwnerAffectedMember<TScope>` 是 owner index affected set。Body lifecycle 在 create / patch / retire body 时记录需要重设 owner 的当前 body 与需要移除旧 owner 的 member；`ScopedBodyMemberOwnerIndexSystem<TScope>` 只消费这些派生索引输入，不反向影响 Body membership。
+
 ## 当前流程
 
 外部 Body source 写入口已经收口到 Relation Protocol：
@@ -159,12 +185,14 @@ ScopedBodyMemberOwnerIndexSystem<TScope>
 RelationCrud.DeclareBodySource<TScope>(source)
 -> BodySourceDeclareRequest<TScope>
 -> scoped Body source command system 在 ActiveGameplay 阶段写 BodySourceTag<TScope> 和 BodyDirtyTag<TScope>
+-> 记录 BodyAffectedSource<TScope>，若 source 已有 BodyMemberOwner<TScope> 则记录 old body
 ```
 
 ```text
 RelationCrud.RevokeBodySource<TScope>(source)
 -> BodySourceRevokeRequest<TScope>
 -> scoped Body source command system 在 ActiveGameplay 阶段移除 BodySourceTag<TScope> 并写 BodyDirtyTag<TScope>
+-> 记录 BodyAffectedSource<TScope> 和 source 所在 old body
 ```
 
 多来源 Body source 通过 grant 入口进入：
@@ -217,41 +245,65 @@ IncidentEdgeScopedBody
 Resolver 不写 `BodyMember`，不写 `BodyMemberOwner<TScope>`，不写 `BodyDirtyTag<TScope>`，不写 `BodySourceTag<TScope>`，不创建或销毁 Body entity。Body lifecycle 和 `ScopedBodyMemberOwnerIndexSystem<TScope>` 仍是 Body 权威事实与派生索引的 materialize / reconcile 路径。
 
 ```text
-BodySourceTag<TScope> entity 出现
--> scope 对应 SourceDirty system 检测到可用 source 没有 BodyMember 覆盖
--> 写 BodyDirtyTag<TScope>
+BodySourceDeclareRequest<TScope>
+-> scope 对应 SourceCommand system 写 BodySourceTag<TScope>
+-> 写 BodyDirtyTag<TScope> 和 BodyAffectedSource<TScope>
 -> scope 对应 Lifecycle system reconcile Body<TScope>
 -> 创建带 BodyTag + BodyTag<TScope> 的 Body entity
 -> 写 BodyMember(entity)
 -> Lifecycle 写 BodyMemberOwnerIndexDirtyTag<TScope>
--> scope 对应 MemberOwnerIndex system 重建 BodyMemberOwner<TScope>
--> 清除 BodyMemberOwnerIndexDirtyTag<TScope>
+-> Lifecycle 记录 BodyMemberOwnerAffectedBody<TScope> / BodyMemberOwnerAffectedMember<TScope>
+-> scope 对应 MemberOwnerIndex system patch affected owner index
+-> 清除 BodyMemberOwnerIndexDirtyTag<TScope> 和 owner affected set
 -> 通过 TransientEventWriter 产生 BodyCreatedEvent<TScope>
 ```
 
 ```text
 GraphCreateRequest / GraphRetagRequest / GraphDestroyRequest + scope 对应 edge tag 变化
 -> scope 对应 GraphDirty system 在 GraphLifecycleSystem 前读取 request
--> 只写 BodyDirtyTag<TScope>
+-> 写 BodyDirtyTag<TScope>，并记录 affected endpoint / edge / old body
 -> GraphLifecycleSystem 仍只写 GraphEdge / edge tag 或 DestroyRequest
--> Lifecycle 读取当前可用 BodySourceTag<TScope> 和 GraphEdge + TEdgeTag
+-> GraphIncidentIndexBuildSystem 在 dirty 时重建 endpoint incident buffer
+-> Lifecycle 优先按 affected set 局部 reconcile；缺少 affected set 时才 fallback 到全 scope reconcile
+-> Lifecycle 读取当前可用 BodySourceTag<TScope> 和 GraphIncidentEdge，并逐条验证 GraphEdge + TEdgeTag
 -> 只沿同时满足 source 资格和 edge 传播规则的节点连通
 -> materialize Body<TScope>
 -> 产生 scope 可识别的 BodyChangedEvent<TScope> / BodyMergedEvent<TScope>
 ```
 
-`RigidBodyGraphDirtySystem` / `HealthBodyGraphDirtySystem` 不再在稳定 `ActiveGameplay` 或空 `Cleanup` 管线里全量审计 `BodySourceTag`、`BodyMember` 与 `GraphEdge` 的一致性。它们只在 `ActiveGameplay` 阶段读取当前 tick 的 Graph lifecycle request，并在 request 上的 scope edge tag 集合可能改变该 scope 连通性时写 coarse `BodyDirtyTag<TScope>`。这保留了 Body lifecycle 的全量 reconcile 正确性，但避免无输入变化时每帧扫描 Graph / Body。
+`RigidBodyGraphDirtySystem` / `HealthBodyGraphDirtySystem` 不再在稳定 `ActiveGameplay` 或空 `Cleanup` 管线里全量审计 `BodySourceTag`、`BodyMember` 与 `GraphEdge` 的一致性。它们只在 `ActiveGameplay` 阶段读取当前 tick 的 Graph lifecycle request，并在 request 上的 scope edge tag 集合可能改变该 scope 连通性时写 coarse `BodyDirtyTag<TScope>` 和 scoped affected set。Body lifecycle 有 affected set 时只重算 affected old body / source / endpoint 的候选集合；没有 affected set 但存在 `BodyDirtyTag<TScope>` 时保留全量 fallback，保护测试、调试修复和旧入口。
 
-`ScopedBodySourceDirtySystem<TScope>` 只在 `ActiveGameplay` 阶段做 source coverage 兼容补偿，不在默认空 `Cleanup` 管线里扫描 source / body coverage。Cleanup 下的合法 dirty 来源是 `EntityDestroyingEvent`：
+`ScopedBodySourceDirtySystem<TScope>` 只保留 `TickPipelineEvent` 授权壳，不再做 source coverage 兼容补偿，也不在 `ActiveGameplay` 或默认空 `Cleanup` 管线里扫描 source / body coverage。Cleanup 下的合法 dirty 来源是 `EntityDestroyingEvent`：
 
 ```text
 DeferredDestroySystem(Cleanup)
 -> EntityDestroyingEvent
--> ScopedBodyDirtyFromDestroySystem<TScope, TEdgeTag>
+-> ScopedBodyDirtyFromDestroySystem<TScope, TEdgeTag> 在 TickCommitSystemGroup 中晚于 DeferredDestroySystem 读取事件
 -> 如果销毁 source / scope edge / endpoint / body 会影响 Body lifecycle，写 BodyDirtyTag<TScope>
+-> 记录 affected source / edge / endpoint / old body
+-> 下一次 ActiveGameplay 或 Cleanup 授权的 relation lifecycle 消费 dirty 和 affected set
 ```
 
-`BodyMemberOwner<TScope>` 是 resolver 读取的派生索引。`ScopedBodyMemberOwnerIndexSystem<TScope>` 只有同时存在 `TickPipelineEvent` 和 `BodyMemberOwnerIndexDirtyTag<TScope>` 时才清空并重建索引；稳定帧和空 Cleanup 不再重建 owner index。
+局部 reconcile 流程：
+
+```text
+BodyDirtyTag<TScope> + affected set
+-> 收集 affected old body 的旧成员
+-> 加入 affected source / endpoint 中当前仍可用且仍有 BodySourceTag<TScope> 的 source
+-> 通过 source endpoint 的 GraphIncidentEdge 扩展候选集合
+-> 对每条 incident edge 验证当前 GraphEdge、TEdgeTag、endpoint 可用性和 opposite BodySourceTag<TScope>
+-> 计算 connected components
+-> 最大 component 或 overlap 最多的 component 复用 old body identity
+-> 其他 split / new component 创建新 Body entity
+-> 无剩余可用 component 的 old body 移除 Body 组件并通过 EntityLifecycle.TryRequestDestroy 延迟销毁
+-> 写 BodyMemberOwnerIndexDirtyTag<TScope>
+-> 记录 BodyMemberOwnerAffectedBody<TScope> / BodyMemberOwnerAffectedMember<TScope>
+-> 清理 BodyDirtyTag<TScope> 和 affected set
+```
+
+局部 reconcile 不建立长期 Graph adjacency cache，不新增分帧调度器，不让 Graph / Behavior / Presentation 写 Body facts。候选 graph lookup 只在当前 lifecycle update 内存在。
+
+`BodyMemberOwner<TScope>` 是 resolver 读取的派生索引。`ScopedBodyMemberOwnerIndexSystem<TScope>` 只有同时存在 `TickPipelineEvent` 和 `BodyMemberOwnerIndexDirtyTag<TScope>` 时才更新索引；存在 owner affected set 时只移除 affected member 的旧 owner，并从 affected body 当前 `BodyMember` 写回 owner。只有 dirty tag 存在但缺少 owner affected set 时才保留全量 clear + rebuild fallback；稳定帧和空 Cleanup 不再重建 owner index。
 
 GE port 连接形成组合体时也走同一条路径：bridge 不写 Body facts，只让 GraphLifecycleSystem 先落地 `GraphEdge + HardEdgeTag`，随后 RigidBodyGraphDirtySystem / RigidBodyLifecycleSystem reconcile `Body<RigidBodyScopeTag>`。
 
@@ -281,7 +333,8 @@ edge 连接到缺少 BodySourceTag<TScope> 的 endpoint
 
 ```text
 source、edge、endpoint 或 body 进入 PendingDestroy
--> DirtyFromDestroy 或下一次 coverage / graph dirty 检测标记对应 BodyDirtyTag<TScope>
+-> DirtyFromDestroy 在 commit cleanup 阶段标记对应 BodyDirtyTag<TScope>
+-> 下一次授权的 Body lifecycle 消费 dirty 和 affected set
 -> Lifecycle 跳过不可用 source、edge、endpoint 和 body
 -> 废弃旧 Body 时移除 BodyTag<TScope> / BodyTag / BodyMember
 -> 调用 EntityLifecycle.TryRequestDestroy 创建 DestroyRequest
@@ -308,7 +361,8 @@ Body 保留局部细节入口：成员、Tree 上下文、GraphEdge、传播路�
 TScope 类型放在 Domain 公共 Body scope 契约中；Behavior 消费 scope，不让 Body lifecycle 依赖 Behavior 程序集
 scope lifecycle 复用现有 transient event 系统，不新增事件分发路径
 Graph lifecycle 不写 BodyDirtyTag<TScope>；Body 模块只读取 Graph request 来标记 scoped dirty
-BodyMemberOwner<TScope> 只由 Body owner index 系统重建，reconcile 后通过 BodyMemberOwnerIndexDirtyTag<TScope> gate 触发
+Graph lifecycle 不写 BodyAffected*<TScope>；affected set 由 Body source command、Body graph dirty bridge 和 Body dirty-from-destroy 系统写入
+BodyMemberOwner<TScope> 只由 Body owner index 系统 patch 或 fallback rebuild；Body lifecycle 只记录 owner affected set，并通过 BodyMemberOwnerIndexDirtyTag<TScope> gate 触发
 ```
 
 ## 当前未实现
@@ -372,8 +426,20 @@ BodyGraphDirty_InvalidCreateRequestDoesNotMarkDirty
 RigidBodyGraphDirty_EmptyCleanupDoesNotAuditGraphBodyMismatch
 RigidBodyGraphDirty_StableActiveGameplayWithoutRequestDoesNotAuditGraphBodyMismatch
 RigidBodySourceDirty_EmptyCleanupDoesNotAuditSourceCoverage
+RigidBodySourceDirty_StableActiveGameplayDoesNotAuditUncoveredSource
+RigidBodySourceDirty_StableActiveGameplayDoesNotAuditInvalidBodyMember
 RigidBodyMemberOwnerIndex_WaitsWithoutOwnerIndexDirty
+RigidBodyLifecycle_GraphCreateRequestMergesAfterIncidentIndexRebuild
+RigidBodyLifecycle_IncidentEdgeWithoutScopeTagIsIgnored
+RigidBodyLifecycle_StaleIncidentEdgeIsIgnored
+RigidBodyLifecycle_OwnerIndexAffectedPatchDoesNotClearUnrelatedOwner
+RigidBodyLifecycle_OwnerIndexPatchRemovesRevokedMemberOwner
+RigidBodyLifecycle_OwnerIndexPatchUpdatesSplitMembers
+RigidBodyLifecycle_OwnerIndexPatchRemovesRetiredBodyMemberOwner
 RigidBodyLifecycle_ReconcileMarksOwnerIndexDirtyAndOwnerIndexRebuilds
+RelationBodyHotPathSystemsCacheStableEntityQueries
+RelationBodyDerivedHotPathDoesNotKeepGlobalCoverageOrEdgeScanQueries
+TargetHotPathSystemsDoNotCreateEntityQueryInsideUpdateHelpers
 BehaviorPropagationResolver_TargetScopedBody_ResolvesRigidBody
 BehaviorPropagationResolver_TargetScopedBody_ResolvesHealthBody
 BehaviorPropagationResolver_TargetScopedBody_RejectsWrongScope

@@ -161,7 +161,7 @@ helper 不放业务判断：调用方仍负责 stage filter / generated tick / s
 helper 不消费 trace 上下文外的额外参数：如需更多 trace payload，先扩 BehaviorTraceWriter，再扩 helper 签名
 ```
 
-在 Gameplay Pipeline Contract 中，本路径承担 `Input / Runtime`、`Request`、`Gate`、`Resolve`、`Arbitration` 和 `Result` 的行为侧主链路。GE / Effect 仍是并列 Gameplay State，后续只能通过 approved apply request、只读 state view、gate input 或 typed adapter 接入，不能成为 Behavior Runtime 私有事实。
+在 Gameplay Pipeline Contract 中，本路径承担 `Input / Runtime`、`Request`、`Gate`、`Resolve`、`Arbitration` 和 `Result` 的行为侧主链路。GE / Effect 仍是并列 Gameplay State；GE 触发行为时只允许 `GameplayEffectTriggerAdapterSystem` 创建标准 `BehaviorStartRequest`，然后由本路径的 `BehaviorStartRequestSystem` 和 Behavior VM 接管执行。GE 不能成为 Behavior Runtime 私有事实。
 
 ## 依赖了谁
 
@@ -621,6 +621,8 @@ Strategy/TargetScopedBody：target scoped body 抽象策略与 Rigid / Health co
 Strategy/IncidentEdgeScopedBody：incident edge scoped body 抽象策略与 Rigid+Hard / Health+Health concrete system。
 ```
 
+TargetScopedBody concrete system 当前把 request、target availability、`BodyMemberOwner<TScope>` 和 `BodyMember` 采样成 unmanaged snapshot，再通过 `[BurstCompile] IJob` 计算 resolve status、body 与 member output。job 不读取 `EntityManager`、不写 `BodyMember` / `BodyMemberOwner<TScope>` / `BodyDirtyTag<TScope>`；apply 阶段仍由 resolver system 通过 `BehaviorResolverOutput` 写 `BehaviorResolveResult`、`BehaviorResolvedBody` 和 `BehaviorResolvedMember`。
+
 ### Claim Candidate
 
 Claim mapping 属于 Claim 主阶段内部的 candidate build stage，不是独立主层。
@@ -740,7 +742,7 @@ GameplayTag authoritative facts
 Commit 是当前行为链路中唯一已落地的 `GridPosition` 事实写入口。Runtime、request ready tick gate、declaration、resolver、claim candidate、claim arbitration、consequence resolve、plan arbitration、policy 和 request-result lifecycle 仍不得写 `GridPosition`。
 Consequence Resolve 和 Plan Arbitration 只能写 plan / effect / conflict key / terminal 状态，把可提交事实留给 Commit。
 
-GE / Effect 已作为 `Service/Gameplay/Effect` 独立路径落地，仍不属于 GA Runtime、Resolver、Claim 或 Plan Arbitration 的私有事实。Behavior Runtime 当前不写 `ActiveGameplayEffect`、不聚合 modifier、不管理 duration，也不自动从 GE 创建 BehaviorRequest；后续只应通过 approved apply request 或读取 owned tag / modifier aggregate 派生视图接入。
+GE / Effect 已作为 `Service/Gameplay/Effect` 独立路径落地，仍不属于 GA Runtime、Resolver、Claim 或 Plan Arbitration 的私有事实。Behavior Runtime 当前不写 `ActiveGameplayEffect`、不聚合 modifier、不管理 duration，也不自动从 GE 创建 BehaviorRequest；GE Trigger Adapter 只把 GE state / view 翻译成 `BehaviorStartRequest`，不跳过 VM，也不直接创建 `BehaviorRequest`。
 
 `CurrentGridCell` candidate 只在显式 mapper 声明时读取 member 的现有 `GridPosition.Value` 表达当前 cell 坐标资源锁候选；cell 默认不是 entity，因此 `CurrentGridCell` 使用 `ResourceCell`，`ResourceEntity` 为 `Entity.Null`。它不代表目标格求解；真正目标格、push、rebound、多格移动和 blocker 检查属于后续行为后果求解。该阶段仍属于 Service / Behavior 内部规则求解，不是独立 Motion 层。
 
@@ -778,6 +780,8 @@ BehaviorProgramRuntime_GeneratedMoveTransfersRuntimeInputEquivalentToOldMoveEntr
 BehaviorProgramRuntime_DoesNotTransferMoveInputToOtherRequestTypes
 BehaviorProgramRuntime_GeneratedDefinitionBranchesExactAndAnyReasons
 BehaviorProgramRuntime_GeneratedDefinitionCatalogStaysOutOfPipeline
+GameplayEffectTriggerAdapter_CreatesStandardBehaviorStartRequest
+GameplayEffectTriggerAdapter_DedupesDuplicateActiveEffectsSameTick
 BehaviorProgramRuntime_HotPathDoesNotReadSourceConfigOrMovementInternals
 BehaviorProgramRuntime_ResultClassIncludesStableInterruptedClass
 BehaviorProgramRuntime_ResultResolveRecordsMatchingLastResult

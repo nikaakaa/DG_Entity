@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 public sealed class GameplayRigidBodyRelationAdapterTests
@@ -242,6 +243,183 @@ public sealed class GameplayRigidBodyRelationAdapterTests
         Assert.That(CountGrantRequestsForSource(needsGrant), Is.EqualTo(1));
     }
 
+    [Test]
+    public void AdapterJob_IsBurstCompileMarked()
+    {
+        Assert.That(HasAttribute<GameplayRigidBodyRelationAdapterSystem.AdapterJob>("BurstCompileAttribute"), Is.True);
+    }
+
+    [Test]
+    public void AdapterJob_OutputsGrantReleaseAndHardEdgeIntents()
+    {
+        var hasGrant = new Entity { Index = 1, Version = 1 };
+        var hasPending = new Entity { Index = 2, Version = 1 };
+        var needsGrant = new Entity { Index = 3, Version = 1 };
+        var needsRelease = new Entity { Index = 4, Version = 1 };
+        var a = new Entity { Index = 5, Version = 1 };
+        var b = new Entity { Index = 6, Version = 1 };
+        var candidates = new NativeList<GameplayRigidBodyRelationAdapterSystem.CandidateRecord>(2, Allocator.TempJob);
+        var cellCandidates = new NativeParallelMultiHashMap<GridCellKey, int>(2, Allocator.TempJob);
+        var rigidSources = new NativeHashSet<Entity>(4, Allocator.TempJob);
+        var rigidSourceOrder = new NativeList<Entity>(4, Allocator.TempJob);
+        var adapterGrants = new NativeHashSet<Entity>(4, Allocator.TempJob);
+        var adapterGrantOrder = new NativeList<Entity>(4, Allocator.TempJob);
+        var pendingGrantRequests = new NativeHashSet<Entity>(4, Allocator.TempJob);
+        var pendingReleaseRequests = new NativeHashSet<Entity>(4, Allocator.TempJob);
+        var hardEdgePairs = new NativeHashSet<GameplayRigidBodyRelationAdapterSystem.EntityPairKey>(4, Allocator.TempJob);
+        var grantIntents = new NativeList<GameplayRigidBodyRelationAdapterSystem.BodySourceGrantIntent>(4, Allocator.TempJob);
+        var releaseIntents = new NativeList<GameplayRigidBodyRelationAdapterSystem.BodySourceReleaseIntent>(4, Allocator.TempJob);
+        var hardEdgeIntents = new NativeList<GameplayRigidBodyRelationAdapterSystem.HardEdgeCreateIntent>(4, Allocator.TempJob);
+
+        try
+        {
+            rigidSources.Add(hasGrant);
+            rigidSources.Add(hasPending);
+            rigidSources.Add(needsGrant);
+            rigidSourceOrder.Add(hasGrant);
+            rigidSourceOrder.Add(hasPending);
+            rigidSourceOrder.Add(needsGrant);
+            adapterGrants.Add(hasGrant);
+            adapterGrants.Add(needsRelease);
+            adapterGrantOrder.Add(hasGrant);
+            adapterGrantOrder.Add(needsRelease);
+            pendingGrantRequests.Add(hasPending);
+            candidates.Add(new GameplayRigidBodyRelationAdapterSystem.CandidateRecord
+            {
+                Entity = a,
+                Cell = GridSpatialIndexKeys.ToCellKey(new int2(0, 0)),
+                PortMask = 1
+            });
+            candidates.Add(new GameplayRigidBodyRelationAdapterSystem.CandidateRecord
+            {
+                Entity = b,
+                Cell = GridSpatialIndexKeys.ToCellKey(new int2(1, 0)),
+                PortMask = 2
+            });
+            cellCandidates.Add(candidates[0].Cell, 0);
+            cellCandidates.Add(candidates[1].Cell, 1);
+
+            var job = new GameplayRigidBodyRelationAdapterSystem.AdapterJob
+            {
+                Candidates = candidates.AsArray(),
+                CellCandidates = cellCandidates,
+                RigidSources = rigidSources,
+                RigidSourceOrder = rigidSourceOrder.AsArray(),
+                AdapterGrants = adapterGrants,
+                AdapterGrantOrder = adapterGrantOrder.AsArray(),
+                PendingGrantRequests = pendingGrantRequests,
+                PendingReleaseRequests = pendingReleaseRequests,
+                HardEdgePairs = hardEdgePairs,
+                GrantIntents = grantIntents,
+                ReleaseIntents = releaseIntents,
+                HardEdgeCreateIntents = hardEdgeIntents
+            };
+
+            job.Schedule().Complete();
+
+            Assert.That(grantIntents.Length, Is.EqualTo(1));
+            Assert.That(grantIntents[0].Source, Is.EqualTo(needsGrant));
+            Assert.That(releaseIntents.Length, Is.EqualTo(1));
+            Assert.That(releaseIntents[0].Source, Is.EqualTo(needsRelease));
+            Assert.That(hardEdgeIntents.Length, Is.EqualTo(1));
+            Assert.That(IsSamePair(hardEdgeIntents[0].A, hardEdgeIntents[0].B, a, b), Is.True);
+        }
+        finally
+        {
+            hardEdgeIntents.Dispose();
+            releaseIntents.Dispose();
+            grantIntents.Dispose();
+            hardEdgePairs.Dispose();
+            pendingReleaseRequests.Dispose();
+            pendingGrantRequests.Dispose();
+            adapterGrantOrder.Dispose();
+            adapterGrants.Dispose();
+            rigidSourceOrder.Dispose();
+            rigidSources.Dispose();
+            cellCandidates.Dispose();
+            candidates.Dispose();
+        }
+    }
+
+    [Test]
+    public void AdapterJob_SkipsExistingHardEdgeAndPendingRequests()
+    {
+        var hasPendingRelease = new Entity { Index = 1, Version = 1 };
+        var a = new Entity { Index = 2, Version = 1 };
+        var b = new Entity { Index = 3, Version = 1 };
+        var candidates = new NativeList<GameplayRigidBodyRelationAdapterSystem.CandidateRecord>(2, Allocator.TempJob);
+        var cellCandidates = new NativeParallelMultiHashMap<GridCellKey, int>(2, Allocator.TempJob);
+        var rigidSources = new NativeHashSet<Entity>(2, Allocator.TempJob);
+        var rigidSourceOrder = new NativeList<Entity>(2, Allocator.TempJob);
+        var adapterGrants = new NativeHashSet<Entity>(2, Allocator.TempJob);
+        var adapterGrantOrder = new NativeList<Entity>(2, Allocator.TempJob);
+        var pendingGrantRequests = new NativeHashSet<Entity>(2, Allocator.TempJob);
+        var pendingReleaseRequests = new NativeHashSet<Entity>(2, Allocator.TempJob);
+        var hardEdgePairs = new NativeHashSet<GameplayRigidBodyRelationAdapterSystem.EntityPairKey>(2, Allocator.TempJob);
+        var grantIntents = new NativeList<GameplayRigidBodyRelationAdapterSystem.BodySourceGrantIntent>(2, Allocator.TempJob);
+        var releaseIntents = new NativeList<GameplayRigidBodyRelationAdapterSystem.BodySourceReleaseIntent>(2, Allocator.TempJob);
+        var hardEdgeIntents = new NativeList<GameplayRigidBodyRelationAdapterSystem.HardEdgeCreateIntent>(2, Allocator.TempJob);
+
+        try
+        {
+            adapterGrants.Add(hasPendingRelease);
+            adapterGrantOrder.Add(hasPendingRelease);
+            pendingReleaseRequests.Add(hasPendingRelease);
+            candidates.Add(new GameplayRigidBodyRelationAdapterSystem.CandidateRecord
+            {
+                Entity = a,
+                Cell = GridSpatialIndexKeys.ToCellKey(new int2(0, 0)),
+                PortMask = 1
+            });
+            candidates.Add(new GameplayRigidBodyRelationAdapterSystem.CandidateRecord
+            {
+                Entity = b,
+                Cell = GridSpatialIndexKeys.ToCellKey(new int2(1, 0)),
+                PortMask = 2
+            });
+            cellCandidates.Add(candidates[0].Cell, 0);
+            cellCandidates.Add(candidates[1].Cell, 1);
+            hardEdgePairs.Add(GameplayRigidBodyRelationAdapterSystem.EntityPairKey.Create(a, b));
+
+            var job = new GameplayRigidBodyRelationAdapterSystem.AdapterJob
+            {
+                Candidates = candidates.AsArray(),
+                CellCandidates = cellCandidates,
+                RigidSources = rigidSources,
+                RigidSourceOrder = rigidSourceOrder.AsArray(),
+                AdapterGrants = adapterGrants,
+                AdapterGrantOrder = adapterGrantOrder.AsArray(),
+                PendingGrantRequests = pendingGrantRequests,
+                PendingReleaseRequests = pendingReleaseRequests,
+                HardEdgePairs = hardEdgePairs,
+                GrantIntents = grantIntents,
+                ReleaseIntents = releaseIntents,
+                HardEdgeCreateIntents = hardEdgeIntents
+            };
+
+            job.Schedule().Complete();
+
+            Assert.That(grantIntents.Length, Is.EqualTo(0));
+            Assert.That(releaseIntents.Length, Is.EqualTo(0));
+            Assert.That(hardEdgeIntents.Length, Is.EqualTo(0));
+        }
+        finally
+        {
+            hardEdgeIntents.Dispose();
+            releaseIntents.Dispose();
+            grantIntents.Dispose();
+            hardEdgePairs.Dispose();
+            pendingReleaseRequests.Dispose();
+            pendingGrantRequests.Dispose();
+            adapterGrantOrder.Dispose();
+            adapterGrants.Dispose();
+            rigidSourceOrder.Dispose();
+            rigidSources.Dispose();
+            cellCandidates.Dispose();
+            candidates.Dispose();
+        }
+    }
+
     private void AssertDirection(int2 offset, GameplayTagId sourceTag, GameplayTagId targetTag)
     {
         ClearPortEntitiesAndRequests();
@@ -360,6 +538,22 @@ public sealed class GameplayRigidBodyRelationAdapterTests
         entityManager.AddComponentData(tick, new TickPipelineEvent { Flags = flags, SourceId = 1 });
     }
 
+
+
+    private static bool HasAttribute<T>(string attributeName)
+    {
+        var attributes = System.Attribute.GetCustomAttributes(typeof(T));
+
+        for (int i = 0; i < attributes.Length; i++)
+        {
+            if (attributes[i].GetType().Name == attributeName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     private static bool IsSamePair(Entity leftA, Entity leftB, Entity rightA, Entity rightB)
     {
         return (leftA == rightA && leftB == rightB)

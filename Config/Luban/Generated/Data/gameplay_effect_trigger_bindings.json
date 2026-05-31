@@ -1,0 +1,32 @@
+[
+  {
+    "bindingId": "GE示例OnApplied启动尝试移动",
+    "effectId": "可被绳子拉动",
+    "triggerEventId": "GE触发OnApplied",
+    "behaviorId": "尝试移动",
+    "ownerBindingId": "GE目标作为Owner",
+    "anchorBindingId": "GE目标作为Anchor",
+    "targetBindingId": "GE目标作为Target",
+    "policyId": "GE每目标每行为每tick去重",
+    "delayTicks": 0,
+    "periodTicks": 0,
+    "maxStartsPerTick": 1,
+    "enabled": true,
+    "desc": "测试用：GE 应用时经 Trigger Adapter 启动行为"
+  },
+  {
+    "bindingId": "GE示例OnActiveTick启动尝试移动",
+    "effectId": "可被绳子拉动",
+    "triggerEventId": "GE触发OnActiveTick",
+    "behaviorId": "尝试移动",
+    "ownerBindingId": "GE目标作为Owner",
+    "anchorBindingId": "GE目标作为Anchor",
+    "targetBindingId": "GE目标作为Target",
+    "policyId": "GE每目标每行为每tick去重",
+    "delayTicks": 0,
+    "periodTicks": 2,
+    "maxStartsPerTick": 1,
+    "enabled": false,
+    "desc": "测试用：周期触发示例，默认禁用避免影响 Ropeable"
+  }
+]

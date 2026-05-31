@@ -52,6 +52,29 @@ public sealed class BehaviorRopeConstraintTests
     }
 
     [Test]
+    public void RopeDefinition_InvalidLengthCombinationIsRejected()
+    {
+        var invalid = BehaviorRopeDefinitionRegistry.DefaultDefinition;
+        invalid.Id = new RopeDefinitionId { Value = 999001 };
+        invalid.RestLengthCells = 3;
+        invalid.MaxLengthCells = 2;
+
+        Assert.That(BehaviorRopeDefinitionRegistry.IsValid(invalid), Is.False);
+        Assert.Throws<System.ArgumentException>(() => BehaviorRopeDefinitionRegistry.Register(invalid));
+    }
+
+    [Test]
+    public void RopeDefinition_MissingReferenceResolvesDefaultDefinition()
+    {
+        var definition = BehaviorRopeDefinitionRegistry.Resolve(default);
+
+        Assert.That(definition.Id.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.DefaultId.Value));
+        Assert.That(definition.RestLengthCells, Is.EqualTo(1));
+        Assert.That(definition.MaxLengthCells, Is.EqualTo(1));
+        Assert.That(definition.RequiredEndpointTag.Value, Is.EqualTo(GameplayEffectStaticIds.RopeableTag.Value));
+    }
+
+    [Test]
     public void RopeConstraint_NoRopeEdgeProducesNoCorrection()
     {
         var a = CreateGridEntity(new int2(0, 0), 1, ropeable: true);
@@ -128,6 +151,28 @@ public sealed class BehaviorRopeConstraintTests
     }
 
     [Test]
+    public void RopeConstraint_ReadsOwnedGameplayTagWithoutConcreteRopeableTag()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1, ropeable: false);
+        var b = CreateGridEntity(new int2(1, 0), 2, ropeable: false);
+        AddOwnedTag(a, GameplayEffectStaticIds.RopeableTag);
+        AddOwnedTag(b, GameplayEffectStaticIds.RopeableTag);
+        var aBody = CreateRigidBody(a);
+        var bBody = CreateRigidBody(b);
+        var request = CreateRequest(22);
+        CreateRopeEdge(a, b);
+        AddContribution(aBody, request, new int2(-1, 0), 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        ropeSystem.Update();
+
+        var contribution = entityManager.GetBuffer<BehaviorMovementContribution>(bBody)[0];
+        Assert.That(contribution.Direction, Is.EqualTo(new int2(-1, 0)));
+        Assert.That(entityManager.HasComponent<RopeableTag>(a), Is.False);
+        Assert.That(entityManager.HasComponent<RopeableTag>(b), Is.False);
+    }
+
+    [Test]
     public void RopeConstraint_SameEndpointSameDirectionCorrectionsMerge()
     {
         using var inputs = new NativeArray<BehaviorRopeConstraintContributionInput>(
@@ -155,7 +200,7 @@ public sealed class BehaviorRopeConstraintTests
         using var corrections = new NativeList<BehaviorRopeConstraintCorrectionOutput>(Allocator.Temp);
         using var terminals = new NativeList<BehaviorRopeConstraintTerminalOutput>(Allocator.Temp);
 
-        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, 4, corrections, terminals);
+        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, corrections, terminals);
 
         Assert.That(terminals.Length, Is.EqualTo(0));
         Assert.That(corrections.Length, Is.EqualTo(1));
@@ -191,7 +236,7 @@ public sealed class BehaviorRopeConstraintTests
         using var corrections = new NativeList<BehaviorRopeConstraintCorrectionOutput>(Allocator.Temp);
         using var terminals = new NativeList<BehaviorRopeConstraintTerminalOutput>(Allocator.Temp);
 
-        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, 4, corrections, terminals);
+        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, corrections, terminals);
 
         Assert.That(corrections.Length, Is.EqualTo(0));
         Assert.That(terminals.Length, Is.EqualTo(1));
@@ -226,7 +271,7 @@ public sealed class BehaviorRopeConstraintTests
         using var corrections = new NativeList<BehaviorRopeConstraintCorrectionOutput>(Allocator.Temp);
         using var terminals = new NativeList<BehaviorRopeConstraintTerminalOutput>(Allocator.Temp);
 
-        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, 4, corrections, terminals);
+        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, corrections, terminals);
 
         Assert.That(corrections.Length, Is.EqualTo(0));
         Assert.That(terminals.Length, Is.EqualTo(1));
@@ -274,15 +319,15 @@ public sealed class BehaviorRopeConstraintTests
         using var edges = new NativeArray<BehaviorRopeConstraintEdgeSnapshot>(
             new[]
             {
-                Edge(11, 12),
-                Edge(12, 13),
-                Edge(13, 11)
+                Edge(11, 12, solverBudget: 1),
+                Edge(12, 13, solverBudget: 1),
+                Edge(13, 11, solverBudget: 1)
             },
             Allocator.Temp);
         using var corrections = new NativeList<BehaviorRopeConstraintCorrectionOutput>(Allocator.Temp);
         using var terminals = new NativeList<BehaviorRopeConstraintTerminalOutput>(Allocator.Temp);
 
-        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, 1, corrections, terminals);
+        BehaviorRopeConstraintDecider.Decide(inputs, endpoints, edges, 10, corrections, terminals);
 
         Assert.That(corrections.Length, Is.EqualTo(0));
         Assert.That(terminals.Length, Is.EqualTo(1));
@@ -380,6 +425,140 @@ public sealed class BehaviorRopeConstraintTests
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
     }
 
+    [Test]
+    public void RopeConstraint_WallBlocksRequiredCorrectionAndPreventsPartialCommit()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1, ropeable: true);
+        var b = CreateGridEntity(new int2(2, 0), 2, ropeable: true);
+        CreateGridEntity(new int2(1, 0), 3, ropeable: false);
+        var aBody = CreateRigidBody(a);
+        var bBody = CreateRigidBody(b);
+        var request = CreateRequest(30);
+        CreateRopeEdge(a, b, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        AddContribution(aBody, request, new int2(-1, 0), 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+        BuildGridIndex();
+
+        ropeSystem.Update();
+        reducerSystem.Update();
+        solveSystem.Update();
+        planBuildSystem.Update();
+        arbitrationSystem.Update();
+        SetTick(10, TickPipelineFlags.Commit);
+        commitSystem.Update();
+
+        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(2, 0)));
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
+        Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorMovementReduction>(bBody), Is.True);
+        var reduction = entityManager.GetBuffer<BehaviorMovementReduction>(bBody);
+        Assert.That(reduction.Length, Is.EqualTo(1));
+        Assert.That(reduction[0].Direction, Is.EqualTo(new int2(-1, 0)));
+    }
+
+    [Test]
+    public void RopeConstraint_ChainWallBlockPreventsPartialCommit()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1, ropeable: true);
+        var b = CreateGridEntity(new int2(2, 0), 2, ropeable: true);
+        var c = CreateGridEntity(new int2(4, 0), 3, ropeable: true);
+        CreateGridEntity(new int2(3, 0), 4, ropeable: false);
+        var aBody = CreateRigidBody(a);
+        var request = CreateRequest(31);
+        CreateRopeEdge(a, b, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        CreateRopeEdge(b, c, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        AddContribution(aBody, request, new int2(-1, 0), 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+        BuildGridIndex();
+
+        ropeSystem.Update();
+        reducerSystem.Update();
+        solveSystem.Update();
+        planBuildSystem.Update();
+        arbitrationSystem.Update();
+        SetTick(10, TickPipelineFlags.Commit);
+        commitSystem.Update();
+
+        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(2, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(c).Value, Is.EqualTo(new int2(4, 0)));
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceFailed));
+    }
+
+    [Test]
+    public void RopeConstraint_ArbitrationConflictRejectsRelatedSetWithoutPartialCommit()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1, ropeable: true);
+        var b = CreateGridEntity(new int2(2, 0), 2, ropeable: true);
+        var d = CreateGridEntity(new int2(1, 1), 3, ropeable: false);
+        var aBody = CreateRigidBody(a);
+        CreateRigidBody(b);
+        var dBody = CreateRigidBody(d);
+        var ropeRequest = CreateRequest(32);
+        var winnerRequest = CreateRequest(33);
+        SetRequestPriority(winnerRequest, 2);
+        CreateRopeEdge(a, b, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        AddContribution(aBody, ropeRequest, new int2(-1, 0), 10);
+        AddContribution(dBody, winnerRequest, new int2(0, -1), 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+        BuildGridIndex();
+
+        ropeSystem.Update();
+        reducerSystem.Update();
+        solveSystem.Update();
+        planBuildSystem.Update();
+        arbitrationSystem.Update();
+        SetTick(10, TickPipelineFlags.Commit);
+        commitSystem.Update();
+
+        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 0)));
+        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(2, 0)));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(ropeRequest).ResultClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(entityManager.HasComponent<BehaviorCommitApplied>(ropeRequest), Is.False);
+    }
+
+    [Test]
+    public void RopeConstraint_LengthTwoDefinitionAllowsSlackMovement()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1, ropeable: true);
+        var b = CreateGridEntity(new int2(2, 0), 2, ropeable: true);
+        var aBody = CreateRigidBody(a);
+        var bBody = CreateRigidBody(b);
+        var request = CreateRequest(20);
+        CreateRopeEdge(a, b, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        AddContribution(aBody, request, new int2(1, 0), 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        ropeSystem.Update();
+
+        Assert.That(GetContributionCount(aBody), Is.EqualTo(1));
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(bBody), Is.False);
+    }
+
+    [Test]
+    public void RopeConstraint_LengthTwoDefinitionCreatesCorrectionAfterMaxLengthViolation()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1, ropeable: true);
+        var b = CreateGridEntity(new int2(2, 0), 2, ropeable: true);
+        var aBody = CreateRigidBody(a);
+        var bBody = CreateRigidBody(b);
+        var request = CreateRequest(21);
+        CreateRopeEdge(a, b, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        AddContribution(aBody, request, new int2(-1, 0), 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        ropeSystem.Update();
+
+        var contribution = entityManager.GetBuffer<BehaviorMovementContribution>(bBody)[0];
+        Assert.That(contribution.Direction, Is.EqualTo(new int2(-1, 0)));
+        Assert.That(contribution.SourceKind, Is.EqualTo(BehaviorMovementContributionSourceKind.RopeConstraint));
+    }
+
     private Entity CreateGridEntity(int2 cell, ulong stableId, bool ropeable)
     {
         var entity = entityManager.CreateEntity();
@@ -412,12 +591,26 @@ public sealed class BehaviorRopeConstraintTests
         return body;
     }
 
-    private Entity CreateRopeEdge(Entity a, Entity b)
+    private Entity CreateRopeEdge(Entity a, Entity b, RopeDefinitionId definitionId = default)
     {
         var edge = entityManager.CreateEntity();
         entityManager.AddComponentData(edge, new GraphEdge { A = a, B = b });
         entityManager.AddComponentData(edge, new RopeEdgeTag());
+
+        if (definitionId.Value != 0)
+        {
+            entityManager.AddComponentData(edge, new RopeEdgeDefinitionRef { DefinitionId = definitionId });
+        }
+
         return edge;
+    }
+
+    private void AddOwnedTag(Entity target, GameplayTagId tag)
+    {
+        var buffer = entityManager.HasBuffer<OwnedGameplayTag>(target)
+            ? entityManager.GetBuffer<OwnedGameplayTag>(target)
+            : entityManager.AddBuffer<OwnedGameplayTag>(target);
+        buffer.Add(new OwnedGameplayTag { Tag = tag, Count = 1 });
     }
 
     private Entity CreateRequest(uint sequence)
@@ -436,6 +629,13 @@ public sealed class BehaviorRopeConstraintTests
             Priority = 1
         });
         return request;
+    }
+
+    private void SetRequestPriority(Entity request, int priority)
+    {
+        var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(request);
+        behaviorRequest.Priority = priority;
+        entityManager.SetComponentData(request, behaviorRequest);
     }
 
     private void AddContribution(Entity body, Entity request, int2 direction, uint tick)
@@ -530,13 +730,15 @@ public sealed class BehaviorRopeConstraintTests
         };
     }
 
-    private static BehaviorRopeConstraintEdgeSnapshot Edge(int aIndex, int bIndex)
+    private static BehaviorRopeConstraintEdgeSnapshot Edge(int aIndex, int bIndex, int maxLength = 1, int solverBudget = 4)
     {
         return new BehaviorRopeConstraintEdgeSnapshot
         {
             Edge = new Entity { Index = 300 + aIndex + bIndex, Version = 1 },
             A = new Entity { Index = aIndex, Version = 1 },
-            B = new Entity { Index = bIndex, Version = 1 }
+            B = new Entity { Index = bIndex, Version = 1 },
+            MaxLengthCells = maxLength,
+            SolverBudget = solverBudget
         };
     }
 

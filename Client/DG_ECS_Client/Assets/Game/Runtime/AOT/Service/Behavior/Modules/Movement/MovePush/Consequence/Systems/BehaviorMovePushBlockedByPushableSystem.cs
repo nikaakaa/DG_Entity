@@ -1,18 +1,30 @@
 ﻿using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
+using UnityEngine;
 
 [UpdateInGroup(typeof(BehaviorConsequenceDownstreamRequestSystemGroup))]
 public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 {
+    private const string LogPrefix = "[DEBUG-move-push]";
+    private static readonly bool EnableVerboseLogs = false;
+    private EntityQuery tickQuery;
+    private EntityQuery simulationTickQuery;
+    private EntityQuery solveOutcomeQuery;
+    private EntityQuery pushRequestDedupeQuery;
+
     protected override void OnCreate()
     {
-        RequireForUpdate<TickPipelineEvent>();
+        tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        simulationTickQuery = GetEntityQuery(typeof(SimulationTick));
+        solveOutcomeQuery = GetEntityQuery(typeof(BehaviorMovementSolveOutcome));
+        pushRequestDedupeQuery = GetEntityQuery(typeof(BehaviorRequest), typeof(BehaviorPushRequestDedupeKey));
+        RequireForUpdate(tickQuery);
     }
 
     protected override void OnUpdate()
     {
-        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+        var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
         if ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) == 0)
         {
@@ -20,8 +32,11 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
         }
 
         var tick = ReadSimulationTick();
-        using var query = EntityManager.CreateEntityQuery(typeof(BehaviorMovementSolveOutcome));
-        using var subjectBodies = query.ToEntityArray(Allocator.Temp);
+        using var subjectBodies = solveOutcomeQuery.ToEntityArray(Allocator.Temp);
+        var pushRequestCandidates = CollectPushRequestDedupeCandidates();
+        Log("scan tick=" + tick
+            + " solvedBodies=" + subjectBodies.Length
+            + " dedupeCandidates=" + pushRequestCandidates.Length);
 
         for (int i = 0; i < subjectBodies.Length; i++)
         {
@@ -33,14 +48,43 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
                 || !EntityManager.HasBuffer<BehaviorMovementSolveBlocker>(subjectBody)
                 || !EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody))
             {
+                Log("skip body=" + FormatEntity(subjectBody)
+                    + " outcomeTick=" + outcome.Tick
+                    + " status=" + outcome.Status
+                    + " hasBlockers=" + (EntityManager.HasBuffer<BehaviorMovementSolveBlocker>(subjectBody) ? 1 : 0)
+                    + " hasSources=" + (EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody) ? 1 : 0));
                 continue;
             }
 
-            ScheduleForBlockedBody(subjectBody, outcome, tick);
+            ScheduleForBlockedBody(subjectBody, outcome, tick, ref pushRequestCandidates);
         }
+
+        pushRequestCandidates.Dispose();
     }
 
-    private void ScheduleForBlockedBody(Entity subjectBody, BehaviorMovementSolveOutcome outcome, uint tick)
+    private NativeList<PushRequestDedupeCandidate> CollectPushRequestDedupeCandidates()
+    {
+        using var requestEntities = pushRequestDedupeQuery.ToEntityArray(Allocator.Temp);
+        var candidates = new NativeList<PushRequestDedupeCandidate>(Allocator.Temp);
+
+        for (int i = 0; i < requestEntities.Length; i++)
+        {
+            var requestEntity = requestEntities[i];
+            candidates.Add(new PushRequestDedupeCandidate
+            {
+                RequestEntity = requestEntity,
+                Key = EntityManager.GetComponentData<BehaviorPushRequestDedupeKey>(requestEntity)
+            });
+        }
+
+        return candidates;
+    }
+
+    private void ScheduleForBlockedBody(
+        Entity subjectBody,
+        BehaviorMovementSolveOutcome outcome,
+        uint tick,
+        ref NativeList<PushRequestDedupeCandidate> pushRequestCandidates)
     {
         var blockerBuffer = EntityManager.GetBuffer<BehaviorMovementSolveBlocker>(subjectBody);
         var blockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
@@ -55,6 +99,8 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
         if (blockers.Length == 0)
         {
+            Log("blocked body has no current blockers body=" + FormatEntity(subjectBody)
+                + " tick=" + tick);
             blockers.Dispose();
             return;
         }
@@ -69,6 +115,11 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
                 currentSources.Add(sources[j]);
             }
         }
+        Log("schedule body=" + FormatEntity(subjectBody)
+            + " request=" + FormatEntity(outcome.RepresentativeRequestEntity)
+            + " direction=" + FormatInt2(outcome.Direction)
+            + " blockers=" + blockers.Length
+            + " sources=" + currentSources.Length);
 
         for (int j = 0; j < currentSources.Length; j++)
         {
@@ -77,6 +128,8 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
             if (!EntityLifecycle.CanUse(EntityManager, source.RequestEntity)
                 || EntityManager.HasComponent<BehaviorRequestTerminal>(source.RequestEntity))
             {
+                Log("source skipped unavailable source=" + FormatEntity(source.RequestEntity)
+                    + " body=" + FormatEntity(subjectBody));
                 continue;
             }
 
@@ -84,6 +137,8 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
             if (!BehaviorMovePushRequestTypes.IsMoveOrPush(sourceRequest.RequestTypeId))
             {
+                Log("source skipped not move-push source=" + FormatEntity(source.RequestEntity)
+                    + " type=" + sourceRequest.RequestTypeId.Value);
                 continue;
             }
 
@@ -93,9 +148,27 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
             {
                 var blocker = blockers[b];
                 var pushSubject = NormalizePushSubject(blocker.Blocker, blocker.BlockerBody);
+                Log("try schedule push source=" + FormatEntity(source.RequestEntity)
+                    + " blocker=" + FormatEntity(blocker.Blocker)
+                    + " blockerBody=" + FormatEntity(blocker.BlockerBody)
+                    + " pushSubject=" + FormatEntity(pushSubject)
+                    + " direction=" + FormatInt2(outcome.Direction)
+                    + " cell=" + FormatInt2(blocker.Cell));
 
-                if (SchedulePushRequest(source.RequestEntity, sourceRequest, pushSubject, outcome.Direction, tick, outcome.Priority, out var pushRequestEntity))
+                if (SchedulePushRequest(
+                        source.RequestEntity,
+                        sourceRequest,
+                        pushSubject,
+                        outcome.Direction,
+                        tick,
+                        outcome.Priority,
+                        ref pushRequestCandidates,
+                        out var pushRequestEntity))
                 {
+                    Log("push request scheduled source=" + FormatEntity(source.RequestEntity)
+                        + " pushRequest=" + FormatEntity(pushRequestEntity)
+                        + " pushSubject=" + FormatEntity(pushSubject)
+                        + " direction=" + FormatInt2(outcome.Direction));
                     BehaviorTraceWriter.Append(
                         EntityManager,
                         source.RequestEntity,
@@ -133,6 +206,7 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
             if (sourceScheduled)
             {
+                Log("complete source after push-created source=" + FormatEntity(source.RequestEntity));
                 CompletePushCreated(source.RequestEntity, tick);
             }
         }
@@ -187,6 +261,7 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
         int2 direction,
         uint tick,
         int priority,
+        ref NativeList<PushRequestDedupeCandidate> pushRequestCandidates,
         out Entity requestEntity)
     {
         var readyTick = tick + 1;
@@ -205,10 +280,16 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
             CreationOrdinal = sourceRequest.RequestId.LocalSequence
         };
 
-        if (TryFindEquivalentPushRequest(dedupeKey, out var existing))
+        if (TryFindEquivalentPushRequest(dedupeKey, pushRequestCandidates, out var existing))
         {
             requestEntity = existing;
             AddCausalitySample(existing, sourceRequest, sourceRequestEntity, sourceKind, tick);
+            Log("dedupe existing push request=" + FormatEntity(existing)
+                + " source=" + FormatEntity(sourceRequestEntity)
+                + " pushSubject=" + FormatEntity(pushSubject)
+                + " direction=" + FormatInt2(direction)
+                + " readyTick=" + readyTick
+                + " sourceKind=" + sourceKind);
             return true;
         }
 
@@ -239,7 +320,19 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
             CausalityId = sourceRequest.RequestId.Value
         });
         EntityManager.AddComponentData(requestEntity, dedupeKey);
+        pushRequestCandidates.Add(new PushRequestDedupeCandidate
+        {
+            RequestEntity = requestEntity,
+            Key = dedupeKey
+        });
         AddCausalitySample(requestEntity, sourceRequest, sourceRequestEntity, sourceKind, tick);
+        Log("created push request=" + FormatEntity(requestEntity)
+            + " source=" + FormatEntity(sourceRequestEntity)
+            + " pushSubject=" + FormatEntity(pushSubject)
+            + " direction=" + FormatInt2(direction)
+            + " readyTick=" + readyTick
+            + " sourceKind=" + sourceKind
+            + " stableSortKey=" + stableSortKey);
 
         if (EntityLifecycle.CanUse(EntityManager, sourceRequest.Runtime))
         {
@@ -249,25 +342,23 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
         return true;
     }
 
-    private bool TryFindEquivalentPushRequest(BehaviorPushRequestDedupeKey key, out Entity requestEntity)
+    private bool TryFindEquivalentPushRequest(
+        BehaviorPushRequestDedupeKey key,
+        NativeList<PushRequestDedupeCandidate> candidates,
+        out Entity requestEntity)
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(BehaviorRequest), typeof(BehaviorPushRequestDedupeKey));
-        using var requestEntities = query.ToEntityArray(Allocator.Temp);
-
-        for (int i = 0; i < requestEntities.Length; i++)
+        for (int i = 0; i < candidates.Length; i++)
         {
-            var candidate = requestEntities[i];
+            var candidate = candidates[i];
 
-            if (EntityManager.HasComponent<BehaviorRequestTerminal>(candidate))
+            if (EntityManager.HasComponent<BehaviorRequestTerminal>(candidate.RequestEntity))
             {
                 continue;
             }
 
-            var candidateKey = EntityManager.GetComponentData<BehaviorPushRequestDedupeKey>(candidate);
-
-            if (IsSameDedupeKey(key, candidateKey))
+            if (IsSameDedupeKey(key, candidate.Key))
             {
-                requestEntity = candidate;
+                requestEntity = candidate.RequestEntity;
                 return true;
             }
         }
@@ -297,6 +388,8 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
     private void CompletePushCreated(Entity requestEntity, uint tick)
     {
+        Log("mark source succeeded source=" + FormatEntity(requestEntity)
+            + " tick=" + tick);
         BehaviorRequestTerminalWriter.TryMark(
             EntityManager,
             requestEntity,
@@ -365,13 +458,36 @@ public partial class BehaviorMovePushBlockedByPushableSystem : SystemBase
 
     private uint ReadSimulationTick()
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
-
-        if (query.IsEmptyIgnoreFilter)
+        if (simulationTickQuery.IsEmptyIgnoreFilter)
         {
             return 0;
         }
 
-        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+        return EntityManager.GetComponentData<SimulationTick>(simulationTickQuery.GetSingletonEntity()).Value;
+    }
+
+    private static string FormatEntity(Entity entity)
+    {
+        return entity == Entity.Null ? "Entity.Null" : entity.Index + ":" + entity.Version;
+    }
+
+    private static string FormatInt2(int2 value)
+    {
+        return "(" + value.x + "," + value.y + ")";
+    }
+
+    [System.Diagnostics.Conditional("DG_ENTITY_VERBOSE_MOVEMENT_LOGS")]
+    private static void Log(string message)
+    {
+        if (EnableVerboseLogs)
+        {
+            Debug.Log(LogPrefix + " " + message);
+        }
+    }
+
+    private struct PushRequestDedupeCandidate
+    {
+        public Entity RequestEntity;
+        public BehaviorPushRequestDedupeKey Key;
     }
 }

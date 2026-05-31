@@ -1,18 +1,30 @@
-﻿using Unity.Collections;
+using Unity.Burst;
+using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
+using UnityEngine;
 
 [UpdateInGroup(typeof(BehaviorConsequenceRuleSystemGroup))]
 public partial class BehaviorMovementSolveSystem : SystemBase
 {
+    private const string LogPrefix = "[DEBUG-move-solve]";
+    private static readonly bool EnableVerboseLogs = false;
+    private EntityQuery tickQuery;
+    private EntityQuery simulationTickQuery;
+    private EntityQuery reductionQuery;
+
     protected override void OnCreate()
     {
-        RequireForUpdate<TickPipelineEvent>();
+        tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        simulationTickQuery = GetEntityQuery(typeof(SimulationTick));
+        reductionQuery = GetEntityQuery(typeof(BehaviorMovementReductionGenerated), typeof(BehaviorMovementReduction));
+        RequireForUpdate(tickQuery);
     }
 
     protected override void OnUpdate()
     {
-        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+        var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
         if ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) == 0)
         {
@@ -20,8 +32,10 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
 
         var tick = ReadSimulationTick();
-        using var query = EntityManager.CreateEntityQuery(typeof(BehaviorMovementReductionGenerated), typeof(BehaviorMovementReduction));
-        using var subjectBodies = query.ToEntityArray(Allocator.Temp);
+        using var subjectBodies = reductionQuery.ToEntityArray(Allocator.Temp);
+        using var currentReductions = new NativeList<BehaviorMovementSolveReductionSnapshot>(Allocator.Temp);
+        using var coMovingClearCache = new NativeList<BehaviorMovementCoMovingClearCacheEntry>(Allocator.Temp);
+        CollectCurrentReductions(subjectBodies, tick, currentReductions);
 
         for (int i = 0; i < subjectBodies.Length; i++)
         {
@@ -32,18 +46,45 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 continue;
             }
 
-            var reductions = EntityManager.GetBuffer<BehaviorMovementReduction>(subjectBody);
-
-            for (int j = 0; j < reductions.Length; j++)
+            if (!TryFindCurrentReduction(currentReductions.AsArray(), subjectBody, out var reduction))
             {
-                var reduction = reductions[j];
+                ClearStaleReductionState(subjectBody);
+                continue;
+            }
 
-                if (reduction.Tick != tick)
+            SolveReduction(subjectBody, reduction, tick, currentReductions.AsArray(), coMovingClearCache);
+        }
+    }
+
+    private void CollectCurrentReductions(
+        NativeArray<Entity> subjectBodies,
+        uint tick,
+        NativeList<BehaviorMovementSolveReductionSnapshot> reductions)
+    {
+        for (int i = 0; i < subjectBodies.Length; i++)
+        {
+            var subjectBody = subjectBodies[i];
+
+            if (!EntityLifecycle.CanUse(EntityManager, subjectBody)
+                || !EntityManager.HasBuffer<BehaviorMovementReduction>(subjectBody))
+            {
+                continue;
+            }
+
+            var buffer = EntityManager.GetBuffer<BehaviorMovementReduction>(subjectBody);
+
+            for (int j = 0; j < buffer.Length; j++)
+            {
+                if (buffer[j].Tick != tick)
                 {
                     continue;
                 }
 
-                SolveReduction(subjectBody, reduction, tick);
+                reductions.Add(new BehaviorMovementSolveReductionSnapshot
+                {
+                    SubjectBody = subjectBody,
+                    Reduction = buffer[j]
+                });
                 break;
             }
         }
@@ -64,19 +105,61 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         return EntityManager.GetComponentData<BehaviorMovementSolveOutcomeGenerated>(subjectBody).Tick != tick;
     }
 
-    private void SolveReduction(Entity subjectBody, BehaviorMovementReduction reduction, uint tick)
+    private void ClearStaleReductionState(Entity subjectBody)
+    {
+        if (!EntityLifecycle.CanUse(EntityManager, subjectBody))
+        {
+            return;
+        }
+
+        if (EntityManager.HasBuffer<BehaviorMovementReduction>(subjectBody))
+        {
+            EntityManager.RemoveComponent(subjectBody, ComponentType.ReadWrite<BehaviorMovementReduction>());
+        }
+
+        if (EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody))
+        {
+            EntityManager.RemoveComponent(subjectBody, ComponentType.ReadWrite<BehaviorMovementReductionSource>());
+        }
+    }
+
+    private void SolveReduction(
+        Entity subjectBody,
+        BehaviorMovementReduction reduction,
+        uint tick,
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        NativeList<BehaviorMovementCoMovingClearCacheEntry> coMovingClearCache)
     {
         using var members = new NativeList<Entity>(Allocator.Temp);
-        using var memberSnapshots = new NativeList<BehaviorMovementSolveMemberSnapshot>(Allocator.Temp);
-        using var blockerSnapshots = new NativeList<BehaviorMovementSolveBlockerSnapshot>(Allocator.Temp);
-        using var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.Temp);
-        var input = CollectSolveInput(subjectBody, reduction, tick, members, memberSnapshots, blockerSnapshots);
+        using var memberSnapshots = new NativeList<BehaviorMovementSolveMemberSnapshot>(Allocator.TempJob);
+        using var blockerSnapshots = new NativeList<BehaviorMovementSolveBlockerSnapshot>(Allocator.TempJob);
+        using var pushableBlockers = new NativeList<BehaviorMovementSolveBlocker>(Allocator.TempJob);
+        var input = CollectSolveInput(subjectBody, reduction, tick, members, memberSnapshots, blockerSnapshots, currentReductions, coMovingClearCache);
+        Log("collect tick=" + tick
+            + " body=" + FormatEntity(subjectBody)
+            + " request=" + FormatEntity(reduction.RepresentativeRequestEntity)
+            + " direction=" + FormatInt2(reduction.Direction)
+            + " status=" + reduction.Status
+            + " members=" + memberSnapshots.Length
+            + " blockers=" + blockerSnapshots.Length
+            + " hasBody=" + input.HasResolvedBody
+            + " canTranslate=" + input.CanTranslate
+            + " hasIndex=" + input.HasGridSpatialIndex);
+
         var decision = BehaviorMovementSolveDecider.Decide(
             input,
             memberSnapshots.AsArray(),
             blockerSnapshots.AsArray(),
             tick,
             pushableBlockers);
+        Log("decision tick=" + tick
+            + " body=" + FormatEntity(subjectBody)
+            + " request=" + FormatEntity(reduction.RepresentativeRequestEntity)
+            + " direction=" + FormatInt2(reduction.Direction)
+            + " status=" + decision.Status
+            + " terminal=" + decision.TerminalDetail
+            + " traceBlocker=" + FormatEntity(decision.TraceTargetBlocker)
+            + " pushableCount=" + pushableBlockers.Length);
 
         if (decision.Status == BehaviorMovementSolveOutcomeStatus.BlockedByPushable)
         {
@@ -102,7 +185,9 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         uint tick,
         NativeList<Entity> members,
         NativeList<BehaviorMovementSolveMemberSnapshot> memberSnapshots,
-        NativeList<BehaviorMovementSolveBlockerSnapshot> blockerSnapshots)
+        NativeList<BehaviorMovementSolveBlockerSnapshot> blockerSnapshots,
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        NativeList<BehaviorMovementCoMovingClearCacheEntry> coMovingClearCache)
     {
         var input = new BehaviorMovementSolveInput
         {
@@ -116,11 +201,17 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             || math.all(reduction.Direction == int2.zero)
             || reduction.Strength <= 0)
         {
+            Log("collect skipped invalid reduction body=" + FormatEntity(subjectBody)
+                + " request=" + FormatEntity(reduction.RepresentativeRequestEntity)
+                + " status=" + reduction.Status
+                + " direction=" + FormatInt2(reduction.Direction)
+                + " strength=" + reduction.Strength);
             return input;
         }
 
         if (!TryCollectMembers(subjectBody, members))
         {
+            Log("collect missing body members body=" + FormatEntity(subjectBody));
             return input;
         }
 
@@ -130,6 +221,7 @@ public partial class BehaviorMovementSolveSystem : SystemBase
 
         if (input.CanTranslate == 0)
         {
+            Log("collect translation locked body=" + FormatEntity(subjectBody));
             return input;
         }
 
@@ -150,10 +242,17 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 IsAvailable = isAvailable ? (byte)1 : (byte)0,
                 HasGridPosition = hasGridPosition ? (byte)1 : (byte)0
             });
+            Log("member body=" + FormatEntity(subjectBody)
+                + " member=" + FormatEntity(member)
+                + " from=" + FormatInt2(fromCell)
+                + " to=" + FormatInt2(fromCell + reduction.Direction)
+                + " available=" + (isAvailable ? 1 : 0)
+                + " hasGrid=" + (hasGridPosition ? 1 : 0));
         }
 
         if (HasMissingMemberGridPosition(memberSnapshots))
         {
+            Log("collect missing member grid body=" + FormatEntity(subjectBody));
             return input;
         }
 
@@ -162,31 +261,47 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         if (spatialIndex == null)
         {
             input.HasGridSpatialIndex = 0;
+            Log("collect missing spatial index body=" + FormatEntity(subjectBody));
             return input;
         }
 
         for (int i = 0; i < memberSnapshots.Length; i++)
         {
             var member = memberSnapshots[i];
+            Log("check target body=" + FormatEntity(subjectBody)
+                + " member=" + FormatEntity(member.Member)
+                + " cell=" + FormatInt2(member.ToCell));
 
-            if (!TryFindExternalBlockerAt(spatialIndex, member.ToCell, members, out var blocker))
+            if (!TryFindExternalBlockerAt(spatialIndex, member.ToCell, members, reduction, tick, currentReductions, coMovingClearCache, out var blocker))
             {
                 input.HasGridSpatialIndex = 0;
+                Log("check target missing spatial query body=" + FormatEntity(subjectBody)
+                    + " cell=" + FormatInt2(member.ToCell));
                 return input;
             }
 
             if (blocker == Entity.Null)
             {
+                Log("target clear body=" + FormatEntity(subjectBody)
+                    + " member=" + FormatEntity(member.Member)
+                    + " cell=" + FormatInt2(member.ToCell));
                 continue;
             }
 
             var blockerBody = ResolveBlockerBody(blocker);
+            var canBePushed = movementQuery.CanBePushed(blocker, blockerBody) ? (byte)1 : (byte)0;
+            Log("target blocker body=" + FormatEntity(subjectBody)
+                + " member=" + FormatEntity(member.Member)
+                + " cell=" + FormatInt2(member.ToCell)
+                + " blocker=" + FormatEntity(blocker)
+                + " blockerBody=" + FormatEntity(blockerBody)
+                + " canPush=" + canBePushed);
             blockerSnapshots.Add(new BehaviorMovementSolveBlockerSnapshot
             {
                 Blocker = blocker,
                 BlockerBody = blockerBody,
                 Cell = member.ToCell,
-                CanBePushed = movementQuery.CanBePushed(blocker, blockerBody) ? (byte)1 : (byte)0
+                CanBePushed = canBePushed
             });
         }
 
@@ -214,9 +329,16 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             ? EntityManager.GetBuffer<BehaviorMovementSolveBlocker>(subjectBody)
             : EntityManager.AddBuffer<BehaviorMovementSolveBlocker>(subjectBody);
         buffer.Clear();
+        Log("write pushable blockers body=" + FormatEntity(subjectBody)
+            + " count=" + blockers.Length);
 
         for (int i = 0; i < blockers.Length; i++)
         {
+            Log("pushable blocker[" + i + "] body=" + FormatEntity(subjectBody)
+                + " blocker=" + FormatEntity(blockers[i].Blocker)
+                + " blockerBody=" + FormatEntity(blockers[i].BlockerBody)
+                + " cell=" + FormatInt2(blockers[i].Cell)
+                + " tick=" + blockers[i].Tick);
             buffer.Add(blockers[i]);
         }
     }
@@ -248,16 +370,30 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         GridSpatialIndexBuildSystem spatialIndex,
         int2 cell,
         NativeList<Entity> members,
+        BehaviorMovementReduction activeReduction,
+        uint tick,
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        NativeList<BehaviorMovementCoMovingClearCacheEntry> coMovingClearCache,
         out Entity blocker)
     {
         blocker = Entity.Null;
 
         if (spatialIndex == null)
         {
+            Log("spatial blocker query missing index cell=" + FormatInt2(cell)
+                + " activeBody=" + FormatEntity(activeReduction.SubjectBody));
             return false;
         }
 
+        if (!spatialIndex.HasAnyBlocker(cell))
+        {
+            return true;
+        }
+
         using var blockers = spatialIndex.GetBlockersAt(cell, Allocator.Temp);
+        Log("spatial blocker query cell=" + FormatInt2(cell)
+            + " activeBody=" + FormatEntity(activeReduction.SubjectBody)
+            + " candidates=" + blockers.Length);
 
         for (int i = 0; i < blockers.Length; i++)
         {
@@ -267,17 +403,258 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 || !EntityLifecycle.CanUse(EntityManager, candidate)
                 || !EntityManager.HasComponent<GridPosition>(candidate))
             {
+                Log("spatial candidate skipped cell=" + FormatInt2(cell)
+                    + " candidate=" + FormatEntity(candidate));
                 continue;
             }
 
             if (math.all(EntityManager.GetComponentData<GridPosition>(candidate).Value == cell))
             {
+                var blockerBody = ResolveBlockerBody(candidate);
+                using var visitedBodies = new NativeList<Entity>(Allocator.Temp);
+                Log("spatial candidate occupies cell=" + FormatInt2(cell)
+                    + " candidate=" + FormatEntity(candidate)
+                    + " blockerBody=" + FormatEntity(blockerBody));
+
+                if (IsVacatedByCoMovingBody(spatialIndex, candidate, blockerBody, activeReduction, cell, tick, visitedBodies, currentReductions, coMovingClearCache))
+                {
+                    Log("spatial candidate vacated by co-moving body candidate=" + FormatEntity(candidate)
+                        + " blockerBody=" + FormatEntity(blockerBody)
+                        + " cell=" + FormatInt2(cell));
+                    continue;
+                }
+
+                Log("spatial candidate blocks candidate=" + FormatEntity(candidate)
+                    + " blockerBody=" + FormatEntity(blockerBody)
+                    + " cell=" + FormatInt2(cell));
                 blocker = candidate;
                 return true;
             }
         }
 
         return true;
+    }
+
+    private bool IsVacatedByCoMovingBody(
+        GridSpatialIndexBuildSystem spatialIndex,
+        Entity blocker,
+        Entity blockerBody,
+        BehaviorMovementReduction activeReduction,
+        int2 targetCell,
+        uint tick,
+        NativeList<Entity> visitedBodies,
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        NativeList<BehaviorMovementCoMovingClearCacheEntry> coMovingClearCache)
+    {
+        if (blockerBody == Entity.Null
+            || blockerBody == activeReduction.SubjectBody
+            || !EntityLifecycle.CanUse(EntityManager, blockerBody)
+            || Contains(visitedBodies, blockerBody))
+        {
+            Log("co-moving reject basic blocker=" + FormatEntity(blocker)
+                + " blockerBody=" + FormatEntity(blockerBody)
+                + " activeBody=" + FormatEntity(activeReduction.SubjectBody)
+                + " target=" + FormatInt2(targetCell));
+            return false;
+        }
+
+        if (!TryGetCoMovingReduction(blockerBody, activeReduction, currentReductions, out var blockerReduction))
+        {
+            Log("co-moving reject no matching reduction blocker=" + FormatEntity(blocker)
+                + " blockerBody=" + FormatEntity(blockerBody)
+                + " activeRequest=" + FormatEntity(activeReduction.RepresentativeRequestEntity)
+                + " target=" + FormatInt2(targetCell));
+            return false;
+        }
+
+        if (BodyWillOccupyCellAfterMove(blockerBody, blockerReduction.Direction, targetCell))
+        {
+            Log("co-moving reject still occupies target blocker=" + FormatEntity(blocker)
+                + " blockerBody=" + FormatEntity(blockerBody)
+                + " direction=" + FormatInt2(blockerReduction.Direction)
+                + " target=" + FormatInt2(targetCell));
+            return false;
+        }
+
+        if (TryGetCachedCoMovingClear(coMovingClearCache.AsArray(), blockerBody, blockerReduction, out var cachedClear))
+        {
+            return cachedClear;
+        }
+
+        visitedBodies.Add(blockerBody);
+        var clear = BodyDestinationsAreClear(spatialIndex, blockerBody, blockerReduction, tick, visitedBodies, currentReductions, coMovingClearCache);
+        coMovingClearCache.Add(new BehaviorMovementCoMovingClearCacheEntry
+        {
+            Body = blockerBody,
+            RequestId = blockerReduction.RepresentativeRequestId,
+            Direction = blockerReduction.Direction,
+            Clear = clear ? (byte)1 : (byte)0
+        });
+        Log("co-moving chain " + (clear ? "clear" : "blocked")
+            + " blocker=" + FormatEntity(blocker)
+            + " blockerBody=" + FormatEntity(blockerBody)
+            + " direction=" + FormatInt2(blockerReduction.Direction)
+            + " target=" + FormatInt2(targetCell));
+        return clear;
+    }
+
+    private bool TryGetCoMovingReduction(
+        Entity blockerBody,
+        BehaviorMovementReduction activeReduction,
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        out BehaviorMovementReduction reduction)
+    {
+        reduction = default;
+
+        for (int i = 0; i < currentReductions.Length; i++)
+        {
+            var snapshot = currentReductions[i];
+
+            if (snapshot.SubjectBody != blockerBody)
+            {
+                continue;
+            }
+
+            var candidate = snapshot.Reduction;
+
+            if (candidate.Status == BehaviorMovementReductionStatus.Resolved
+                && AreSameRequest(candidate.RepresentativeRequestId, activeReduction.RepresentativeRequestId)
+                && !math.all(candidate.Direction == int2.zero))
+            {
+                reduction = candidate;
+                Log("co-moving reduction matched blockerBody=" + FormatEntity(blockerBody)
+                    + " request=" + FormatEntity(candidate.RepresentativeRequestEntity)
+                    + " direction=" + FormatInt2(candidate.Direction));
+                return true;
+            }
+        }
+
+        Log("co-moving reduction not found blockerBody=" + FormatEntity(blockerBody)
+            + " activeRequest=" + FormatEntity(activeReduction.RepresentativeRequestEntity));
+        return false;
+    }
+
+    private bool BodyDestinationsAreClear(
+        GridSpatialIndexBuildSystem spatialIndex,
+        Entity body,
+        BehaviorMovementReduction reduction,
+        uint tick,
+        NativeList<Entity> visitedBodies,
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        NativeList<BehaviorMovementCoMovingClearCacheEntry> coMovingClearCache)
+    {
+        if (!EntityManager.HasBuffer<BodyMember>(body))
+        {
+            return IsDestinationClear(spatialIndex, body, body, reduction, tick, visitedBodies, currentReductions, coMovingClearCache);
+        }
+
+        var members = EntityManager.GetBuffer<BodyMember>(body);
+
+        for (int i = 0; i < members.Length; i++)
+        {
+            var member = members[i].Member;
+
+            if (!IsDestinationClear(spatialIndex, member, body, reduction, tick, visitedBodies, currentReductions, coMovingClearCache))
+            {
+                Log("co-moving destination blocked body=" + FormatEntity(body)
+                    + " member=" + FormatEntity(member)
+                    + " direction=" + FormatInt2(reduction.Direction));
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsDestinationClear(
+        GridSpatialIndexBuildSystem spatialIndex,
+        Entity movingMember,
+        Entity movingBody,
+        BehaviorMovementReduction reduction,
+        uint tick,
+        NativeList<Entity> visitedBodies,
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        NativeList<BehaviorMovementCoMovingClearCacheEntry> coMovingClearCache)
+    {
+        if (!EntityLifecycle.CanUse(EntityManager, movingMember)
+            || !EntityManager.HasComponent<GridPosition>(movingMember))
+        {
+            Log("destination clear failed missing member grid member=" + FormatEntity(movingMember)
+                + " body=" + FormatEntity(movingBody));
+            return false;
+        }
+
+        var destination = EntityManager.GetComponentData<GridPosition>(movingMember).Value + reduction.Direction;
+
+        if (!spatialIndex.HasAnyBlocker(destination))
+        {
+            return true;
+        }
+
+        using var blockers = spatialIndex.GetBlockersAt(destination, Allocator.Temp);
+        Log("destination query member=" + FormatEntity(movingMember)
+            + " body=" + FormatEntity(movingBody)
+            + " destination=" + FormatInt2(destination)
+            + " candidates=" + blockers.Length);
+
+        for (int i = 0; i < blockers.Length; i++)
+        {
+            var candidate = blockers[i].Entity;
+
+            if (!EntityLifecycle.CanUse(EntityManager, candidate)
+                || !EntityManager.HasComponent<GridPosition>(candidate))
+            {
+                continue;
+            }
+
+            var candidateBody = ResolveBlockerBody(candidate);
+
+            if (candidateBody == movingBody)
+            {
+                continue;
+            }
+
+            if (!math.all(EntityManager.GetComponentData<GridPosition>(candidate).Value == destination)
+                || IsVacatedByCoMovingBody(spatialIndex, candidate, candidateBody, reduction, destination, tick, visitedBodies, currentReductions, coMovingClearCache))
+            {
+                continue;
+            }
+
+            Log("destination blocked member=" + FormatEntity(movingMember)
+                + " body=" + FormatEntity(movingBody)
+                + " destination=" + FormatInt2(destination)
+                + " blocker=" + FormatEntity(candidate)
+                + " blockerBody=" + FormatEntity(candidateBody));
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool BodyWillOccupyCellAfterMove(Entity body, int2 direction, int2 cell)
+    {
+        if (!EntityManager.HasBuffer<BodyMember>(body))
+        {
+            return EntityLifecycle.CanUse(EntityManager, body)
+                && EntityManager.HasComponent<GridPosition>(body)
+                && math.all(EntityManager.GetComponentData<GridPosition>(body).Value + direction == cell);
+        }
+
+        var members = EntityManager.GetBuffer<BodyMember>(body);
+
+        for (int i = 0; i < members.Length; i++)
+        {
+            var member = members[i].Member;
+
+            if (EntityLifecycle.CanUse(EntityManager, member)
+                && EntityManager.HasComponent<GridPosition>(member)
+                && math.all(EntityManager.GetComponentData<GridPosition>(member).Value + direction == cell))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasMissingMemberGridPosition(NativeList<BehaviorMovementSolveMemberSnapshot> members)
@@ -401,14 +778,12 @@ public partial class BehaviorMovementSolveSystem : SystemBase
 
     private uint ReadSimulationTick()
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
-
-        if (query.IsEmptyIgnoreFilter)
+        if (simulationTickQuery.IsEmptyIgnoreFilter)
         {
             return 0;
         }
 
-        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+        return EntityManager.GetComponentData<SimulationTick>(simulationTickQuery.GetSingletonEntity()).Value;
     }
 
     private static BehaviorTraceKind ToTraceKind(BehaviorMovementSolveOutcomeStatus status)
@@ -498,6 +873,119 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
 
         return false;
+    }
+
+    private static bool TryFindCurrentReduction(
+        NativeArray<BehaviorMovementSolveReductionSnapshot> reductions,
+        Entity body,
+        out BehaviorMovementReduction reduction)
+    {
+        for (int i = 0; i < reductions.Length; i++)
+        {
+            if (reductions[i].SubjectBody == body)
+            {
+                reduction = reductions[i].Reduction;
+                return true;
+            }
+        }
+
+        reduction = default;
+        return false;
+    }
+
+    private static bool TryGetCachedCoMovingClear(
+        NativeArray<BehaviorMovementCoMovingClearCacheEntry> cache,
+        Entity body,
+        BehaviorMovementReduction reduction,
+        out bool clear)
+    {
+        for (int i = 0; i < cache.Length; i++)
+        {
+            var entry = cache[i];
+
+            if (entry.Body == body
+                && AreSameRequest(entry.RequestId, reduction.RepresentativeRequestId)
+                && math.all(entry.Direction == reduction.Direction))
+            {
+                clear = entry.Clear != 0;
+                return true;
+            }
+        }
+
+        clear = false;
+        return false;
+    }
+
+    private static bool AreSameRequest(BehaviorRequestId left, BehaviorRequestId right)
+    {
+        return left.RuntimeId.Value == right.RuntimeId.Value
+            && left.LocalSequence == right.LocalSequence;
+    }
+
+    private static string FormatEntity(Entity entity)
+    {
+        return entity == Entity.Null ? "Entity.Null" : entity.Index + ":" + entity.Version;
+    }
+
+    private static string FormatInt2(int2 value)
+    {
+        return "(" + value.x + "," + value.y + ")";
+    }
+
+    [System.Diagnostics.Conditional("DG_ENTITY_VERBOSE_MOVEMENT_LOGS")]
+    private static void Log(string message)
+    {
+        if (EnableVerboseLogs)
+        {
+            Debug.Log(LogPrefix + " " + message);
+        }
+    }
+}
+
+public struct BehaviorMovementSolveReductionSnapshot
+{
+    public Entity SubjectBody;
+    public BehaviorMovementReduction Reduction;
+}
+
+public struct BehaviorMovementCoMovingClearCacheEntry
+{
+    public Entity Body;
+    public BehaviorRequestId RequestId;
+    public int2 Direction;
+    public byte Clear;
+}
+
+public struct BehaviorMovementSolveJobResult
+{
+    public BehaviorMovementSolveDecision Decision;
+    public int PushableBlockerCount;
+}
+
+[BurstCompile]
+public struct BehaviorMovementSolveJob : IJob
+{
+    public BehaviorMovementSolveInput Input;
+    [ReadOnly] public NativeArray<BehaviorMovementSolveMemberSnapshot> Members;
+    [ReadOnly] public NativeArray<BehaviorMovementSolveBlockerSnapshot> Blockers;
+    public uint Tick;
+    public NativeArray<BehaviorMovementSolveJobResult> Result;
+    public NativeList<BehaviorMovementSolveBlocker> PushableBlockers;
+
+    public void Execute()
+    {
+        var decision = BehaviorMovementSolveDecider.Decide(
+            Input,
+            Members,
+            Blockers,
+            Tick,
+            PushableBlockers);
+
+        Result[0] = new BehaviorMovementSolveJobResult
+        {
+            Decision = decision,
+            PushableBlockerCount = PushableBlockers.Length
+        };
     }
 }
 

@@ -1,6 +1,7 @@
-﻿using NUnit.Framework;
+using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 public sealed class BehaviorPropagationResolverTests
@@ -19,6 +20,7 @@ public sealed class BehaviorPropagationResolverTests
     private BehaviorPropagationResolverSystem declarationSystem;
     private RigidBodyMemberOwnerIndexSystem rigidBodyOwnerIndexSystem;
     private HealthBodyMemberOwnerIndexSystem healthBodyOwnerIndexSystem;
+    private RigidBodyLifecycleSystem rigidLifecycleSystem;
     private RigidTargetScopedBodyResolverSystem rigidTargetSystem;
     private HealthTargetScopedBodyResolverSystem healthTargetSystem;
     private RigidHardIncidentEdgeScopedBodyResolverSystem rigidHardIncidentSystem;
@@ -39,6 +41,7 @@ public sealed class BehaviorPropagationResolverTests
         declarationSystem = world.CreateSystemManaged<BehaviorPropagationResolverSystem>();
         rigidBodyOwnerIndexSystem = world.CreateSystemManaged<RigidBodyMemberOwnerIndexSystem>();
         healthBodyOwnerIndexSystem = world.CreateSystemManaged<HealthBodyMemberOwnerIndexSystem>();
+        rigidLifecycleSystem = world.CreateSystemManaged<RigidBodyLifecycleSystem>();
         rigidTargetSystem = world.CreateSystemManaged<RigidTargetScopedBodyResolverSystem>();
         healthTargetSystem = world.CreateSystemManaged<HealthTargetScopedBodyResolverSystem>();
         rigidHardIncidentSystem = world.CreateSystemManaged<RigidHardIncidentEdgeScopedBodyResolverSystem>();
@@ -112,6 +115,168 @@ public sealed class BehaviorPropagationResolverTests
     }
 
     [Test]
+    public void TargetScopedBodyResolverJob_IsBurstCompileMarked()
+    {
+        Assert.That(HasAttribute<TargetScopedBodyResolverJob>("BurstCompileAttribute"), Is.True);
+    }
+
+    [Test]
+    public void TargetScopedBodyResolverJob_OutputsBodyAndAvailableMembers()
+    {
+        var request = new Entity { Index = 1, Version = 1 };
+        var target = new Entity { Index = 2, Version = 1 };
+        var body = new Entity { Index = 3, Version = 1 };
+        var member = new Entity { Index = 4, Version = 1 };
+        var skippedMember = new Entity { Index = 5, Version = 1 };
+        var requests = new NativeArray<TargetScopedBodyResolverRequestSnapshot>(1, Allocator.TempJob);
+        var members = new NativeArray<TargetScopedBodyResolverMemberSnapshot>(2, Allocator.TempJob);
+        var results = new NativeArray<TargetScopedBodyResolverJobResult>(1, Allocator.TempJob);
+        var resolvedMembers = new NativeList<TargetScopedBodyResolverResolvedMemberRecord>(2, Allocator.TempJob);
+
+        try
+        {
+            requests[0] = new TargetScopedBodyResolverRequestSnapshot
+            {
+                RequestEntity = request,
+                Target = target,
+                TargetAvailable = 1,
+                Body = body,
+                IsAmbiguous = 0,
+                MemberStart = 0,
+                MemberCount = 2
+            };
+            members[0] = new TargetScopedBodyResolverMemberSnapshot
+            {
+                Body = body,
+                Member = member,
+                MemberAvailable = 1
+            };
+            members[1] = new TargetScopedBodyResolverMemberSnapshot
+            {
+                Body = body,
+                Member = skippedMember,
+                MemberAvailable = 0
+            };
+
+            var job = new TargetScopedBodyResolverJob
+            {
+                Requests = requests,
+                Members = members,
+                Results = results,
+                ResolvedMembers = resolvedMembers
+            };
+
+            job.Schedule().Complete();
+
+            Assert.That(results[0].RequestEntity, Is.EqualTo(request));
+            Assert.That(results[0].Status, Is.EqualTo(BehaviorResolveStatus.Succeeded));
+            Assert.That(results[0].Body, Is.EqualTo(body));
+            Assert.That(results[0].MemberStart, Is.EqualTo(0));
+            Assert.That(results[0].MemberCount, Is.EqualTo(1));
+            Assert.That(resolvedMembers.Length, Is.EqualTo(1));
+            Assert.That(resolvedMembers[0].Body, Is.EqualTo(body));
+            Assert.That(resolvedMembers[0].Member, Is.EqualTo(member));
+        }
+        finally
+        {
+            resolvedMembers.Dispose();
+            results.Dispose();
+            members.Dispose();
+            requests.Dispose();
+        }
+    }
+
+    [Test]
+    public void TargetScopedBodyResolverJob_OutputsFailureStatuses()
+    {
+        var request = new Entity { Index = 1, Version = 1 };
+        var target = new Entity { Index = 2, Version = 1 };
+        var body = new Entity { Index = 3, Version = 1 };
+        var requests = new NativeArray<TargetScopedBodyResolverRequestSnapshot>(3, Allocator.TempJob);
+        var members = new NativeArray<TargetScopedBodyResolverMemberSnapshot>(0, Allocator.TempJob);
+        var results = new NativeArray<TargetScopedBodyResolverJobResult>(3, Allocator.TempJob);
+        var resolvedMembers = new NativeList<TargetScopedBodyResolverResolvedMemberRecord>(0, Allocator.TempJob);
+
+        try
+        {
+            requests[0] = new TargetScopedBodyResolverRequestSnapshot
+            {
+                RequestEntity = request,
+                Target = Entity.Null,
+                TargetAvailable = 0
+            };
+            requests[1] = new TargetScopedBodyResolverRequestSnapshot
+            {
+                RequestEntity = request,
+                Target = target,
+                TargetAvailable = 1,
+                Body = body,
+                IsAmbiguous = 1
+            };
+            requests[2] = new TargetScopedBodyResolverRequestSnapshot
+            {
+                RequestEntity = request,
+                Target = target,
+                TargetAvailable = 1,
+                Body = Entity.Null,
+                IsAmbiguous = 0
+            };
+
+            var job = new TargetScopedBodyResolverJob
+            {
+                Requests = requests,
+                Members = members,
+                Results = results,
+                ResolvedMembers = resolvedMembers
+            };
+
+            job.Schedule().Complete();
+
+            Assert.That(results[0].Status, Is.EqualTo(BehaviorResolveStatus.MissingTarget));
+            Assert.That(results[1].Status, Is.EqualTo(BehaviorResolveStatus.AmbiguousScopeBody));
+            Assert.That(results[2].Status, Is.EqualTo(BehaviorResolveStatus.MissingScopeBody));
+            Assert.That(resolvedMembers.Length, Is.EqualTo(0));
+        }
+        finally
+        {
+            resolvedMembers.Dispose();
+            results.Dispose();
+            members.Dispose();
+            requests.Dispose();
+        }
+    }
+
+    [Test]
+    public void BehaviorPropagationResolver_TargetScopedBody_ResolvesAfterLocalBodyReconcile()
+    {
+        var target = entityManager.CreateEntity();
+        var sibling = entityManager.CreateEntity();
+        AddRigidSource(target);
+        AddRigidSource(sibling);
+        var body = CreateBody<RigidBodyScopeTag>(sibling);
+        CreateGraphEdge(target, sibling, hard: true);
+        MarkRigidDirty();
+        MarkAffectedSource<RigidBodyScopeTag>(target);
+        CreateTickPipelineEvent(TickPipelineFlags.ActiveGameplay);
+
+        rigidLifecycleSystem.Update();
+        rigidBodyOwnerIndexSystem.Update();
+        DestroyTickPipelineEvents();
+
+        var request = CreateRequest(CreateRequestId(21), target: target);
+        entityManager.AddComponentData(request, new BehaviorResolveWithTargetScopedBody());
+        entityManager.AddComponentData(request, new BehaviorResolveScope<RigidBodyScopeTag>());
+        CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
+
+        RunResolver();
+
+        Assert.That(entityManager.GetComponentData<BehaviorResolveResult>(request).Status, Is.EqualTo(BehaviorResolveStatus.Succeeded));
+        Assert.That(ResolvedBodyContains(request, body), Is.True);
+        Assert.That(ResolvedMemberContains(request, body, target), Is.True);
+        Assert.That(ResolvedMemberContains(request, body, sibling), Is.True);
+    }
+
+    [Test]
     public void BehaviorPropagationResolver_TargetScopedBody_ResolvesHealthBody()
     {
         var target = entityManager.CreateEntity();
@@ -167,7 +332,6 @@ public sealed class BehaviorPropagationResolverTests
         CreateBody<RigidBodyScopeTag>(origin);
         var candidateBody = CreateBody<RigidBodyScopeTag>(candidate);
         var edge = CreateGraphEdge(origin, candidate, hard: true);
-        AddIncident(origin, edge);
         var request = CreateRequest(CreateRequestId(5), actor: origin);
         entityManager.AddComponentData(request, new BehaviorResolveWithIncidentEdgeScopedBody());
         entityManager.AddComponentData(request, new BehaviorResolveScope<RigidBodyScopeTag>());
@@ -183,6 +347,37 @@ public sealed class BehaviorPropagationResolverTests
     }
 
     [Test]
+    public void BehaviorPropagationResolver_IncidentEdgeScopedBody_SkipsPendingEdgeAfterLocalSplit()
+    {
+        var origin = entityManager.CreateEntity();
+        var candidate = entityManager.CreateEntity();
+        AddRigidSource(origin);
+        AddRigidSource(candidate);
+        var edge = CreateGraphEdge(origin, candidate, hard: true);
+        var oldBody = CreateBody<RigidBodyScopeTag>(origin, candidate);
+        entityManager.AddComponentData(edge, new PendingDestroy());
+        MarkRigidDirty();
+        MarkAffectedBody<RigidBodyScopeTag>(oldBody);
+        MarkAffectedEndpoint<RigidBodyScopeTag>(origin);
+        MarkAffectedEndpoint<RigidBodyScopeTag>(candidate);
+        CreateTickPipelineEvent(TickPipelineFlags.Cleanup);
+
+        rigidLifecycleSystem.Update();
+        rigidBodyOwnerIndexSystem.Update();
+        DestroyTickPipelineEvents();
+
+        var request = CreateRequest(CreateRequestId(22), actor: origin);
+        entityManager.AddComponentData(request, new BehaviorResolveWithIncidentEdgeScopedBody());
+        entityManager.AddComponentData(request, new BehaviorResolveScope<RigidBodyScopeTag>());
+        entityManager.AddComponentData(request, new BehaviorResolveEdgeFilter<HardEdgeTag>());
+        CreateTickPipelineEvent(TickPipelineFlags.BehaviorVm);
+
+        RunResolver();
+
+        AssertResolveFailed(request, BehaviorResolveStatus.NoCandidate);
+    }
+
+    [Test]
     public void BehaviorPropagationResolver_IncidentEdgeScopedBody_UsesSelectedHealthEdgeFilter()
     {
         var origin = entityManager.CreateEntity();
@@ -190,7 +385,6 @@ public sealed class BehaviorPropagationResolverTests
         CreateBody<HealthBodyScopeTag>(origin);
         var candidateBody = CreateBody<HealthBodyScopeTag>(candidate);
         var edge = CreateGraphEdge(origin, candidate, health: true);
-        AddIncident(origin, edge);
         var request = CreateRequest(CreateRequestId(14), actor: origin);
         entityManager.AddComponentData(request, new BehaviorResolveWithIncidentEdgeScopedBody());
         entityManager.AddComponentData(request, new BehaviorResolveScope<HealthBodyScopeTag>());
@@ -213,7 +407,6 @@ public sealed class BehaviorPropagationResolverTests
         CreateBody<RigidBodyScopeTag>(origin);
         CreateBody<RigidBodyScopeTag>(candidate);
         var edge = CreateGraphEdge(origin, candidate, health: true);
-        AddIncident(origin, edge);
         var request = CreateRequest(CreateRequestId(6), actor: origin);
         entityManager.AddComponentData(request, new BehaviorResolveWithIncidentEdgeScopedBody());
         entityManager.AddComponentData(request, new BehaviorResolveScope<RigidBodyScopeTag>());
@@ -236,10 +429,6 @@ public sealed class BehaviorPropagationResolverTests
         var twoHopBody = CreateBody<RigidBodyScopeTag>(twoHop);
         var firstEdge = CreateGraphEdge(origin, oneHop, hard: true);
         var secondEdge = CreateGraphEdge(oneHop, twoHop, hard: true);
-        AddIncident(origin, firstEdge);
-        AddIncident(oneHop, firstEdge);
-        AddIncident(oneHop, secondEdge);
-        AddIncident(twoHop, secondEdge);
         var request = CreateRequest(CreateRequestId(7), actor: origin);
         entityManager.AddComponentData(request, new BehaviorResolveWithIncidentEdgeScopedBody());
         entityManager.AddComponentData(request, new BehaviorResolveScope<RigidBodyScopeTag>());
@@ -435,7 +624,6 @@ public sealed class BehaviorPropagationResolverTests
         CreateBody<RigidBodyScopeTag>(origin);
         CreateBody<RigidBodyScopeTag>(candidate);
         var edge = CreateGraphEdge(origin, candidate, hard: true, health: true);
-        AddIncident(origin, edge);
         var request = CreateRequest(CreateRequestId(18), actor: origin);
         entityManager.AddComponentData(request, new BehaviorResolveWithIncidentEdgeScopedBody());
         entityManager.AddComponentData(request, new BehaviorResolveScope<RigidBodyScopeTag>());
@@ -499,7 +687,66 @@ public sealed class BehaviorPropagationResolverTests
             entityManager.AddComponentData(edge, new HealthEdgeTag());
         }
 
+        AddIncident(a, edge);
+        AddIncident(b, edge);
         return edge;
+    }
+
+    private void AddRigidSource(Entity entity)
+    {
+        if (!entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(entity))
+        {
+            entityManager.AddComponentData(entity, new BodySourceTag<RigidBodyScopeTag>());
+        }
+    }
+
+    private void MarkRigidDirty()
+    {
+        var dirty = entityManager.CreateEntity();
+        entityManager.AddComponentData(dirty, new BodyDirtyTag<RigidBodyScopeTag>());
+    }
+
+    private void MarkAffectedSource<TScope>(Entity source)
+        where TScope : unmanaged, IComponentData
+    {
+        var affectedSet = GetOrCreateAffectedSet<TScope>();
+        BodyAffectedSet.AddSource<TScope>(entityManager, affectedSet, source);
+    }
+
+    private void MarkAffectedEndpoint<TScope>(Entity endpoint)
+        where TScope : unmanaged, IComponentData
+    {
+        var affectedSet = GetOrCreateAffectedSet<TScope>();
+        BodyAffectedSet.AddEndpoint<TScope>(entityManager, affectedSet, endpoint);
+    }
+
+    private void MarkAffectedBody<TScope>(Entity body)
+        where TScope : unmanaged, IComponentData
+    {
+        var affectedSet = GetOrCreateAffectedSet<TScope>();
+        BodyAffectedSet.AddBody<TScope>(entityManager, affectedSet, body);
+    }
+
+    private Entity GetOrCreateAffectedSet<TScope>()
+        where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(
+            typeof(BodyAffectedSource<TScope>),
+            typeof(BodyAffectedEndpoint<TScope>),
+            typeof(BodyAffectedEdge<TScope>),
+            typeof(BodyAffectedBody<TScope>));
+        return BodyAffectedSet.GetOrCreate<TScope>(entityManager, query);
+    }
+
+    private void DestroyTickPipelineEvents()
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(TickPipelineEvent));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            entityManager.DestroyEntity(entities[i]);
+        }
     }
 
     private void AddIncident(Entity endpoint, Entity edge)
@@ -671,6 +918,22 @@ public sealed class BehaviorPropagationResolverTests
         return false;
     }
 
+
+
+    private static bool HasAttribute<T>(string attributeName)
+    {
+        var attributes = System.Attribute.GetCustomAttributes(typeof(T));
+
+        for (int i = 0; i < attributes.Length; i++)
+        {
+            if (attributes[i].GetType().Name == attributeName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     private int Count<T>() where T : unmanaged
     {
         using var query = entityManager.CreateEntityQuery(typeof(T));

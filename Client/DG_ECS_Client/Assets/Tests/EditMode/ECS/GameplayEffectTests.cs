@@ -21,6 +21,7 @@ public sealed class GameplayEffectTests
     private GameplayEffectApplySystem applySystem;
     private GameplayEffectLifecycleSystem lifecycleSystem;
     private GameplayEffectViewRebuildSystem viewSystem;
+    private GameplayEffectTriggerAdapterSystem triggerAdapterSystem;
 
     [SetUp]
     public void SetUp()
@@ -30,6 +31,7 @@ public sealed class GameplayEffectTests
         applySystem = world.CreateSystemManaged<GameplayEffectApplySystem>();
         lifecycleSystem = world.CreateSystemManaged<GameplayEffectLifecycleSystem>();
         viewSystem = world.CreateSystemManaged<GameplayEffectViewRebuildSystem>();
+        triggerAdapterSystem = world.CreateSystemManaged<GameplayEffectTriggerAdapterSystem>();
         GameplayEffectStaticSpecRegistry.Clear();
         RegisterDefaultSpecs();
     }
@@ -212,6 +214,68 @@ public sealed class GameplayEffectTests
     }
 
     [Test]
+    public void GeneratedGameplayEffectProvider_ResolvesRopeableSpec()
+    {
+        Assert.That(GameplayEffectSpecProvider.TryGet(GameplayEffectStaticIds.Ropeable, out var spec), Is.True);
+        Assert.That(spec.Id.Value, Is.EqualTo(GameplayEffectStaticIds.Ropeable.Value));
+        Assert.That(spec.DurationTicks, Is.EqualTo(0));
+        Assert.That(spec.GrantedTags, Is.Not.Null);
+        Assert.That(spec.GrantedTags.Length, Is.EqualTo(1));
+        Assert.That(spec.GrantedTags[0].Value, Is.EqualTo(GameplayEffectStaticIds.RopeableTag.Value));
+        Assert.That(spec.Modifiers, Is.Null);
+        Assert.That(GeneratedCatalogText(), Does.Not.Contain("direction"));
+        Assert.That(GeneratedCatalogText(), Does.Not.Contain("targetEntity"));
+        Assert.That(GeneratedCatalogText(), Does.Not.Contain("blocker"));
+        Assert.That(GeneratedCatalogText(), Does.Not.Contain("winner"));
+    }
+
+    [Test]
+    public void GeneratedRopeableGameplayEffectApply_GrantsOwnedTag()
+    {
+        var target = entityManager.CreateEntity();
+        CreateApplyRequest(GameplayEffectStaticIds.Ropeable, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay);
+
+        RunActiveSystems();
+
+        Assert.That(new GameplayTagViewQuery(entityManager).HasTag(target, GameplayEffectStaticIds.RopeableTag), Is.True);
+        Assert.That(new RopeConstraintCapabilityQuery(entityManager).IsRopeable(target, Entity.Null), Is.True);
+    }
+
+    [Test]
+    public void GeneratedRopeableGameplayEffectRemove_RemovesOwnedTagView()
+    {
+        var target = entityManager.CreateEntity();
+        CreateApplyRequest(GameplayEffectStaticIds.Ropeable, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay);
+        RunActiveSystems();
+        var active = GetSingleEntity<ActiveGameplayEffect>();
+        CreateRemoveRequest(active);
+
+        SetTick(11, TickPipelineFlags.ActiveGameplay);
+        RunActiveSystems();
+
+        Assert.That(entityManager.GetComponentData<ActiveGameplayEffect>(active).State, Is.EqualTo(ActiveGameplayEffectState.Removed));
+        Assert.That(new GameplayTagViewQuery(entityManager).HasTag(target, GameplayEffectStaticIds.RopeableTag), Is.False);
+        Assert.That(new RopeConstraintCapabilityQuery(entityManager).IsRopeable(target, Entity.Null), Is.False);
+    }
+
+    [Test]
+    public void GeneratedRopeableGameplayEffectApply_DoesNotWriteGraphOrMovementFacts()
+    {
+        var target = entityManager.CreateEntity();
+        CreateApplyRequest(GameplayEffectStaticIds.Ropeable, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay | TickPipelineFlags.BehaviorVm);
+
+        RunActiveSystems();
+
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(Count<RopeEdgeTag>(), Is.EqualTo(0));
+        Assert.That(CountBuffer<BehaviorMovementContribution>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void PortGameplayEffectApply_DoesNotCreateRelationBodyOrBehaviorFacts()
     {
         var target = entityManager.CreateEntity();
@@ -224,6 +288,7 @@ public sealed class GameplayEffectTests
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
         Assert.That(Count<BodyMember>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(0));
         Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
 
@@ -352,6 +417,60 @@ public sealed class GameplayEffectTests
         Assert.That(Count<BehaviorConsequencePlanGenerated>(), Is.EqualTo(0));
         Assert.That(Count<BehaviorCommitApplied>(), Is.EqualTo(0));
         Assert.That(Count<TransientEventTag>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GameplayEffectCore_DoesNotCreateBehaviorStartRequest()
+    {
+        var target = entityManager.CreateEntity();
+        CreateApplyRequest(GameplayEffectStaticIds.Ropeable, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay | TickPipelineFlags.BehaviorVm);
+
+        RunActiveSystems();
+
+        Assert.That(Count<ActiveGameplayEffect>(), Is.EqualTo(1));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GameplayEffectTriggerEmission>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GameplayEffectTriggerAdapter_CreatesStandardBehaviorStartRequest()
+    {
+        var target = entityManager.CreateEntity();
+        CreateApplyRequest(GameplayEffectStaticIds.Ropeable, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay | TickPipelineFlags.BehaviorVm);
+
+        RunActiveSystems();
+        triggerAdapterSystem.Update();
+
+        var request = GetSingleEntity<BehaviorStartRequest>();
+        var start = entityManager.GetComponentData<BehaviorStartRequest>(request);
+        var emission = entityManager.GetComponentData<GameplayEffectTriggerEmission>(request);
+
+        Assert.That(start.Owner, Is.EqualTo(target));
+        Assert.That(start.Anchor, Is.EqualTo(target));
+        Assert.That(start.DefinitionId.Value, Is.EqualTo(3001UL));
+        Assert.That(emission.Target, Is.EqualTo(target));
+        Assert.That(emission.TriggerEventId.Value, Is.EqualTo(GameplayEffectTriggerEvents.OnApplied.Value));
+        Assert.That(emission.Tick, Is.EqualTo(10));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+        Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GameplayEffectTriggerAdapter_DedupesDuplicateActiveEffectsSameTick()
+    {
+        var target = entityManager.CreateEntity();
+        CreateApplyRequest(GameplayEffectStaticIds.Ropeable, target);
+        CreateApplyRequest(GameplayEffectStaticIds.Ropeable, target);
+        SetTick(10, TickPipelineFlags.ActiveGameplay | TickPipelineFlags.BehaviorVm);
+
+        RunActiveSystems();
+        triggerAdapterSystem.Update();
+
+        Assert.That(Count<ActiveGameplayEffect>(), Is.EqualTo(2));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(1));
+        Assert.That(Count<GameplayEffectTriggerEmission>(), Is.EqualTo(1));
     }
 
     private void RegisterDefaultSpecs()
@@ -495,6 +614,12 @@ public sealed class GameplayEffectTests
         return entities.Length;
     }
 
+    private int CountBuffer<T>() where T : unmanaged, IBufferElementData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        return query.CalculateEntityCount();
+    }
+
     private void SetTick(uint value, TickPipelineFlags flags)
     {
         SetSingleton(new SimulationTick { Value = value });
@@ -513,5 +638,14 @@ public sealed class GameplayEffectTests
         }
 
         entityManager.SetComponentData(query.GetSingletonEntity(), value);
+    }
+
+    private static string GeneratedCatalogText()
+    {
+        var path = System.IO.Path.Combine(
+            UnityEngine.Application.dataPath,
+            "..",
+            "Assets/Game/Runtime/AOT/Service/Gameplay/Effect/StaticConfig/Generated/GameplayEffectGeneratedStaticCatalog.cs");
+        return System.IO.File.ReadAllText(path);
     }
 }

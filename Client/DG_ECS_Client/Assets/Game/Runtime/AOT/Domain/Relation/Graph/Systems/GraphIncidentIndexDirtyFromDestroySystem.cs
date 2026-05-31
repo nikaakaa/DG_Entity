@@ -6,12 +6,18 @@ using Unity.Entities;
 public partial class GraphIncidentIndexDirtyFromDestroySystem : SystemBase
 {
     private EntityQuery tickQuery;
+    private EntityQuery destroyEventQuery;
+    private EntityQuery graphEdgeQuery;
+    private EntityQuery dirtyQuery;
 
     protected override void OnCreate()
     {
         tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        destroyEventQuery = GetEntityQuery(typeof(EntityDestroyingEvent));
+        graphEdgeQuery = GetEntityQuery(typeof(GraphEdge));
+        dirtyQuery = GetEntityQuery(typeof(GraphIncidentIndexDirtyTag));
         RequireForUpdate(tickQuery);
-        RequireForUpdate<EntityDestroyingEvent>();
+        RequireForUpdate(destroyEventQuery);
     }
 
     protected override void OnUpdate()
@@ -23,8 +29,7 @@ public partial class GraphIncidentIndexDirtyFromDestroySystem : SystemBase
             return;
         }
 
-        using var query = EntityManager.CreateEntityQuery(typeof(EntityDestroyingEvent));
-        using var events = query.ToEntityArray(Allocator.Temp);
+        using var events = destroyEventQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < events.Length; i++)
         {
@@ -32,7 +37,7 @@ public partial class GraphIncidentIndexDirtyFromDestroySystem : SystemBase
 
             if (AffectsIncidentIndex(destroyingEvent.Target))
             {
-                GraphIncidentIndexDirty.Mark(EntityManager);
+                MarkIncidentIndexDirty();
                 return;
             }
         }
@@ -58,8 +63,7 @@ public partial class GraphIncidentIndexDirtyFromDestroySystem : SystemBase
 
     private bool IsGraphEdgeEndpoint(Entity target)
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(GraphEdge));
-        using var edges = query.ToEntityArray(Allocator.Temp);
+        using var edges = graphEdgeQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < edges.Length; i++)
         {
@@ -79,5 +83,16 @@ public partial class GraphIncidentIndexDirtyFromDestroySystem : SystemBase
         }
 
         return false;
+    }
+
+    private void MarkIncidentIndexDirty()
+    {
+        if (!dirtyQuery.IsEmptyIgnoreFilter)
+        {
+            return;
+        }
+
+        var entity = EntityManager.CreateEntity();
+        EntityManager.AddComponentData(entity, new GraphIncidentIndexDirtyTag());
     }
 }

@@ -279,14 +279,34 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void MoveSelected_RequiresActorFixture()
+    public void MoveSelected_CreatesBehaviorStartRequestForPushBox()
     {
         var pushBox = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
 
         var request = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, pushBox, RuntimeWorldEditorDirection.Right);
 
-        Assert.That(request, Is.EqualTo(Entity.Null));
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, pushBox), Is.True);
         Assert.That(RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, pushBox), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorStartRequest>(request), Is.True);
+        var start = entityManager.GetComponentData<BehaviorStartRequest>(request);
+        Assert.That(start.Owner, Is.EqualTo(pushBox));
+        Assert.That(start.Anchor, Is.EqualTo(pushBox));
+        var target = entityManager.GetComponentData<BehaviorRuntimeRequestInputTarget>(request);
+        Assert.That(target.Target, Is.EqualTo(pushBox));
+        Assert.That(entityManager.GetComponentData<MoveDirection>(request).Value, Is.EqualTo(GridDirection.Right));
+        Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void MoveSelected_RejectsWallFixture()
+    {
+        var wall = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+
+        var request = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, wall, RuntimeWorldEditorDirection.Right);
+
+        Assert.That(request, Is.EqualTo(Entity.Null));
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, wall), Is.False);
         Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(0));
         Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
@@ -335,6 +355,393 @@ public sealed class RuntimeWorldEditorTests
         Assert.That(RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, ordinary, RuntimeWorldEditorDirection.Right), Is.EqualTo(Entity.Null));
         Assert.That(RuntimeWorldEditorUtility.ApplyPortGameplayEffect(entityManager, ordinary, RuntimeWorldEditorDirection.None), Is.EqualTo(Entity.Null));
         Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void ApplyRopeableGameplayEffect_CreatesGeApplyRequestAndActiveGameplayTickOnly()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var beforeGraphRequests = Count<GraphCreateRequest>();
+
+        var request = RuntimeWorldEditorUtility.ApplyRopeableGameplayEffect(entityManager, actor);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        var apply = entityManager.GetComponentData<GameplayEffectApplyRequest>(request);
+        Assert.That(apply.SpecId.Value, Is.EqualTo(GameplayEffectStaticIds.Ropeable.Value));
+        Assert.That(apply.Target, Is.EqualTo(actor));
+        Assert.That(apply.Source, Is.EqualTo(actor));
+        Assert.That(apply.Instigator, Is.EqualTo(actor));
+        Assert.That(entityManager.HasBuffer<OwnedGameplayTag>(actor), Is.False);
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(beforeGraphRequests));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+    }
+
+    [Test]
+    public void RemoveRopeableGameplayEffect_CreatesRemoveRequestWithoutDeletingActiveEffect()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var active = CreateActiveGameplayEffect(actor, GameplayEffectStaticIds.Ropeable);
+
+        var request = RuntimeWorldEditorUtility.RemoveRopeableGameplayEffect(entityManager, actor);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<GameplayEffectRemoveRequest>(request).ActiveEffect, Is.EqualTo(active));
+        Assert.That(entityManager.Exists(active), Is.True);
+        Assert.That(entityManager.GetComponentData<ActiveGameplayEffect>(active).State, Is.EqualTo(ActiveGameplayEffectState.Active));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+    }
+
+    [Test]
+    public void CreateRopeEdge_CreatesGraphCreateRequestOnlyWhenSelectionIsRopeable()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+        AddOwnedTag(actor, GameplayEffectStaticIds.RopeableTag);
+        AddOwnedTag(box, GameplayEffectStaticIds.RopeableTag);
+        var selection = new RuntimeWorldEditorSelectionSet();
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, actor, out var actorSnapshot);
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, box, out var boxSnapshot);
+        selection.Add(actorSnapshot);
+        selection.Add(boxSnapshot);
+
+        var request = RuntimeWorldEditorUtility.CreateFirstSelectedRopeEdgeRequest(
+            entityManager,
+            selection,
+            BehaviorRopeDefinitionRegistry.LengthTwoId);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        var create = entityManager.GetComponentData<GraphCreateRequest>(request);
+        var definition = entityManager.GetComponentData<RopeEdgeDefinitionRef>(request);
+        Assert.That(create.A, Is.EqualTo(actor));
+        Assert.That(create.B, Is.EqualTo(box));
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(request), Is.True);
+        Assert.That(definition.DefinitionId.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+    }
+
+    [Test]
+    public void CreateRopeEdge_RejectsMissingRopeableWithoutGraphRequest()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+        AddOwnedTag(actor, GameplayEffectStaticIds.RopeableTag);
+
+        var request = RuntimeWorldEditorUtility.CreateRopeEdgeRequest(entityManager, actor, box);
+
+        Assert.That(request, Is.EqualTo(Entity.Null));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void DeleteRopeEdge_CreatesGraphDestroyRequestOnly()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = actor, B = box });
+        entityManager.AddComponentData(edge, new RopeEdgeTag());
+
+        var request = RuntimeWorldEditorUtility.DeleteRopeEdgeRequest(entityManager, edge);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
+        Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(edge), Is.True);
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CreateSnakeTendonEdge_CreatesGraphCreateRequestWithoutPorts()
+    {
+        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+
+        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, leader, follower);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        var create = entityManager.GetComponentData<GraphCreateRequest>(request);
+        Assert.That(create.A, Is.EqualTo(leader));
+        Assert.That(create.B, Is.EqualTo(follower));
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(CountBuffer<OwnedGameplayTag>(), Is.EqualTo(0));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+    }
+
+    [Test]
+    public void CreateSnakeTendonEdge_RejectsExistingOutgoingWithoutGraphRequest()
+    {
+        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var other = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-2, 0), RuntimeWorldEditorDirection.Right);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+
+        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, leader, other);
+
+        Assert.That(request, Is.EqualTo(Entity.Null));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void DeleteSnakeTendonEdge_CreatesGraphDestroyRequestOnly()
+    {
+        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+
+        var request = RuntimeWorldEditorUtility.DeleteSnakeTendonEdgeRequest(entityManager, edge);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
+        Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void SnakeTendonClickTool_ClickLeaderThenFollowerCreatesRequest()
+    {
+        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var state = new RuntimeWorldEditorState();
+        state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+
+        var first = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, leader);
+        var second = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, follower);
+
+        Assert.That(first, Is.EqualTo(Entity.Null));
+        Assert.That(state.PendingSnakeTendonLeader, Is.EqualTo(Entity.Null));
+        Assert.That(state.SelectedEntity, Is.EqualTo(leader));
+        Assert.That(second, Is.Not.EqualTo(Entity.Null));
+        var create = entityManager.GetComponentData<GraphCreateRequest>(second);
+        Assert.That(create.A, Is.EqualTo(leader));
+        Assert.That(create.B, Is.EqualTo(follower));
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(second), Is.True);
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void SnakeTendonClickTool_ClickLinkedLeaderDeletesOutgoing()
+    {
+        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        var state = new RuntimeWorldEditorState();
+        state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+
+        var request = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, leader);
+
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
+        Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
+        Assert.That(state.PendingSnakeTendonLeader, Is.EqualTo(Entity.Null));
+    }
+
+    [Test]
+    public void SnakeTendonClickTool_CancelClearsPendingWithoutRequest()
+    {
+        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var state = new RuntimeWorldEditorState();
+        state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+
+        RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, leader);
+        state.CancelTransient();
+
+        Assert.That(state.PendingSnakeTendonLeader, Is.EqualTo(Entity.Null));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphDestroyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void SnakeTendonInspection_ReadsDirectedFactsWithoutWritingAuthority()
+    {
+        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        var beforeGraphEdges = Count<GraphEdge>();
+
+        var leaderInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, leader);
+        var followerInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, follower);
+
+        Assert.That(leaderInspection.OutgoingCount, Is.EqualTo(1));
+        Assert.That(leaderInspection.FirstFollower, Is.EqualTo(follower));
+        Assert.That(leaderInspection.FirstOutgoingEdge, Is.EqualTo(edge));
+        Assert.That(followerInspection.IncomingCount, Is.EqualTo(1));
+        Assert.That(followerInspection.FirstLeader, Is.EqualTo(leader));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(beforeGraphEdges));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void SnakeTendonTestScene_CreatesRequestsWithoutGraphAuthority()
+    {
+        var count = RuntimeWorldEditorUtility.CreateSnakeTendonTestScene(entityManager, new int2(5, 5));
+
+        Assert.That(count, Is.EqualTo(4));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(2));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(CountBuffer<OwnedGameplayTag>(), Is.EqualTo(0));
+        using (var createQuery = entityManager.CreateEntityQuery(typeof(GraphCreateRequest)))
+        using (var requests = createQuery.ToEntityArray(Allocator.Temp))
+        {
+            Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(requests[0]), Is.True);
+            Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(requests[1]), Is.True);
+        }
+
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+        Assert.That((tick.Flags & TickPipelineFlags.BehaviorVm) != 0, Is.True);
+        Assert.That((tick.Flags & TickPipelineFlags.Commit) != 0, Is.True);
+    }
+
+    [Test]
+    public void RopeInspection_ReadsRopeFactsWithoutWritingAuthority()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(2, 0), RuntimeWorldEditorDirection.Right);
+        AddOwnedTag(actor, GameplayEffectStaticIds.RopeableTag);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = actor, B = box });
+        entityManager.AddComponentData(edge, new RopeEdgeTag());
+        entityManager.AddComponentData(edge, new RopeEdgeDefinitionRef { DefinitionId = BehaviorRopeDefinitionRegistry.LengthTwoId });
+        var request = CreateMoveRequest(actor, RuntimeWorldEditorDirection.Right);
+        entityManager.AddBuffer<BehaviorTraceRecord>(request).Add(new BehaviorTraceRecord
+        {
+            Kind = BehaviorTraceKind.Unresolved,
+            Detail = new FixedString64Bytes("RopeUnstableWithinBudget")
+        });
+        var beforeGraphEdges = Count<GraphEdge>();
+        var beforeApplyRequests = Count<GameplayEffectApplyRequest>();
+
+        var inspection = RuntimeWorldEditorUtility.InspectRopes(entityManager, actor);
+
+        Assert.That(inspection.SelectedHasRopeable, Is.True);
+        Assert.That(inspection.RopeEdgeCount, Is.EqualTo(1));
+        Assert.That(inspection.FirstEdge.Edge, Is.EqualTo(edge));
+        Assert.That(inspection.FirstEdge.CurrentLengthCells, Is.EqualTo(2));
+        Assert.That(inspection.FirstEdge.MaxLengthCells, Is.EqualTo(2));
+        Assert.That(inspection.FirstEdge.DefinitionId.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(inspection.LatestRopeTraceKind, Is.EqualTo(BehaviorTraceKind.Unresolved));
+        Assert.That(inspection.LatestRopeTraceDetail.ToString(), Is.EqualTo("RopeUnstableWithinBudget"));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(beforeGraphEdges));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(beforeApplyRequests));
+    }
+
+    [Test]
+    public void RopeTestScene_CreatesRequestsWithoutGraphOrTagAuthority()
+    {
+        var count = RuntimeWorldEditorUtility.CreateRopeTestScene(entityManager, new int2(5, 5));
+
+        Assert.That(count, Is.EqualTo(4));
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(3));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(2));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(CountBuffer<OwnedGameplayTag>(), Is.EqualTo(0));
+        using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
+        var tick = entityManager.GetComponentData<TickDriverRequest>(query.GetSingletonEntity());
+        Assert.That((tick.Flags & TickPipelineFlags.ActiveGameplay) != 0, Is.True);
+        Assert.That((tick.Flags & TickPipelineFlags.BehaviorVm) != 0, Is.True);
+        Assert.That((tick.Flags & TickPipelineFlags.Commit) != 0, Is.True);
+    }
+
+    [Test]
+    public void LayoutRopeRelations_PlaceCreatesGeAndGraphRequestsOnly()
+    {
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "rope-layout",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    ClassId = "Actor",
+                    OffsetX = 0,
+                    OffsetY = 0,
+                    ActiveSpecIds = new System.Collections.Generic.List<ulong> { GameplayEffectStaticIds.Ropeable.Value }
+                },
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    ClassId = "PushBox",
+                    OffsetX = 1,
+                    OffsetY = 0,
+                    ActiveSpecIds = new System.Collections.Generic.List<ulong> { GameplayEffectStaticIds.Ropeable.Value }
+                }
+            },
+            RopeRelations = new System.Collections.Generic.List<RuntimeWorldEditorLayoutRopeRelationEntry>
+            {
+                new RuntimeWorldEditorLayoutRopeRelationEntry
+                {
+                    AOffsetX = 0,
+                    AOffsetY = 0,
+                    BOffsetX = 1,
+                    BOffsetY = 0,
+                    DefinitionId = BehaviorRopeDefinitionRegistry.LengthTwoId.Value
+                }
+            }
+        };
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(3, 4));
+
+        Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(2));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+        var request = GetSingleEntity<GraphCreateRequest>();
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(request), Is.True);
+        Assert.That(entityManager.GetComponentData<RopeEdgeDefinitionRef>(request).DefinitionId.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void SaveLayout_PreservesSelectedRopeRelationDebugDataWithoutWritingAuthority()
+    {
+        var actor = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(2, 2), RuntimeWorldEditorDirection.Right);
+        var box = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(3, 2), RuntimeWorldEditorDirection.Right);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = actor, B = box });
+        entityManager.AddComponentData(edge, new RopeEdgeTag());
+        entityManager.AddComponentData(edge, new RopeEdgeDefinitionRef { DefinitionId = BehaviorRopeDefinitionRegistry.LengthTwoId });
+        var selection = new RuntimeWorldEditorSelectionSet();
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, actor, out var actorSnapshot);
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, box, out var boxSnapshot);
+        selection.Add(actorSnapshot);
+        selection.Add(boxSnapshot);
+        var directory = System.IO.Path.Combine(Application.temporaryCachePath, "runtime-world-editor-tests-rope-layouts");
+
+        if (System.IO.Directory.Exists(directory))
+        {
+            System.IO.Directory.Delete(directory, true);
+        }
+
+        var saved = RuntimeWorldEditorUtility.SaveLayout(entityManager, selection, directory, "rope", out var path, out var reason);
+        var loaded = RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var loadReason);
+
+        Assert.That(saved, Is.True, reason);
+        Assert.That(loaded, Is.True, loadReason);
+        Assert.That(document.RopeRelations.Count, Is.EqualTo(1));
+        Assert.That(document.RopeRelations[0].DefinitionId, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
     }
 
     [Test]
@@ -577,7 +984,7 @@ public sealed class RuntimeWorldEditorTests
         Assert.That(Count<GameplayEffectApplyRequest>(), Is.EqualTo(beforeApply));
     }
 
-    private void CreateActiveGameplayEffect(Entity target, GameplayEffectSpecId specId)
+    private Entity CreateActiveGameplayEffect(Entity target, GameplayEffectSpecId specId)
     {
         var active = entityManager.CreateEntity();
         entityManager.AddComponentData(active, new ActiveGameplayEffect
@@ -591,6 +998,15 @@ public sealed class RuntimeWorldEditorTests
             ExpireTick = 0u,
             State = ActiveGameplayEffectState.Active
         });
+        return active;
+    }
+
+    private void AddOwnedTag(Entity target, GameplayTagId tag)
+    {
+        var buffer = entityManager.HasBuffer<OwnedGameplayTag>(target)
+            ? entityManager.GetBuffer<OwnedGameplayTag>(target)
+            : entityManager.AddBuffer<OwnedGameplayTag>(target);
+        buffer.Add(new OwnedGameplayTag { Tag = tag, Count = 1 });
     }
 
     private static string WriteLayoutJson(string name, string json)
@@ -910,6 +1326,20 @@ public sealed class RuntimeWorldEditorTests
     {
         using var query = entityManager.CreateEntityQuery(typeof(T));
         return query.GetSingletonEntity();
+    }
+
+    private Entity GetSingleEntity<T>() where T : unmanaged
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        Assert.That(entities.Length, Is.EqualTo(1));
+        return entities[0];
+    }
+
+    private int CountBuffer<T>() where T : unmanaged, IBufferElementData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(T));
+        return query.CalculateEntityCount();
     }
 
     private bool HasPlayerControllerBodySource(Entity source)

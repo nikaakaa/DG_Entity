@@ -28,6 +28,19 @@ public struct PresentationRelationState : IComponentData
     public uint Tick;
 }
 
+public struct PresentationRopeRelationState : IComponentData
+{
+    public Entity SourceEdge;
+    public Entity A;
+    public Entity B;
+    public RopeDefinitionId DefinitionId;
+    public int RestLengthCells;
+    public int MaxLengthCells;
+    public int CurrentLengthCells;
+    public RopeVisualStyleId VisualStyleId;
+    public uint Tick;
+}
+
 public struct PresentationBodyDebugState<TScope> : IComponentData
     where TScope : unmanaged, IComponentData
 {

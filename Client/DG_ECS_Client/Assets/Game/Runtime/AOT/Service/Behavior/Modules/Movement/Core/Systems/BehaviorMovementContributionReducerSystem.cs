@@ -1,18 +1,27 @@
-﻿using Unity.Collections;
+using Unity.Burst;
+using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 [UpdateInGroup(typeof(BehaviorConsequenceReduceSystemGroup))]
 public partial class BehaviorMovementContributionReducerSystem : SystemBase
 {
+    private EntityQuery tickQuery;
+    private EntityQuery simulationTickQuery;
+    private EntityQuery contributionQuery;
+
     protected override void OnCreate()
     {
-        RequireForUpdate<TickPipelineEvent>();
+        tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        simulationTickQuery = GetEntityQuery(typeof(SimulationTick));
+        contributionQuery = GetEntityQuery(typeof(BehaviorMovementContribution));
+        RequireForUpdate(tickQuery);
     }
 
     protected override void OnUpdate()
     {
-        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+        var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
         if ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) == 0)
         {
@@ -20,8 +29,7 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
         }
 
         var tick = ReadSimulationTick();
-        using var query = EntityManager.CreateEntityQuery(typeof(BehaviorMovementContribution));
-        using var subjects = query.ToEntityArray(Allocator.Temp);
+        using var subjects = contributionQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < subjects.Length; i++)
         {
@@ -33,7 +41,7 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
             }
 
             var contributions = EntityManager.GetBuffer<BehaviorMovementContribution>(subjectBody);
-            var inputs = new NativeList<BehaviorMovementReductionInput>(Allocator.Temp);
+            var inputs = new NativeList<BehaviorMovementReductionInput>(Allocator.TempJob);
 
             for (int j = 0; j < contributions.Length; j++)
             {
@@ -56,22 +64,33 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
                 });
             }
 
-            var currentSources = new NativeList<BehaviorMovementReductionSource>(Allocator.Temp);
+            var currentSources = new NativeList<BehaviorMovementReductionSource>(math.max(1, inputs.Length), Allocator.TempJob);
+            var jobResult = new NativeArray<BehaviorMovementReductionJobResult>(1, Allocator.TempJob);
 
-            if (!BehaviorMovementReductionDecider.TryDecide(
-                    inputs.AsArray(),
-                    subjectBody,
-                    tick,
-                    out var reduction,
-                    currentSources))
+            new BehaviorMovementReductionJob
             {
+                Inputs = inputs.AsArray(),
+                SubjectBody = subjectBody,
+                Tick = tick,
+                Result = jobResult,
+                Sources = currentSources
+            }.Schedule().Complete();
+
+            var result = jobResult[0];
+
+            if (result.HasDecision == 0)
+            {
+                ClearStaleContributionState(subjectBody);
                 inputs.Dispose();
                 currentSources.Dispose();
+                jobResult.Dispose();
                 continue;
             }
 
+            var reduction = result.Reduction;
             EnsureSourceBuffer(subjectBody);
             var sources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
+            sources.Clear();
 
             for (int j = 0; j < currentSources.Length; j++)
             {
@@ -80,7 +99,10 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
 
             inputs.Dispose();
             currentSources.Dispose();
-            EnsureReductionBuffer(subjectBody).Add(reduction);
+            jobResult.Dispose();
+            var reductions = EnsureReductionBuffer(subjectBody);
+            reductions.Clear();
+            reductions.Add(reduction);
             BehaviorTraceWriter.Append(
                 EntityManager,
                 reduction.RepresentativeRequestEntity,
@@ -100,6 +122,7 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
                 TerminalSources(subjectBody, tick, BehaviorResultClasses.Failed, BehaviorResultReasons.ConsequenceFailed, "MovementUnresolved", BehaviorTraceKind.Unresolved);
             }
 
+            ClearStaleContributionState(subjectBody);
             SetReductionGenerated(subjectBody, tick);
         }
     }
@@ -124,6 +147,15 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
         return EntityManager.HasBuffer<BehaviorMovementReduction>(subjectBody)
             ? EntityManager.GetBuffer<BehaviorMovementReduction>(subjectBody)
             : EntityManager.AddBuffer<BehaviorMovementReduction>(subjectBody);
+    }
+
+    private void ClearStaleContributionState(Entity subjectBody)
+    {
+        if (EntityLifecycle.CanUse(EntityManager, subjectBody)
+            && EntityManager.HasBuffer<BehaviorMovementContribution>(subjectBody))
+        {
+            EntityManager.RemoveComponent(subjectBody, ComponentType.ReadWrite<BehaviorMovementContribution>());
+        }
     }
 
     private void SetReductionGenerated(Entity subjectBody, uint tick)
@@ -205,14 +237,46 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
 
     private uint ReadSimulationTick()
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(SimulationTick));
-
-        if (query.IsEmptyIgnoreFilter)
+        if (simulationTickQuery.IsEmptyIgnoreFilter)
         {
             return 0;
         }
 
-        return EntityManager.GetComponentData<SimulationTick>(query.GetSingletonEntity()).Value;
+        return EntityManager.GetComponentData<SimulationTick>(simulationTickQuery.GetSingletonEntity()).Value;
+    }
+}
+
+public struct BehaviorMovementReductionJobResult
+{
+    public byte HasDecision;
+    public BehaviorMovementReduction Reduction;
+    public int SourceCount;
+}
+
+[BurstCompile]
+public struct BehaviorMovementReductionJob : IJob
+{
+    [ReadOnly] public NativeArray<BehaviorMovementReductionInput> Inputs;
+    public Entity SubjectBody;
+    public uint Tick;
+    public NativeArray<BehaviorMovementReductionJobResult> Result;
+    public NativeList<BehaviorMovementReductionSource> Sources;
+
+    public void Execute()
+    {
+        var hasDecision = BehaviorMovementReductionDecider.TryDecide(
+            Inputs,
+            SubjectBody,
+            Tick,
+            out var reduction,
+            Sources);
+
+        Result[0] = new BehaviorMovementReductionJobResult
+        {
+            HasDecision = hasDecision ? (byte)1 : (byte)0,
+            Reduction = reduction,
+            SourceCount = Sources.Length
+        };
     }
 }
 

@@ -4,30 +4,96 @@ using Unity.Entities;
 public abstract partial class ScopedBodyMemberOwnerIndexSystem<TScope> : SystemBase
     where TScope : unmanaged, IComponentData
 {
+    private EntityQuery tickQuery;
+    private EntityQuery ownerQuery;
+    private EntityQuery bodyQuery;
+    private EntityQuery dirtyQuery;
+    private EntityQuery affectedSetQuery;
+
     protected override void OnCreate()
     {
-        RequireForUpdate<TickPipelineEvent>();
-        RequireForUpdate<BodyMemberOwnerIndexDirtyTag<TScope>>();
+        tickQuery = GetEntityQuery(typeof(TickPipelineEvent));
+        ownerQuery = GetEntityQuery(typeof(BodyMemberOwner<TScope>));
+        bodyQuery = GetEntityQuery(typeof(BodyTag<TScope>), typeof(BodyMember));
+        dirtyQuery = GetEntityQuery(typeof(BodyMemberOwnerIndexDirtyTag<TScope>));
+        affectedSetQuery = GetEntityQuery(
+            typeof(BodyMemberOwnerAffectedBody<TScope>),
+            typeof(BodyMemberOwnerAffectedMember<TScope>));
+        RequireForUpdate(tickQuery);
+        RequireForUpdate(dirtyQuery);
     }
 
     protected override void OnUpdate()
     {
-        var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
+        var tickEvent = tickQuery.GetSingleton<TickPipelineEvent>();
 
         if ((tickEvent.Flags & (TickPipelineFlags.ActiveGameplay | TickPipelineFlags.Cleanup)) == 0)
         {
             return;
         }
 
-        ClearIndex();
-        RebuildIndex();
+        if (BodyMemberOwnerAffectedSet.HasAny<TScope>(EntityManager, affectedSetQuery))
+        {
+            PatchAffectedIndex();
+            BodyMemberOwnerAffectedSet.Clear<TScope>(EntityManager, affectedSetQuery);
+        }
+        else
+        {
+            ClearIndex();
+            RebuildIndex();
+        }
+
         ClearDirtyTags();
+    }
+
+    private void PatchAffectedIndex()
+    {
+        using var affectedSets = affectedSetQuery.ToEntityArray(Allocator.Temp);
+        var affectedMembers = new NativeList<Entity>(Allocator.Temp);
+        var affectedBodies = new NativeList<Entity>(Allocator.Temp);
+
+        for (int i = 0; i < affectedSets.Length; i++)
+        {
+            var affectedSet = affectedSets[i];
+
+            if (EntityManager.HasBuffer<BodyMemberOwnerAffectedMember<TScope>>(affectedSet))
+            {
+                var members = EntityManager.GetBuffer<BodyMemberOwnerAffectedMember<TScope>>(affectedSet);
+
+                for (int j = 0; j < members.Length; j++)
+                {
+                    affectedMembers.Add(members[j].Member);
+                }
+            }
+
+            if (EntityManager.HasBuffer<BodyMemberOwnerAffectedBody<TScope>>(affectedSet))
+            {
+                var bodies = EntityManager.GetBuffer<BodyMemberOwnerAffectedBody<TScope>>(affectedSet);
+
+                for (int j = 0; j < bodies.Length; j++)
+                {
+                    affectedBodies.Add(bodies[j].Body);
+                }
+            }
+        }
+
+        for (int i = 0; i < affectedMembers.Length; i++)
+        {
+            RemoveOwner(affectedMembers[i]);
+        }
+
+        for (int i = 0; i < affectedBodies.Length; i++)
+        {
+            SetBodyMembersOwner(affectedBodies[i]);
+        }
+
+        affectedBodies.Dispose();
+        affectedMembers.Dispose();
     }
 
     private void ClearIndex()
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(BodyMemberOwner<TScope>));
-        using var entities = query.ToEntityArray(Allocator.Temp);
+        using var entities = ownerQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < entities.Length; i++)
         {
@@ -42,25 +108,41 @@ public abstract partial class ScopedBodyMemberOwnerIndexSystem<TScope> : SystemB
 
     private void RebuildIndex()
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(BodyTag<TScope>), typeof(BodyMember));
-        using var bodies = query.ToEntityArray(Allocator.Temp);
+        using var bodies = bodyQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < bodies.Length; i++)
         {
             var body = bodies[i];
 
-            if (!EntityLifecycle.CanUse(EntityManager, body))
-            {
-                continue;
-            }
+            SetBodyMembersOwner(body);
+        }
+    }
 
-            var members = EntityManager.GetBuffer<BodyMember>(body);
-            using var memberEntities = members.ToNativeArray(Allocator.Temp);
+    private void SetBodyMembersOwner(Entity body)
+    {
+        if (!EntityLifecycle.CanUse(EntityManager, body)
+            || !EntityManager.HasComponent<BodyTag<TScope>>(body)
+            || !EntityManager.HasBuffer<BodyMember>(body))
+        {
+            return;
+        }
 
-            for (int j = 0; j < memberEntities.Length; j++)
-            {
-                SetOwner(memberEntities[j].Member, body);
-            }
+        var members = EntityManager.GetBuffer<BodyMember>(body);
+        using var memberEntities = members.ToNativeArray(Allocator.Temp);
+
+        for (int i = 0; i < memberEntities.Length; i++)
+        {
+            SetOwner(memberEntities[i].Member, body);
+        }
+    }
+
+    private void RemoveOwner(Entity member)
+    {
+        if (member != Entity.Null
+            && EntityManager.Exists(member)
+            && EntityManager.HasComponent<BodyMemberOwner<TScope>>(member))
+        {
+            EntityManager.RemoveComponent<BodyMemberOwner<TScope>>(member);
         }
     }
 
@@ -94,8 +176,7 @@ public abstract partial class ScopedBodyMemberOwnerIndexSystem<TScope> : SystemB
 
     private void ClearDirtyTags()
     {
-        using var query = EntityManager.CreateEntityQuery(typeof(BodyMemberOwnerIndexDirtyTag<TScope>));
-        using var dirtyTags = query.ToEntityArray(Allocator.Temp);
+        using var dirtyTags = dirtyQuery.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < dirtyTags.Length; i++)
         {

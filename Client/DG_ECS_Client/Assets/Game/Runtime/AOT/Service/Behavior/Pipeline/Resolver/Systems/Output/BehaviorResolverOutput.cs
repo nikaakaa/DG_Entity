@@ -94,6 +94,33 @@ public static class BehaviorResolverOutput
         }
     }
 
+    public static void AddMember(
+        EntityManager entityManager,
+        Entity requestEntity,
+        Entity body,
+        Entity member)
+    {
+        EnsureOutputBuffers(entityManager, requestEntity);
+
+        if (!EntityLifecycle.CanUse(entityManager, member))
+        {
+            return;
+        }
+
+        var resolvedMembers = entityManager.GetBuffer<BehaviorResolvedMember>(requestEntity);
+
+        if (HasResolvedMember(resolvedMembers, body, member))
+        {
+            return;
+        }
+
+        resolvedMembers.Add(new BehaviorResolvedMember
+        {
+            Body = body,
+            Member = member
+        });
+    }
+
     public static void AddEdge(
         EntityManager entityManager,
         Entity requestEntity,

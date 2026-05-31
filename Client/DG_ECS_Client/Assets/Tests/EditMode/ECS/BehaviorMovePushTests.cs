@@ -2,6 +2,7 @@ using NUnit.Framework;
 using System.IO;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 public sealed class BehaviorMovePushTests
@@ -967,6 +968,91 @@ public sealed class BehaviorMovePushTests
     }
 
     [Test]
+    public void MovementReducerSystem_ClearsContributionBufferAfterCurrentTickReduction()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 302);
+        var body = CreateRigidBody(actor);
+        var request = CreateRequest(302, actor, BehaviorMovePushRequestTypes.MoveRequest);
+        var contributions = entityManager.AddBuffer<BehaviorMovementContribution>(body);
+        contributions.Add(new BehaviorMovementContribution
+        {
+            RequestId = CreateRequestId(302),
+            SourceRequestEntity = request,
+            SubjectBody = body,
+            Direction = new int2(1, 0),
+            Strength = 1,
+            SourceKind = BehaviorMovementContributionSourceKind.Test,
+            Tick = 51,
+            Priority = 1,
+            StableSortKey = 302
+        });
+        SetTick(51, TickPipelineFlags.BehaviorVm);
+
+        reducerSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorMovementReduction>(body), Is.True);
+        Assert.That(entityManager.GetBuffer<BehaviorMovementReduction>(body)[0].Tick, Is.EqualTo(51));
+        Assert.That(entityManager.GetBuffer<BehaviorMovementReductionSource>(body).Length, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void MovementReducerSystem_RemovesStaleContributionBufferWhenBodyHasNoCurrentTickInput()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 303);
+        var body = CreateRigidBody(actor);
+        var request = CreateRequest(303, actor, BehaviorMovePushRequestTypes.MoveRequest);
+        var contributions = entityManager.AddBuffer<BehaviorMovementContribution>(body);
+        contributions.Add(new BehaviorMovementContribution
+        {
+            RequestId = CreateRequestId(303),
+            SourceRequestEntity = request,
+            SubjectBody = body,
+            Direction = new int2(1, 0),
+            Strength = 1,
+            SourceKind = BehaviorMovementContributionSourceKind.Test,
+            Tick = 52,
+            Priority = 1,
+            StableSortKey = 303
+        });
+        entityManager.AddComponentData(body, new BehaviorMovementReductionGenerated { Tick = 52 });
+        SetTick(53, TickPipelineFlags.BehaviorVm);
+
+        reducerSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(body), Is.False);
+    }
+
+    [Test]
+    public void MovementReductionJob_IsBurstCompileMarked()
+    {
+        Assert.That(HasAttribute<BehaviorMovementReductionJob>("BurstCompileAttribute"), Is.True);
+    }
+
+    [Test]
+    public void MovementReductionJob_MatchesDeciderOutput()
+    {
+        var body = new Entity { Index = 112, Version = 1 };
+        using var inputs = new NativeArray<BehaviorMovementReductionInput>(
+            new[]
+            {
+                BuildReductionInput(55, new int2(1, 0), 1, 214),
+                BuildReductionInput(56, new int2(1, 0), 2, 214),
+                BuildReductionInput(57, new int2(-1, 0), 1, 215),
+                BuildReductionInput(58, new int2(0, 1), 1, 216)
+            },
+            Allocator.TempJob);
+        using var sameDirection = new NativeArray<BehaviorMovementReductionInput>(new[] { inputs[0], inputs[1] }, Allocator.TempJob);
+        using var opposing = new NativeArray<BehaviorMovementReductionInput>(new[] { inputs[0], inputs[2] }, Allocator.TempJob);
+        using var perpendicular = new NativeArray<BehaviorMovementReductionInput>(new[] { inputs[0], inputs[3] }, Allocator.TempJob);
+
+        AssertReductionJobMatchesDecider(sameDirection, body, 214);
+        AssertReductionJobMatchesDecider(opposing, body, 214);
+        AssertReductionJobMatchesDecider(perpendicular, body, 214);
+    }
+
+
+    [Test]
     public void SameBodyOpposingContributionsNeutralizeWithoutPlan()
     {
         var actor = CreateGridEntity(new int2(0, 0), 33);
@@ -1190,6 +1276,196 @@ public sealed class BehaviorMovePushTests
         Assert.That(clearDecision.Status, Is.EqualTo(BehaviorMovementSolveOutcomeStatus.CanMove));
         Assert.That(pushableBlockers.Length, Is.EqualTo(0));
     }
+
+    [Test]
+    public void MovementSolveSystem_RemovesStaleReductionBuffersWhenBodyHasNoCurrentTickReduction()
+    {
+        var actor = CreateGridEntity(new int2(0, 0), 301);
+        var body = CreateRigidBody(actor);
+        var request = CreateRequest(301, actor, BehaviorMovePushRequestTypes.MoveRequest);
+        var reductions = entityManager.AddBuffer<BehaviorMovementReduction>(body);
+        reductions.Add(new BehaviorMovementReduction
+        {
+            SubjectBody = body,
+            Direction = new int2(1, 0),
+            Strength = 1,
+            Status = BehaviorMovementReductionStatus.Resolved,
+            Tick = 41,
+            RepresentativeRequestId = CreateRequestId(301),
+            RepresentativeRequestEntity = request,
+            Priority = 1,
+            StableSortKey = 301
+        });
+        var sources = entityManager.AddBuffer<BehaviorMovementReductionSource>(body);
+        sources.Add(new BehaviorMovementReductionSource
+        {
+            RequestId = CreateRequestId(301),
+            RequestEntity = request,
+            SubjectBody = body,
+            Tick = 41
+        });
+        entityManager.AddComponentData(body, new BehaviorMovementReductionGenerated { Tick = 41 });
+        SetTick(42, TickPipelineFlags.BehaviorVm);
+
+        solveSystem.Update();
+
+        Assert.That(entityManager.HasBuffer<BehaviorMovementReduction>(body), Is.False);
+        Assert.That(entityManager.HasBuffer<BehaviorMovementReductionSource>(body), Is.False);
+    }
+
+[Test]
+    public void MovementSolveJob_IsBurstCompileMarked()
+    {
+        Assert.That(HasAttribute<BehaviorMovementSolveJob>("BurstCompileAttribute"), Is.True);
+    }
+
+    [Test]
+    public void MovementSolveJob_MatchesDeciderOutput()
+    {
+        var blocker = new Entity { Index = 230, Version = 1 };
+        var blockerBody = new Entity { Index = 231, Version = 1 };
+        using var members = new NativeArray<BehaviorMovementSolveMemberSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveMemberSnapshot
+                {
+                    Member = new Entity { Index = 232, Version = 1 },
+                    FromCell = int2.zero,
+                    ToCell = new int2(1, 0),
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                }
+            },
+            Allocator.TempJob);
+        using var pushableBlocker = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveBlockerSnapshot
+                {
+                    Blocker = blocker,
+                    BlockerBody = blockerBody,
+                    Cell = new int2(1, 0),
+                    CanBePushed = 1
+                }
+            },
+            Allocator.TempJob);
+        using var obstacleBlocker = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(
+            new[]
+            {
+                new BehaviorMovementSolveBlockerSnapshot
+                {
+                    Blocker = blocker,
+                    BlockerBody = blocker,
+                    Cell = new int2(1, 0),
+                    CanBePushed = 0
+                }
+            },
+            Allocator.TempJob);
+        using var emptyBlockers = new NativeArray<BehaviorMovementSolveBlockerSnapshot>(0, Allocator.TempJob);
+
+        AssertSolveJobMatchesDecider(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 1),
+            members,
+            emptyBlockers,
+            224);
+        AssertSolveJobMatchesDecider(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 1),
+            members,
+            pushableBlocker,
+            225);
+        AssertSolveJobMatchesDecider(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 1, hasIndex: 1),
+            members,
+            obstacleBlocker,
+            226);
+        AssertSolveJobMatchesDecider(
+            BuildSolveInput(BehaviorMovementReductionStatus.Resolved, new int2(1, 0), hasResolvedBody: 1, canTranslate: 0, hasIndex: 1),
+            members,
+            emptyBlockers,
+            227);
+    }
+
+[Test]
+    public void MovementPlanDraftJob_IsBurstCompileMarked()
+    {
+        Assert.That(HasAttribute<BehaviorMovementPlanDraftJob>("BurstCompileAttribute"), Is.True);
+    }
+
+    [Test]
+    public void MovementPlanDraftJob_MatchesBuilderOutput()
+    {
+        var request = new Entity { Index = 240, Version = 1 };
+        var body = new Entity { Index = 241, Version = 1 };
+        var input = new BehaviorMovementPlanDraftInput
+        {
+            Outcome = new BehaviorMovementSolveOutcome
+            {
+                SubjectBody = body,
+                Status = BehaviorMovementSolveOutcomeStatus.CanMove,
+                Direction = new int2(1, 0),
+                Tick = 228,
+                RepresentativeRequestId = CreateRequestId(60),
+                RepresentativeRequestEntity = request
+            },
+            PlanRequestId = CreateRequestId(60),
+            PlanRequestEntity = request,
+            Tick = 228
+        };
+        using var validMembers = new NativeArray<BehaviorMovementPlanDraftMemberInput>(
+            new[]
+            {
+                new BehaviorMovementPlanDraftMemberInput
+                {
+                    Member = new Entity { Index = 242, Version = 1 },
+                    FromCell = int2.zero,
+                    ToCell = new int2(1, 0),
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                },
+                new BehaviorMovementPlanDraftMemberInput
+                {
+                    Member = new Entity { Index = 243, Version = 1 },
+                    FromCell = new int2(0, 1),
+                    ToCell = new int2(1, 1),
+                    IsAvailable = 1,
+                    HasGridPosition = 1
+                }
+            },
+            Allocator.TempJob);
+        using var invalidMembers = new NativeArray<BehaviorMovementPlanDraftMemberInput>(
+            new[]
+            {
+                new BehaviorMovementPlanDraftMemberInput
+                {
+                    Member = new Entity { Index = 244, Version = 1 },
+                    IsAvailable = 1,
+                    HasGridPosition = 0
+                }
+            },
+            Allocator.TempJob);
+        using var sources = new NativeArray<BehaviorMovementPlanDraftSource>(
+            new[]
+            {
+                new BehaviorMovementPlanDraftSource
+                {
+                    SourceRequestId = CreateRequestId(60),
+                    SourceRequestEntity = request,
+                    SourceRole = BehaviorConsequencePlanSourceRole.Representative
+                },
+                new BehaviorMovementPlanDraftSource
+                {
+                    SourceRequestId = CreateRequestId(61),
+                    SourceRequestEntity = new Entity { Index = 245, Version = 1 },
+                    SourceRole = BehaviorConsequencePlanSourceRole.Associated
+                }
+            },
+            Allocator.TempJob);
+
+        AssertPlanDraftJobMatchesBuilder(input, validMembers, sources);
+        AssertPlanDraftJobMatchesBuilder(input, invalidMembers, sources);
+    }
+
+
 
     [Test]
     public void RequestCoreFolderDoesNotContainMovePushSpecificImplementation()
@@ -1583,6 +1859,160 @@ public sealed class BehaviorMovePushTests
             Priority = 1
         });
         return request;
+    }
+
+    private static void AssertReductionJobMatchesDecider(
+        NativeArray<BehaviorMovementReductionInput> inputs,
+        Entity body,
+        uint tick)
+    {
+        using var expectedSources = new NativeList<BehaviorMovementReductionSource>(Allocator.TempJob);
+        using var actualSources = new NativeList<BehaviorMovementReductionSource>(math.max(1, inputs.Length), Allocator.TempJob);
+        using var result = new NativeArray<BehaviorMovementReductionJobResult>(1, Allocator.TempJob);
+
+        var expectedHasDecision = BehaviorMovementReductionDecider.TryDecide(
+            inputs,
+            body,
+            tick,
+            out var expectedReduction,
+            expectedSources);
+
+        new BehaviorMovementReductionJob
+        {
+            Inputs = inputs,
+            SubjectBody = body,
+            Tick = tick,
+            Result = result,
+            Sources = actualSources
+        }.Schedule().Complete();
+
+        Assert.That(result[0].HasDecision != 0, Is.EqualTo(expectedHasDecision));
+        Assert.That(result[0].SourceCount, Is.EqualTo(expectedSources.Length));
+        Assert.That(actualSources.Length, Is.EqualTo(expectedSources.Length));
+
+        if (expectedHasDecision)
+        {
+            AssertSameReduction(result[0].Reduction, expectedReduction);
+        }
+
+        for (int i = 0; i < expectedSources.Length; i++)
+        {
+            Assert.That(actualSources[i].RequestId.RuntimeId.Value, Is.EqualTo(expectedSources[i].RequestId.RuntimeId.Value));
+            Assert.That(actualSources[i].RequestId.LocalSequence, Is.EqualTo(expectedSources[i].RequestId.LocalSequence));
+            Assert.That(actualSources[i].RequestEntity, Is.EqualTo(expectedSources[i].RequestEntity));
+            Assert.That(actualSources[i].SubjectBody, Is.EqualTo(expectedSources[i].SubjectBody));
+            Assert.That(actualSources[i].Tick, Is.EqualTo(expectedSources[i].Tick));
+        }
+    }
+
+    private static void AssertSameReduction(BehaviorMovementReduction actual, BehaviorMovementReduction expected)
+    {
+        Assert.That(actual.SubjectBody, Is.EqualTo(expected.SubjectBody));
+        Assert.That(actual.Direction, Is.EqualTo(expected.Direction));
+        Assert.That(actual.Strength, Is.EqualTo(expected.Strength));
+        Assert.That(actual.Status, Is.EqualTo(expected.Status));
+        Assert.That(actual.Tick, Is.EqualTo(expected.Tick));
+        Assert.That(actual.RepresentativeRequestId.RuntimeId.Value, Is.EqualTo(expected.RepresentativeRequestId.RuntimeId.Value));
+        Assert.That(actual.RepresentativeRequestId.LocalSequence, Is.EqualTo(expected.RepresentativeRequestId.LocalSequence));
+        Assert.That(actual.RepresentativeRequestEntity, Is.EqualTo(expected.RepresentativeRequestEntity));
+        Assert.That(actual.Priority, Is.EqualTo(expected.Priority));
+        Assert.That(actual.StableSortKey, Is.EqualTo(expected.StableSortKey));
+    }
+
+    private static bool HasAttribute<T>(string attributeName)
+    {
+        var attributes = System.Attribute.GetCustomAttributes(typeof(T));
+
+        for (int i = 0; i < attributes.Length; i++)
+        {
+            if (attributes[i].GetType().Name == attributeName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void AssertSolveJobMatchesDecider(
+        BehaviorMovementSolveInput input,
+        NativeArray<BehaviorMovementSolveMemberSnapshot> members,
+        NativeArray<BehaviorMovementSolveBlockerSnapshot> blockers,
+        uint tick)
+    {
+        using var expectedPushable = new NativeList<BehaviorMovementSolveBlocker>(Allocator.TempJob);
+        using var actualPushable = new NativeList<BehaviorMovementSolveBlocker>(math.max(1, blockers.Length), Allocator.TempJob);
+        using var result = new NativeArray<BehaviorMovementSolveJobResult>(1, Allocator.TempJob);
+
+        var expectedDecision = BehaviorMovementSolveDecider.Decide(
+            input,
+            members,
+            blockers,
+            tick,
+            expectedPushable);
+
+        new BehaviorMovementSolveJob
+        {
+            Input = input,
+            Members = members,
+            Blockers = blockers,
+            Tick = tick,
+            Result = result,
+            PushableBlockers = actualPushable
+        }.Schedule().Complete();
+
+        Assert.That(result[0].Decision.Status, Is.EqualTo(expectedDecision.Status));
+        Assert.That(result[0].Decision.TerminalDetail, Is.EqualTo(expectedDecision.TerminalDetail));
+        Assert.That(result[0].Decision.TraceTargetBlocker, Is.EqualTo(expectedDecision.TraceTargetBlocker));
+        Assert.That(result[0].PushableBlockerCount, Is.EqualTo(expectedPushable.Length));
+        Assert.That(actualPushable.Length, Is.EqualTo(expectedPushable.Length));
+
+        for (int i = 0; i < expectedPushable.Length; i++)
+        {
+            Assert.That(actualPushable[i].Blocker, Is.EqualTo(expectedPushable[i].Blocker));
+            Assert.That(actualPushable[i].BlockerBody, Is.EqualTo(expectedPushable[i].BlockerBody));
+            Assert.That(actualPushable[i].Cell, Is.EqualTo(expectedPushable[i].Cell));
+            Assert.That(actualPushable[i].Tick, Is.EqualTo(expectedPushable[i].Tick));
+        }
+    }
+
+    private static void AssertPlanDraftJobMatchesBuilder(
+        BehaviorMovementPlanDraftInput input,
+        NativeArray<BehaviorMovementPlanDraftMemberInput> members,
+        NativeArray<BehaviorMovementPlanDraftSource> sourceArray)
+    {
+        using var sourceList = new NativeList<BehaviorMovementPlanDraftSource>(Allocator.TempJob);
+        using var expectedEffects = new NativeList<BehaviorMovementPlanDraftEffect>(Allocator.TempJob);
+        using var actualEffects = new NativeList<BehaviorMovementPlanDraftEffect>(math.max(1, members.Length), Allocator.TempJob);
+        using var result = new NativeArray<BehaviorMovementPlanDraftJobResult>(1, Allocator.TempJob);
+
+        for (int i = 0; i < sourceArray.Length; i++)
+        {
+            sourceList.Add(sourceArray[i]);
+        }
+
+        var expected = BehaviorMovementPlanDraftBuilder.Build(input, members, sourceList, expectedEffects);
+
+        new BehaviorMovementPlanDraftJob
+        {
+            Input = input,
+            Members = members,
+            Sources = sourceArray,
+            Result = result,
+            Effects = actualEffects
+        }.Schedule().Complete();
+
+        Assert.That(result[0].Result.Status, Is.EqualTo(expected.Status));
+        Assert.That(result[0].EffectCount, Is.EqualTo(expectedEffects.Length));
+        Assert.That(result[0].SourceCount, Is.EqualTo(sourceArray.Length));
+        Assert.That(actualEffects.Length, Is.EqualTo(expectedEffects.Length));
+
+        for (int i = 0; i < expectedEffects.Length; i++)
+        {
+            Assert.That(actualEffects[i].Target, Is.EqualTo(expectedEffects[i].Target));
+            Assert.That(actualEffects[i].FromCell, Is.EqualTo(expectedEffects[i].FromCell));
+            Assert.That(actualEffects[i].ToCell, Is.EqualTo(expectedEffects[i].ToCell));
+        }
     }
 
     private static BehaviorMovementReductionInput BuildReductionInput(

@@ -75,7 +75,7 @@ OwnedGameplayTag(BodySource.Rigid)
 -> BodySourceDeclareRequest<RigidBodyScopeTag>
 -> RigidBodySourceCommandSystem
 -> BodySourceTag<RigidBodyScopeTag>
--> RigidBodySourceDirtySystem / RigidBodyLifecycleSystem
+-> RigidBodyLifecycleSystem
 -> Body<RigidBodyScopeTag>
 ```
 
@@ -99,12 +99,15 @@ GridPosition(B) == GridPosition(A) + (1, 0)
 GridPresenceTag(A/B)
 -> RelationCrud.CreateEdge(A, B).WithEdgeTag<HardEdgeTag>()
 -> GraphLifecycleSystem 写 GraphEdge + HardEdgeTag
--> RigidBodyGraphDirtySystem / RigidBodyLifecycleSystem 合并 Body<RigidBodyScopeTag>
+-> GraphIncidentIndexBuildSystem 重建 endpoint incident buffer
+-> RigidBodyLifecycleSystem 通过 GraphIncidentEdge 合并 Body<RigidBodyScopeTag>
 ```
 
 source 与 edge 是两条独立输入。`BodySource.Rigid` 只让 adapter 提交 source grant；`Port.*` 只让 adapter提交 hard edge request。只有 entity 已经通过 grant resolution 获得最终 `BodySourceTag<RigidBodyScopeTag>`，且 hard edge 由 Graph lifecycle 落地后，RigidBody lifecycle 才能把它们合并到同一个 `Body<RigidBodyScopeTag>`。
 
 当前支持四方向互补匹配，并按 entity id 稳定排序；已有 hard edge 或 pending hard edge request 时不重复创建。adapter 在每次 `OnUpdate` 内先构建本帧临时索引，再执行 source grant、port edge、missing grant release 三类提交。
+
+当前 port / grant 匹配的 decide 阶段通过 `[BurstCompile] IJob` 执行。collect 阶段仍由 `GameplayRigidBodyRelationAdapterSystem` 采样 `OwnedGameplayTag`、Grid facts、grant facts、pending request 和现有 / pending hard edge pair；job 只输出 grant intent、release intent 和 hard edge create intent；apply 阶段仍通过 `RelationCrud` 提交 `BodySourceGrantRequest<RigidBodyScopeTag>`、`BodySourceReleaseRequest<RigidBodyScopeTag>` 或 `GraphCreateRequest + HardEdgeTag`。
 
 本帧临时索引只存活在当前 update 内：
 
@@ -163,7 +166,8 @@ GameplayEffectSystemGroup
    -> RigidBodySourceCommandSystem
    -> RigidBodyGraphDirtySystem
    -> GraphLifecycleSystem
-   -> RigidBodySourceDirtySystem / RigidBodyLifecycleSystem
+   -> GraphIncidentIndexBuildSystem
+   -> RigidBodyLifecycleSystem
    -> RigidBodyMemberOwnerIndexSystem
    -> GridSpatialIndexBuildSystem
 -> Behavior request / resolver / movement stages
@@ -171,7 +175,7 @@ GameplayEffectSystemGroup
 
 因此同一个 ActiveGameplay tick 内授予 `BodySource.Rigid` 和互补 `Port.*` 时，Behavior resolver 前可以读到已落地的 rigid Body 前提事实。
 
-`RigidBodyGraphDirtySystem` 在这里是 Body 模块的 graph request dirty bridge：它读取本 tick 的 `GraphCreateRequest + HardEdgeTag`，先标记 `BodyDirtyTag<RigidBodyScopeTag>`，再由 `GraphLifecycleSystem` 写入 `GraphEdge + HardEdgeTag`。随后 `RigidBodyLifecycleSystem` 在同 tick reconcile Body，`RigidBodyMemberOwnerIndexSystem` 只在 lifecycle 写出 `BodyMemberOwnerIndexDirtyTag<RigidBodyScopeTag>` 后重建 owner index。空 Cleanup 或没有 graph/source/destroy 输入变化的稳定帧不会触发这两个重系统的全量工作。
+`RigidBodyGraphDirtySystem` 在这里是 Body 模块的 graph request dirty bridge：它读取本 tick 的 `GraphCreateRequest + HardEdgeTag`，先标记 `BodyDirtyTag<RigidBodyScopeTag>` 并记录 affected endpoint / edge / old body，再由 `GraphLifecycleSystem` 写入 `GraphEdge + HardEdgeTag`，`GraphIncidentIndexBuildSystem` 重建 endpoint incident buffer。随后 `RigidBodyLifecycleSystem` 在同 tick 优先按 affected set 和 `GraphIncidentEdge` 局部 reconcile Body，`RigidBodyMemberOwnerIndexSystem` 只在 lifecycle 写出 `BodyMemberOwnerIndexDirtyTag<RigidBodyScopeTag>` 后 patch owner affected members / bodies；缺少 owner affected set 时才 fallback 全量重建 owner index。空 Cleanup 或没有 graph/source/destroy 输入变化的稳定帧不会触发这两个重系统的全量工作。
 
 ## 设计边界
 
@@ -201,6 +205,10 @@ adapter 不能写：
 ```text
 BodySourceTag<RigidBodyScopeTag>
 BodyDirtyTag<RigidBodyScopeTag>
+BodyAffectedSource<RigidBodyScopeTag>
+BodyAffectedEndpoint<RigidBodyScopeTag>
+BodyAffectedEdge<RigidBodyScopeTag>
+BodyAffectedBody<RigidBodyScopeTag>
 BodyMember
 BodyMemberOwner<RigidBodyScopeTag>
 GraphEdge
@@ -212,7 +220,7 @@ persistent port cache
 
 adapter 也不能把 `OwnedGameplayTag` 或本帧临时索引当作长期缓存。每次 ActiveGameplay 运行时都从当前 GE 派生视图、Grid facts、Graph facts、BodySource grant facts 和 pending request 重新判断；去重只检查当前已有或 pending 的 hard edge / grant request，以及本 update 内刚刚创建的 hard edge request，不引入持久 port connection authority。
 
-本轮热路径优化没有引入局部 Body dirty、Graph 增量维护、新 relation layer、新 pipeline stage 或持久 port cache。若后续 profiler 显示 Body dirty / lifecycle 仍是瓶颈，需要另开 OpenSpec 变更。
+Body local reconcile 后，adapter 仍不写 affected set；它只提交 `BodySourceGrantRequest<RigidBodyScopeTag>`、`BodySourceReleaseRequest<RigidBodyScopeTag>` 和 `GraphCreateRequest + HardEdgeTag`。affected set 由 Body 模块的 source command、graph dirty bridge 和 destroy dirty 系统从这些正式请求中派生，adapter 不成为 Body dirty authority。
 
 ## 测试清单
 

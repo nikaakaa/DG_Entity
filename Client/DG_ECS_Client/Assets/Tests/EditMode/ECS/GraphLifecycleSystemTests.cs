@@ -1,6 +1,7 @@
-﻿using NUnit.Framework;
+using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 
 public sealed class GraphLifecycleSystemTests
 {
@@ -49,6 +50,40 @@ public sealed class GraphLifecycleSystemTests
         Assert.That(entityManager.HasComponent<CircuitEdgeTag>(edge), Is.True);
         Assert.That(entityManager.HasComponent<ContactEdgeTag>(edge), Is.True);
         Assert.That(entityManager.HasComponent<DeleteBoundaryEdgeTag>(edge), Is.True);
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CreateRequest_CopiesRopeDefinitionMetadataToEdge()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+
+        CreateGraphCreateRequest(a, b, rope: true, ropeDefinition: BehaviorRopeDefinitionRegistry.LengthTwoId);
+        UpdateLifecycle();
+
+        var edge = GetSingleEntity<GraphEdge>();
+        var definition = entityManager.GetComponentData<RopeEdgeDefinitionRef>(edge);
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(edge), Is.True);
+        Assert.That(definition.DefinitionId.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CreateRequest_CreatesDirectedSnakeTendonEdge()
+    {
+        var leader = entityManager.CreateEntity();
+        var follower = entityManager.CreateEntity();
+
+        CreateGraphCreateRequest(leader, follower, snakeTendon: true);
+        UpdateLifecycle();
+
+        var edge = GetSingleEntity<GraphEdge>();
+        var graphEdge = entityManager.GetComponentData<GraphEdge>(edge);
+
+        Assert.That(graphEdge.A, Is.EqualTo(leader));
+        Assert.That(graphEdge.B, Is.EqualTo(follower));
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
     }
 
@@ -121,6 +156,50 @@ public sealed class GraphLifecycleSystemTests
         UpdateLifecycle();
 
         Assert.That(entityManager.Exists(edge), Is.True);
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(1));
+        Assert.That(Count<GraphDestroyRequest>(), Is.EqualTo(0));
+
+        CreateSimulationTick(12);
+        UpdateDeferredDestroy();
+
+        Assert.That(entityManager.Exists(edge), Is.True);
+        Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.True);
+        Assert.That(entityManager.GetComponentData<PendingDestroy>(edge).Reason.ToString(), Is.EqualTo("GraphEdge"));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void DestroyRequest_RopeEdgeUsesDeferredDestroyLifecycle()
+    {
+        var edge = CreateGraphEdge(rope: true);
+
+        CreateGraphDestroyRequest(edge);
+        UpdateLifecycle();
+
+        Assert.That(entityManager.Exists(edge), Is.True);
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(edge), Is.True);
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(1));
+        Assert.That(Count<GraphDestroyRequest>(), Is.EqualTo(0));
+
+        CreateSimulationTick(12);
+        UpdateDeferredDestroy();
+
+        Assert.That(entityManager.Exists(edge), Is.True);
+        Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.True);
+        Assert.That(entityManager.GetComponentData<PendingDestroy>(edge).Reason.ToString(), Is.EqualTo("GraphEdge"));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void DestroyRequest_SnakeTendonEdgeUsesDeferredDestroyLifecycle()
+    {
+        var edge = CreateGraphEdge(snakeTendon: true);
+
+        CreateGraphDestroyRequest(edge);
+        UpdateLifecycle();
+
+        Assert.That(entityManager.Exists(edge), Is.True);
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
         Assert.That(Count<DestroyRequest>(), Is.EqualTo(1));
         Assert.That(Count<GraphDestroyRequest>(), Is.EqualTo(0));
 
@@ -265,6 +344,110 @@ public sealed class GraphLifecycleSystemTests
 
         Assert.That(BufferContains(a, edge), Is.True);
         Assert.That(BufferContains(b, edge), Is.True);
+    }
+
+    [Test]
+    public void IncidentIndexBuildJob_IsBurstCompileMarked()
+    {
+        Assert.That(HasAttribute<GraphIncidentIndexBuildJob>("BurstCompileAttribute"), Is.True);
+    }
+
+    [Test]
+    public void IncidentIndexBuildJob_OutputsTwoEndpointRecordsForAvailableEdge()
+    {
+        var edge = new Entity { Index = 1, Version = 1 };
+        var a = new Entity { Index = 2, Version = 1 };
+        var b = new Entity { Index = 3, Version = 1 };
+        var inputs = new NativeList<GraphIncidentIndexBuildInput>(1, Allocator.TempJob);
+        var incidents = new NativeList<GraphIncidentIndexBuildRecord>(2, Allocator.TempJob);
+
+        try
+        {
+            inputs.Add(new GraphIncidentIndexBuildInput
+            {
+                Edge = edge,
+                A = a,
+                B = b,
+                EdgeAvailable = 1,
+                AAvailable = 1,
+                BAvailable = 1
+            });
+
+            var job = new GraphIncidentIndexBuildJob
+            {
+                Inputs = inputs,
+                IncidentRecords = incidents
+            };
+
+            job.Schedule().Complete();
+
+            Assert.That(incidents.Length, Is.EqualTo(2));
+            Assert.That(incidents[0].Endpoint, Is.EqualTo(a));
+            Assert.That(incidents[0].Edge, Is.EqualTo(edge));
+            Assert.That(incidents[1].Endpoint, Is.EqualTo(b));
+            Assert.That(incidents[1].Edge, Is.EqualTo(edge));
+        }
+        finally
+        {
+            incidents.Dispose();
+            inputs.Dispose();
+        }
+    }
+
+    [Test]
+    public void IncidentIndexBuildJob_SkipsUnavailableEdgeOrEndpoint()
+    {
+        var edge = new Entity { Index = 1, Version = 1 };
+        var a = new Entity { Index = 2, Version = 1 };
+        var b = new Entity { Index = 3, Version = 1 };
+        var inputs = new NativeList<GraphIncidentIndexBuildInput>(3, Allocator.TempJob);
+        var incidents = new NativeList<GraphIncidentIndexBuildRecord>(6, Allocator.TempJob);
+
+        try
+        {
+            inputs.Add(new GraphIncidentIndexBuildInput
+            {
+                Edge = edge,
+                A = a,
+                B = b,
+                EdgeAvailable = 0,
+                AAvailable = 1,
+                BAvailable = 1
+            });
+            inputs.Add(new GraphIncidentIndexBuildInput
+            {
+                Edge = edge,
+                A = a,
+                B = b,
+                EdgeAvailable = 1,
+                AAvailable = 0,
+                BAvailable = 1
+            });
+            inputs.Add(new GraphIncidentIndexBuildInput
+            {
+                Edge = edge,
+                A = a,
+                B = b,
+                EdgeAvailable = 1,
+                AAvailable = 1,
+                BAvailable = 0
+            });
+
+            var job = new GraphIncidentIndexBuildJob
+            {
+                Inputs = inputs,
+                IncidentRecords = incidents
+            };
+
+            job.Schedule().Complete();
+
+            Assert.That(incidents.Length, Is.EqualTo(0));
+        }
+        finally
+        {
+            incidents.Dispose();
+            inputs.Dispose();
+        }
     }
 
     [Test]
@@ -436,13 +619,14 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
+        bool snakeTendon = false,
         bool circuit = false,
         bool contact = false,
         bool deleteBoundary = false)
     {
         var a = entityManager.CreateEntity();
         var b = entityManager.CreateEntity();
-        return CreateGraphEdge(a, b, structure, hard, health, rope, circuit, contact, deleteBoundary);
+        return CreateGraphEdge(a, b, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
     }
 
     private Entity CreateGraphEdge(
@@ -452,6 +636,7 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
+        bool snakeTendon = false,
         bool circuit = false,
         bool contact = false,
         bool deleteBoundary = false)
@@ -462,7 +647,7 @@ public sealed class GraphLifecycleSystemTests
             A = a,
             B = b
         });
-        AddEdgeTags(edge, structure, hard, health, rope, circuit, contact, deleteBoundary);
+        AddEdgeTags(edge, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
         return edge;
     }
 
@@ -473,9 +658,11 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
+        bool snakeTendon = false,
         bool circuit = false,
         bool contact = false,
-        bool deleteBoundary = false)
+        bool deleteBoundary = false,
+        RopeDefinitionId ropeDefinition = default)
     {
         var request = entityManager.CreateEntity();
         entityManager.AddComponentData(request, new GraphCreateRequest
@@ -483,7 +670,12 @@ public sealed class GraphLifecycleSystemTests
             A = a,
             B = b
         });
-        AddEdgeTags(request, structure, hard, health, rope, circuit, contact, deleteBoundary);
+        AddEdgeTags(request, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
+
+        if (ropeDefinition.Value != 0)
+        {
+            entityManager.AddComponentData(request, new RopeEdgeDefinitionRef { DefinitionId = ropeDefinition });
+        }
     }
 
     private void CreateGraphDestroyRequest(Entity edge)
@@ -501,6 +693,7 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
+        bool snakeTendon = false,
         bool circuit = false,
         bool contact = false,
         bool deleteBoundary = false)
@@ -510,7 +703,7 @@ public sealed class GraphLifecycleSystemTests
         {
             Edge = edge
         });
-        AddEdgeTags(request, structure, hard, health, rope, circuit, contact, deleteBoundary);
+        AddEdgeTags(request, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
     }
 
     private void AddEdgeTags(
@@ -519,6 +712,7 @@ public sealed class GraphLifecycleSystemTests
         bool hard,
         bool health,
         bool rope,
+        bool snakeTendon,
         bool circuit,
         bool contact,
         bool deleteBoundary)
@@ -541,6 +735,11 @@ public sealed class GraphLifecycleSystemTests
         if (rope)
         {
             entityManager.AddComponentData(entity, new RopeEdgeTag());
+        }
+
+        if (snakeTendon)
+        {
+            entityManager.AddComponentData(entity, new SnakeTendonEdgeTag());
         }
 
         if (circuit)
@@ -660,6 +859,22 @@ public sealed class GraphLifecycleSystemTests
         return entityManager.GetBuffer<GraphIncidentEdge>(entity).Length;
     }
 
+
+
+    private static bool HasAttribute<T>(string attributeName)
+    {
+        var attributes = System.Attribute.GetCustomAttributes(typeof(T));
+
+        for (int i = 0; i < attributes.Length; i++)
+        {
+            if (attributes[i].GetType().Name == attributeName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     private bool BufferContains(Entity entity, Entity edge)
     {
         if (!entityManager.HasBuffer<GraphIncidentEdge>(entity))

@@ -1,0 +1,11 @@
+[
+  {
+    "effectId": "可被绳子拉动",
+    "durationTicks": 0,
+    "priority": 0,
+    "stackPolicyId": "无GE堆叠策略",
+    "refreshPolicyId": "无GE刷新策略",
+    "enabled": true,
+    "desc": "给目标授予 Ropeable tag"
+  }
+]

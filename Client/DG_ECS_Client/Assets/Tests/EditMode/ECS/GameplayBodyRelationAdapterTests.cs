@@ -19,6 +19,7 @@ public sealed class GameplayBodyRelationAdapterTests
     private RigidBodySourceCommandSystem rigidSourceCommandSystem;
     private HealthBodySourceCommandSystem healthSourceCommandSystem;
     private GraphLifecycleSystem graphLifecycleSystem;
+    private GraphIncidentIndexBuildSystem graphIncidentIndexSystem;
     private RigidBodySourceDirtySystem rigidSourceDirtySystem;
     private RigidBodyGraphDirtySystem rigidGraphDirtySystem;
     private RigidBodyLifecycleSystem rigidLifecycleSystem;
@@ -43,6 +44,7 @@ public sealed class GameplayBodyRelationAdapterTests
         rigidSourceCommandSystem = world.CreateSystemManaged<RigidBodySourceCommandSystem>();
         healthSourceCommandSystem = world.CreateSystemManaged<HealthBodySourceCommandSystem>();
         graphLifecycleSystem = world.CreateSystemManaged<GraphLifecycleSystem>();
+        graphIncidentIndexSystem = world.CreateSystemManaged<GraphIncidentIndexBuildSystem>();
         rigidSourceDirtySystem = world.CreateSystemManaged<RigidBodySourceDirtySystem>();
         rigidGraphDirtySystem = world.CreateSystemManaged<RigidBodyGraphDirtySystem>();
         rigidLifecycleSystem = world.CreateSystemManaged<RigidBodyLifecycleSystem>();
@@ -119,6 +121,10 @@ public sealed class GameplayBodyRelationAdapterTests
         var hard = entityManager.CreateEntity();
         entityManager.AddComponentData(hard, new GraphEdge { A = a, B = b });
         entityManager.AddComponentData(hard, new HardEdgeTag());
+        AddIncident(a, hard);
+        AddIncident(b, hard);
+        MarkDirty<RigidBodyScopeTag>();
+        MarkDirty<HealthBodyScopeTag>();
         SetTick(10, TickPipelineFlags.ActiveGameplay);
 
         rigidGraphDirtySystem.Update();
@@ -134,6 +140,8 @@ public sealed class GameplayBodyRelationAdapterTests
         var health = entityManager.CreateEntity();
         entityManager.AddComponentData(health, new GraphEdge { A = a, B = b });
         entityManager.AddComponentData(health, new HealthEdgeTag());
+        AddIncident(a, health);
+        AddIncident(b, health);
         var dirty = entityManager.CreateEntity();
         entityManager.AddComponentData(dirty, new BodyDirtyTag<HealthBodyScopeTag>());
 
@@ -159,6 +167,7 @@ public sealed class GameplayBodyRelationAdapterTests
         rigidSourceCommandSystem.Update();
         rigidGraphDirtySystem.Update();
         graphLifecycleSystem.Update();
+        graphIncidentIndexSystem.Update();
         rigidSourceDirtySystem.Update();
         rigidLifecycleSystem.Update();
 
@@ -184,6 +193,7 @@ public sealed class GameplayBodyRelationAdapterTests
         rigidGraphDirtySystem.Update();
         healthGraphDirtySystem.Update();
         graphLifecycleSystem.Update();
+        graphIncidentIndexSystem.Update();
         rigidSourceDirtySystem.Update();
         rigidLifecycleSystem.Update();
         healthSourceDirtySystem.Update();
@@ -216,6 +226,29 @@ public sealed class GameplayBodyRelationAdapterTests
             ? entityManager.GetBuffer<OwnedGameplayTag>(target)
             : entityManager.AddBuffer<OwnedGameplayTag>(target);
         tags.Add(new OwnedGameplayTag { Tag = tag, Count = 1 });
+    }
+
+    private void AddIncident(Entity endpoint, Entity edge)
+    {
+        var incidents = entityManager.HasBuffer<GraphIncidentEdge>(endpoint)
+            ? entityManager.GetBuffer<GraphIncidentEdge>(endpoint)
+            : entityManager.AddBuffer<GraphIncidentEdge>(endpoint);
+
+        incidents.Add(new GraphIncidentEdge { Edge = edge });
+    }
+
+    private void MarkDirty<TScope>()
+        where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyDirtyTag<TScope>));
+
+        if (!query.IsEmptyIgnoreFilter)
+        {
+            return;
+        }
+
+        var dirty = entityManager.CreateEntity();
+        entityManager.AddComponentData(dirty, new BodyDirtyTag<TScope>());
     }
 
     private bool BodyContains(Entity body, Entity member)

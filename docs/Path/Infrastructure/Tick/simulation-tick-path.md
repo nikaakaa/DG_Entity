@@ -42,8 +42,9 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/InfrastructureSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Resolve 和 Plan Arbitration 读取 TickPipelineEvent.Flags 中的 BehaviorVm 授权，只处理未 terminal、ready gate 通过且 resolver 成功的 request / proposed plan；显式 claim winner 不是 Move / Push 默认前置条件。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement contribution、reduction、solve、plan build 和 MovePush blocked handler 只在 BehaviorVm 授权 tick 内处理当前 tick 数据。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：Movement RopeConstraint 只在 BehaviorVm 授权 tick 内读取 current tick contribution 和 rope graph snapshot。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 只在 BehaviorVm 授权 tick 内读取 current tick movement contribution 和 snake tendon graph snapshot。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push ready tick gate、declaration、consequence resolve 和 plan arbitration 读取 BehaviorVm 授权；Commit 仍通过 Commit flag 写 GridPosition。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body SourceDirty、GraphDirty、DirtyFromDestroy 和 Lifecycle systems 只在授权 TickPipelineEvent 阶段工作，且 Body lifecycle 需要对应 `BodyDirtyTag<TScope>` 驱动，避免无授权帧或无输入变化时改变 Body。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Rigid / Health Body SourceCommand、SourceDirty 兼容壳、GraphDirty、DirtyFromDestroy、Lifecycle 和 MemberOwnerIndex systems 只在授权 TickPipelineEvent 阶段工作，且 Body lifecycle 需要对应 `BodyDirtyTag<TScope>` 驱动；存在 scoped affected set 时优先通过 `GraphIncidentEdge` 做局部 reconcile，owner index 存在 affected set 时只 patch affected members / bodies，避免无授权帧、无输入变化或单点变化时触发全 scope Body / owner index rebuild。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 的 Body source command systems 只在 TickPipelineEvent.Flags 包含 ActiveGameplay 时消费 declare / revoke request。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：BehaviorPresentationNodeEmissionSystem、PresentationMaterializationSystem、BehaviorPresentationBodyMotionBridgeSystem 和 PresentationBodyAnimationSystem 需要在明确 tick / presentation 更新位置运行；body animation cue 必须在 EventCleanup 前被消费。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 通过 TickPipelineEvent.Flags 中的 Commit 授权写 GridPosition，当前挂在 TickServiceSystemGroup 内的 BehaviorCommitSystemGroup，位于 Plan Arbitration 之后、request-result lifecycle 之前。
@@ -132,6 +133,8 @@ FrameTick 暂不进入 ECS
 需要追踪来源时读取 TickPipelineEvent.SourceId
 ```
 
+热路径系统可以在 `OnCreate` 缓存 `TickPipelineEvent`、`SimulationTick` 或候选集合的 `EntityQuery`，但这不改变 TickPipeline 授权，也不新增系统阶段、调度器、隐藏队列或 authority writer。缓存的 `EntityQuery` 每次 update 仍反映当前 ECS 状态；由 query 生成的 `NativeArray` / `NativeList` 只能在当前 update 内使用并释放，除非另有 OpenSpec 批准长期派生缓存。
+
 ## TickPipelineFlags
 
 ```text
@@ -193,35 +196,47 @@ BehaviorPresentationNodeEmissionSystem
 -> 仅当 Flags 包含 ActiveGameplay / Commit / Cleanup 时从 GridPosition + GridPresenceTag + StableEntityId 发出 BehaviorPresentationNodeView
 
 RigidBodyDirtyFromDestroySystem / HealthBodyDirtyFromDestroySystem
--> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
+-> TickCommitSystemGroup
+-> UpdateAfter(DeferredDestroySystem)
 -> RequireForUpdate<TickPipelineEvent>
 -> RequireForUpdate<EntityDestroyingEvent>
 -> 仅当 Flags 包含 Cleanup 时，把对应 scope 的 source / edge / endpoint EntityDestroyingEvent 转成 BodyDirtyTag<TScope>
+-> 同时写 BodyAffectedSource / BodyAffectedEndpoint / BodyAffectedEdge / BodyAffectedBody 作为本次 cleanup 的局部 reconcile 输入
+-> 由于 Body lifecycle 在 TickServiceSystemGroup 中更早运行，destroy dirty 由下一次授权的 relation lifecycle 消化
 
 RigidBodySourceDirtySystem / HealthBodySourceDirtySystem
 -> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
--> 仅当 Flags 包含 ActiveGameplay 时，把 BodySourceTag<TScope> 覆盖缺失或旧 BodyMember 指向不可用 source 的状态转成 BodyDirtyTag<TScope>
--> 空 Cleanup 管线不做 source / body coverage 全量扫描
+-> 仅保留 ActiveGameplay tick gate 兼容壳
+-> 不扫描 BodySourceTag<TScope> 或 BodyMember coverage
+-> 不写 BodyDirtyTag<TScope> 或 affected set
 
 RigidBodyGraphDirtySystem / HealthBodyGraphDirtySystem
 -> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 时，在 GraphLifecycleSystem 之前读取 GraphCreateRequest / GraphRetagRequest / GraphDestroyRequest
 -> 当 request 上的 scope edge tag 集合会改变对应 Body scope 连通性时写 BodyDirtyTag<TScope>
+-> 同时记录 request endpoint / edge / old body affected set，供同 tick Body lifecycle 局部 reconcile
 -> 稳定 ActiveGameplay 或空 Cleanup 管线不做 Graph / Body 全量一致性审计
 
 RigidBodyLifecycleSystem / HealthBodyLifecycleSystem
 -> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> 仅当 Flags 包含 ActiveGameplay 或 Cleanup 且存在 BodyDirtyTag<TScope> 时，从 BodySourceTag<TScope> 和 scope edge facts reconcile Body<TScope> / BodyMember
+-> 如果存在 scoped affected set，优先只重算 affected old body / source / endpoint 的候选集合
+-> 候选扩展和 connected components 通过 source endpoint 的 GraphIncidentEdge 邻接入口完成
+-> 每条 incident edge 都重新验证当前 GraphEdge、scope edge tag、endpoint 可用性和 opposite BodySourceTag<TScope>
+-> 如果只有 BodyDirtyTag<TScope> 且没有 affected set，保留全 scope fallback reconcile
+-> reconcile 后清理 BodyDirtyTag<TScope> 与 affected set
 
 RigidBodyMemberOwnerIndexSystem / HealthBodyMemberOwnerIndexSystem
 -> TickServiceSystemGroup / GameplayRelationUpdateSystemGroup
 -> RequireForUpdate<TickPipelineEvent>
 -> RequireForUpdate<BodyMemberOwnerIndexDirtyTag<TScope>>
--> 仅当 Body lifecycle 实际 reconcile 后才清空并重建 BodyMemberOwner<TScope>
--> 重建完成后清除 BodyMemberOwnerIndexDirtyTag<TScope>
+-> 仅当 Body lifecycle 实际 reconcile 后才更新 BodyMemberOwner<TScope>
+-> 存在 BodyMemberOwnerAffectedBody<TScope> / BodyMemberOwnerAffectedMember<TScope> 时，只 patch affected members / bodies
+-> 只有 owner index dirty 但缺少 owner affected set 时才 fallback 清空并重建全 scope BodyMemberOwner<TScope>
+-> 完成后清除 BodyMemberOwnerIndexDirtyTag<TScope> 和 owner affected set
 
 PresentationMaterializationSystem
 -> TickEndSystemGroup
@@ -356,7 +371,7 @@ SourceId 取较小者
 
 如果测试或调试误发了多个内部 `TickPipelineRequest`，`SimulationTickSystem` 也按同样规则合并后只打开一次管线。
 
-默认 Cleanup 管线可以每个 Unity update 打开，用来给延迟清理系统机会运行；Relation Body 和派生索引的重系统不能把“空 Cleanup”解释为全量 Graph / Body / Grid 审计授权。当前 Relation Body 只让 `EntityDestroyingEvent` 驱动 Cleanup dirty，Graph incident index 只让 create / destroy / destroy-event 标 dirty，GridSpatialIndex 只在 fingerprint 变化或显式 dirty 时重建；Graph request dirty bridge 和 source coverage 补偿都不在空 Cleanup 中扫描。
+默认 Cleanup 管线可以每个 Unity update 打开，用来给延迟清理系统机会运行；Relation Body 和派生索引的重系统不能把“空 Cleanup”解释为全量 Graph / Body / Grid 审计授权。当前 Relation Body 只让 `EntityDestroyingEvent` 驱动 Cleanup dirty，SourceDirty 不再做 coverage 补偿，Graph incident index 只让 create / destroy / destroy-event 标 dirty，GridSpatialIndex 只在 fingerprint 变化或显式 dirty 时重建；Graph request dirty bridge 也不在空 Cleanup 中扫描。
 
 因此 Debug PlayerControl 需要让 ready-tick Move / Push 链路继续推进时，必须在后续 Unity update 继续创建新的 `TickDriverRequest`。同一 Unity update 内连续创建多个 `TickDriverRequest` 只会合并为一次管线，不会把 `PushRequest(ReadyTick = tick + 1)` 在同一帧直接推完。一次 WASD 输入即使为多个被标记 Actor 创建多个 MoveRequest，也只需要一个 Full Tick `TickDriverRequest`；本次管线会统一消费这些 request。
 
@@ -414,7 +429,16 @@ RigidBodyDirtyFromDestroy_MarksOnlyRigidDirtyForHardEdgeAndEndpoint
 HealthBodyDirtyFromDestroy_MarksOnlyHealthDirtyForHealthEdge
 RigidBodyGraphDirty_EmptyCleanupDoesNotAuditGraphBodyMismatch
 RigidBodySourceDirty_EmptyCleanupDoesNotAuditSourceCoverage
+RigidBodySourceDirty_StableActiveGameplayDoesNotAuditUncoveredSource
+RigidBodySourceDirty_StableActiveGameplayDoesNotAuditInvalidBodyMember
 RigidBodyMemberOwnerIndex_WaitsWithoutOwnerIndexDirty
+RigidBodyLifecycle_GraphCreateRequestMergesAfterIncidentIndexRebuild
+RigidBodyLifecycle_IncidentEdgeWithoutScopeTagIsIgnored
+RigidBodyLifecycle_StaleIncidentEdgeIsIgnored
+RigidBodyLifecycle_OwnerIndexAffectedPatchDoesNotClearUnrelatedOwner
+RigidBodyLifecycle_OwnerIndexPatchRemovesRevokedMemberOwner
+RigidBodyLifecycle_OwnerIndexPatchUpdatesSplitMembers
+RigidBodyLifecycle_OwnerIndexPatchRemovesRetiredBodyMemberOwner
 BehaviorRuntime_ResultWaitsWithoutBehaviorVmFlag
 BehaviorRuntime_MatchingResultResumesWaitingRuntime
 BehaviorRuntime_NotReadyResultWaitsForNextAuthorizedTick
@@ -436,5 +460,7 @@ BehaviorPresentationNodeEmission_WaitsWithoutAuthorizedTickFlag
 PresentationBodyAnimationTests
 BehaviorCommit_WaitsWithoutCommitFlag
 RuntimeDebugTickButton_CreatesTickDriverRequest
+MovementAndDerivedIndexHotPathSystemsCacheStableEntityQueries
+TargetHotPathSystemsDoNotCreateEntityQueryInsideUpdateHelpers
 ```
 

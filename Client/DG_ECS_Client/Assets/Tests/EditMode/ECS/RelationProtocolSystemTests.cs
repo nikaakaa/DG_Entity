@@ -114,6 +114,108 @@ public sealed class RelationProtocolSystemTests
     }
 
     [Test]
+    public void CrudCreateRopeEdgeWithDefinition_CreatesGraphCreateRequestOnly()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.CreateEdge(a, b)
+            .WithEdgeTag<RopeEdgeTag>()
+            .WithRopeDefinition(BehaviorRopeDefinitionRegistry.LengthTwoId);
+
+        var request = GetSingleEntity<GraphCreateRequest>();
+        var create = entityManager.GetComponentData<GraphCreateRequest>(request);
+        var definition = entityManager.GetComponentData<RopeEdgeDefinitionRef>(request);
+        Assert.That(create.A, Is.EqualTo(a));
+        Assert.That(create.B, Is.EqualTo(b));
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(request), Is.True);
+        Assert.That(definition.DefinitionId.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void CrudCreateSnakeTendonEdge_CreatesGraphCreateRequestOnly()
+    {
+        var leader = entityManager.CreateEntity();
+        var follower = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+
+        crud.CreateEdge(leader, follower).WithEdgeTag<SnakeTendonEdgeTag>();
+
+        var request = GetSingleEntity<GraphCreateRequest>();
+        var create = entityManager.GetComponentData<GraphCreateRequest>(request);
+        Assert.That(create.A, Is.EqualTo(leader));
+        Assert.That(create.B, Is.EqualTo(follower));
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GraphLifecycle_CreatesRopeEdgeWithDefinitionFromProtocolRequest()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        var crud = new RelationCrud(entityManager);
+        crud.CreateEdge(a, b)
+            .WithEdgeTag<RopeEdgeTag>()
+            .WithRopeDefinition(BehaviorRopeDefinitionRegistry.LengthTwoId);
+
+        UpdateGraphLifecycle();
+
+        var edge = GetSingleEntity<GraphEdge>();
+        var graphEdge = entityManager.GetComponentData<GraphEdge>(edge);
+        var definition = entityManager.GetComponentData<RopeEdgeDefinitionRef>(edge);
+        Assert.That(graphEdge.A, Is.EqualTo(a));
+        Assert.That(graphEdge.B, Is.EqualTo(b));
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(edge), Is.True);
+        Assert.That(definition.DefinitionId.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void GraphLifecycle_RopeEdgeWithoutDefinitionRemainsValid()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        new RelationCrud(entityManager).CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>();
+
+        UpdateGraphLifecycle();
+
+        var edge = GetSingleEntity<GraphEdge>();
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<RopeEdgeDefinitionRef>(edge), Is.False);
+        Assert.That(BehaviorRopeDefinitionRegistry.Resolve(default).Id.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.DefaultId.Value));
+    }
+
+    [Test]
+    public void GraphLifecycle_InvalidEndpointDoesNotCreateGraphEdge()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        entityManager.DestroyEntity(b);
+        new RelationCrud(entityManager).CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>();
+
+        UpdateGraphLifecycle();
+
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void ProtocolRopeEdge_DoesNotRequireRopeableTag()
+    {
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+
+        new RelationCrud(entityManager).CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>();
+
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+        Assert.That(entityManager.HasComponent<RopeableTag>(a), Is.False);
+        Assert.That(entityManager.HasComponent<RopeableTag>(b), Is.False);
+    }
+
+    [Test]
     public void CrudRetagEdgeWithGenericTag_CreatesGraphRetagRequestOnly()
     {
         var edge = CreateGraphEdge(hard: true, health: true);
@@ -143,6 +245,36 @@ public sealed class RelationProtocolSystemTests
     }
 
     [Test]
+    public void CrudDestroyRopeEdge_CreatesGraphDestroyRequestOnly()
+    {
+        var edge = CreateGraphEdge(rope: true);
+        var crud = new RelationCrud(entityManager);
+
+        crud.DestroyEdge(edge);
+
+        var request = GetSingleEntity<GraphDestroyRequest>();
+        Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+        Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<RopeEdgeTag>(edge), Is.True);
+    }
+
+    [Test]
+    public void CrudDestroySnakeTendonEdge_CreatesGraphDestroyRequestOnly()
+    {
+        var edge = CreateGraphEdge(snakeTendon: true);
+        var crud = new RelationCrud(entityManager);
+
+        crud.DestroyEdge(edge);
+
+        var request = GetSingleEntity<GraphDestroyRequest>();
+        Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
+        Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
+        Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
+    }
+
+    [Test]
     public void CrudDeclareBodySource_CreatesDeclareRequestOnly()
     {
         var source = entityManager.CreateEntity();
@@ -168,6 +300,18 @@ public sealed class RelationProtocolSystemTests
         Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.True);
         Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
         Assert.That(Count<BodySourceDeclareRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidDeclareRequest_RecordsAffectedSource()
+    {
+        var source = entityManager.CreateEntity();
+        new RelationCrud(entityManager).DeclareBodySource<RigidBodyScopeTag>(source);
+
+        UpdateRigidCommand();
+
+        Assert.That(CountAffectedSources<RigidBodyScopeTag>(source), Is.EqualTo(1));
+        Assert.That(CountAffectedSetEntities<HealthBodyScopeTag>(), Is.EqualTo(0));
     }
 
     [Test]
@@ -226,6 +370,25 @@ public sealed class RelationProtocolSystemTests
         Assert.That(entityManager.HasComponent<BodySourceTag<RigidBodyScopeTag>>(source), Is.False);
         Assert.That(Count<BodyDirtyTag<RigidBodyScopeTag>>(), Is.EqualTo(1));
         Assert.That(Count<BodySourceRevokeRequest<RigidBodyScopeTag>>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void RigidRevokeRequest_RecordsAffectedSourceAndOldBody()
+    {
+        var source = entityManager.CreateEntity();
+        var body = entityManager.CreateEntity();
+        entityManager.AddComponentData(source, new BodySourceTag<RigidBodyScopeTag>());
+        entityManager.AddComponentData(source, new BodyMemberOwner<RigidBodyScopeTag>
+        {
+            Body = body,
+            IsAmbiguous = 0
+        });
+
+        new RelationCrud(entityManager).RevokeBodySource<RigidBodyScopeTag>(source);
+        UpdateRigidCommand();
+
+        Assert.That(CountAffectedSources<RigidBodyScopeTag>(source), Is.EqualTo(1));
+        Assert.That(CountAffectedBodies<RigidBodyScopeTag>(body), Is.EqualTo(1));
     }
 
     [Test]
@@ -460,7 +623,7 @@ public sealed class RelationProtocolSystemTests
         Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.True);
     }
 
-    private Entity CreateGraphEdge(bool hard = false, bool health = false)
+    private Entity CreateGraphEdge(bool hard = false, bool health = false, bool rope = false, bool snakeTendon = false)
     {
         var a = entityManager.CreateEntity();
         var b = entityManager.CreateEntity();
@@ -479,6 +642,16 @@ public sealed class RelationProtocolSystemTests
         if (health)
         {
             entityManager.AddComponentData(edge, new HealthEdgeTag());
+        }
+
+        if (rope)
+        {
+            entityManager.AddComponentData(edge, new RopeEdgeTag());
+        }
+
+        if (snakeTendon)
+        {
+            entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
         }
 
         return edge;
@@ -600,6 +773,60 @@ public sealed class RelationProtocolSystemTests
         using var query = entityManager.CreateEntityQuery(typeof(T));
         using var entities = query.ToEntityArray(Allocator.Temp);
         return entities.Length;
+    }
+
+    private int CountAffectedSetEntities<TScope>()
+        where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyAffectedSource<TScope>));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        return entities.Length;
+    }
+
+    private int CountAffectedSources<TScope>(Entity source)
+        where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyAffectedSource<TScope>));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        var count = 0;
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            var buffer = entityManager.GetBuffer<BodyAffectedSource<TScope>>(entities[i]);
+
+            for (int j = 0; j < buffer.Length; j++)
+            {
+                if (buffer[j].Source == source)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private int CountAffectedBodies<TScope>(Entity body)
+        where TScope : unmanaged, IComponentData
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(BodyAffectedBody<TScope>));
+        using var entities = query.ToEntityArray(Allocator.Temp);
+        var count = 0;
+
+        for (int i = 0; i < entities.Length; i++)
+        {
+            var buffer = entityManager.GetBuffer<BodyAffectedBody<TScope>>(entities[i]);
+
+            for (int j = 0; j < buffer.Length; j++)
+            {
+                if (buffer[j].Body == body)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
     }
 
     private int CountBodyMemberBuffers()

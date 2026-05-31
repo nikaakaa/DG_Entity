@@ -9,6 +9,7 @@ public sealed class BehaviorPresentationEmissionTests
     private World world;
     private EntityManager entityManager;
     private BehaviorPresentationNodeEmissionSystem emissionSystem;
+    private BehaviorRopePresentationBridgeSystem ropeBridgeSystem;
     private PresentationMaterializationSystem materializationSystem;
 
     [SetUp]
@@ -17,6 +18,7 @@ public sealed class BehaviorPresentationEmissionTests
         world = new World("BehaviorPresentationEmissionTests");
         entityManager = world.EntityManager;
         emissionSystem = world.CreateSystemManaged<BehaviorPresentationNodeEmissionSystem>();
+        ropeBridgeSystem = world.CreateSystemManaged<BehaviorRopePresentationBridgeSystem>();
         materializationSystem = world.CreateSystemManaged<PresentationMaterializationSystem>();
     }
 
@@ -178,6 +180,80 @@ public sealed class BehaviorPresentationEmissionTests
     }
 
     [Test]
+    public void RopePresentationBridge_EmitsRopeRelationView()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1);
+        var b = CreateGridEntity(new int2(2, 0), 2);
+        var edge = CreateRopeEdge(a, b, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        SetTick(6, TickPipelineFlags.ActiveGameplay);
+
+        ropeBridgeSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorPresentationRelationView>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<BehaviorPresentationRopeRelationView>(edge), Is.True);
+        var view = entityManager.GetComponentData<BehaviorPresentationRopeRelationView>(edge);
+        Assert.That(view.SourceEdge, Is.EqualTo(edge));
+        Assert.That(view.A, Is.EqualTo(a));
+        Assert.That(view.B, Is.EqualTo(b));
+        Assert.That(view.CurrentLengthCells, Is.EqualTo(2));
+        Assert.That(view.MaxLengthCells, Is.EqualTo(2));
+        Assert.That(view.VisualStyleId.Value, Is.EqualTo(BehaviorRopeDefinitionRegistry.DefaultVisualStyleId.Value));
+    }
+
+    [Test]
+    public void RopePresentationBridge_SkipsMissingEndpointPosition()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 1);
+        var b = entityManager.CreateEntity();
+        var edge = CreateRopeEdge(a, b, BehaviorRopeDefinitionRegistry.LengthTwoId);
+        SetTick(6, TickPipelineFlags.ActiveGameplay);
+
+        ropeBridgeSystem.Update();
+
+        Assert.That(entityManager.HasComponent<BehaviorPresentationRelationView>(edge), Is.False);
+        Assert.That(entityManager.HasComponent<BehaviorPresentationRopeRelationView>(edge), Is.False);
+    }
+
+    [Test]
+    public void PresentationMaterialization_ConsumesRopeRelationView()
+    {
+        var relationPrefab = CreatePresentationPrefab();
+        CreateCatalog(Entity.Null, relationPrefab);
+        var edge = entityManager.CreateEntity();
+        var a = entityManager.CreateEntity();
+        var b = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new BehaviorPresentationRelationView
+        {
+            SourceEdge = edge,
+            A = a,
+            B = b,
+            Tick = 9
+        });
+        entityManager.AddComponentData(edge, new BehaviorPresentationRopeRelationView
+        {
+            SourceEdge = edge,
+            A = a,
+            B = b,
+            DefinitionId = BehaviorRopeDefinitionRegistry.LengthTwoId,
+            RestLengthCells = 1,
+            MaxLengthCells = 2,
+            CurrentLengthCells = 2,
+            VisualStyleId = BehaviorRopeDefinitionRegistry.DefaultVisualStyleId,
+            Tick = 9
+        });
+        SetTick(9, TickPipelineFlags.ActiveGameplay);
+
+        materializationSystem.Update();
+
+        Assert.That(Count<PresentationRelationState>(), Is.EqualTo(1));
+        Assert.That(Count<PresentationRopeRelationState>(), Is.EqualTo(1));
+        var state = GetSingle<PresentationRopeRelationState>();
+        Assert.That(state.SourceEdge, Is.EqualTo(edge));
+        Assert.That(state.MaxLengthCells, Is.EqualTo(2));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
     public void PresentationMaterialization_RemovesPresentationWhenSourceViewIsRemovedByCleanup()
     {
         var prefab = CreatePresentationPrefab();
@@ -219,6 +295,15 @@ public sealed class BehaviorPresentationEmissionTests
         }
 
         return entity;
+    }
+
+    private Entity CreateRopeEdge(Entity a, Entity b, RopeDefinitionId definitionId)
+    {
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = a, B = b });
+        entityManager.AddComponentData(edge, new RopeEdgeTag());
+        entityManager.AddComponentData(edge, new RopeEdgeDefinitionRef { DefinitionId = definitionId });
+        return edge;
     }
 
     private Entity CreatePresentationPrefab()

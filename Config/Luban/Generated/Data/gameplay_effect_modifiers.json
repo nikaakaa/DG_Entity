@@ -1,0 +1,11 @@
+[
+  {
+    "effectId": "可被绳子拉动",
+    "channelId": "GE示例权重",
+    "op": "Add",
+    "value": 0,
+    "priority": 0,
+    "enabled": false,
+    "desc": "示例占位，默认禁用"
+  }
+]

@@ -1,0 +1,49 @@
+<module>
+  <bean name="GameplayEffectDefinitionRow">
+    <var name="effectId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="durationTicks" type="long"/>
+    <var name="priority" type="int"/>
+    <var name="stackPolicyId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="refreshPolicyId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="enabled" type="bool"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="GameplayEffectGrantedTagRow">
+    <var name="effectId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="tagId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="enabled" type="bool"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="GameplayEffectModifierRow">
+    <var name="effectId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="channelId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="op" type="string"/>
+    <var name="value" type="int"/>
+    <var name="priority" type="int"/>
+    <var name="enabled" type="bool"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <bean name="GameplayEffectTriggerBindingRow">
+    <var name="bindingId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="effectId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="triggerEventId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="behaviorId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="ownerBindingId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="anchorBindingId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="targetBindingId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="policyId" type="string#ref=TbBehaviorIdRegistry"/>
+    <var name="delayTicks" type="long"/>
+    <var name="periodTicks" type="long"/>
+    <var name="maxStartsPerTick" type="int"/>
+    <var name="enabled" type="bool"/>
+    <var name="desc" type="string"/>
+  </bean>
+
+  <table name="TbGameplayEffectDefinition" value="GameplayEffectDefinitionRow" input="GameplayEffectDefinition.xlsx" index="effectId" mode="map" output="gameplay_effect_definitions"/>
+  <table name="TbGameplayEffectGrantedTag" value="GameplayEffectGrantedTagRow" input="GameplayEffectGrantedTag.xlsx" index="effectId+tagId" mode="list" output="gameplay_effect_granted_tags"/>
+  <table name="TbGameplayEffectModifier" value="GameplayEffectModifierRow" input="GameplayEffectModifier.xlsx" index="effectId+channelId+op+value+priority" mode="list" output="gameplay_effect_modifiers"/>
+  <table name="TbGameplayEffectTriggerBinding" value="GameplayEffectTriggerBindingRow" input="GameplayEffectTriggerBinding.xlsx" index="bindingId" mode="map" output="gameplay_effect_trigger_bindings"/>
+</module>

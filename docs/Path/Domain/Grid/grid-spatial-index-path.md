@@ -30,6 +30,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GridSpatialIndexTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior 显式 claim mapper 可读取 member 当前 GridPosition 生成 CurrentGridCell 候选；默认 claim candidate 不再从 resolver output 自动生成格子资源锁，后续行为后果求解读取 GridSpatialIndex 判断目标 cell 的 blocker、effect 和 terrain provider。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照，判断 CanMove、BlockedByObstacle、BlockedByPushable 或 Invalid。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 只读 endpoint GridPosition 判断曼哈顿 rope distance，最终 GridPosition 写入仍由 Movement plan / Commit 完成。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 只读 endpoint GridPosition 推导 follower correction，最终 GridPosition 写入仍由 Movement plan / Commit 完成。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit v0 只写权威 GridPosition，不写 GridSpatialIndex；提交成功后只标记 GridSpatialIndexDirtyTag，提交后的空间查询变化依赖下一次授权的 GridSpatialIndexBuildSystem 重建快照。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push consequence resolve 读取 GridSpatialIndex blocker 快照判断空格、不可推动 blocker 和 PushableTag blocker；downstream push 到 ready tick 时重新读取当前 GridPosition / GridSpatialIndex。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-debug-imgui-console-path.md：Runtime Debug spawn 只创建最小 `GridPosition + GridPresenceTag + StableEntityId` 调试 entity，后续索引和表现仍走现有 Grid / Presentation 链路。
@@ -79,7 +80,7 @@ ECS fact collect
 -> publish GridSpatialIndexState
 ```
 
-`GridSpatialIndexBuildJob` 是 `[BurstCompile] IJob` 入口，同步 `Run()` 在当前 rebuild 阶段内执行；本阶段不是全量 `IJobChunk` / 并行调度迁移，不新增 scheduler 或 tick stage。
+`GridSpatialIndexBuildJob` 是 `[BurstCompile] IJob` 入口，由 `GridSpatialIndexBuildSystem` 在当前 rebuild 阶段内 `Schedule().Complete()`。本阶段不是全量 `IJobChunk` / 并行调度迁移，不新增 scheduler、跨帧 JobHandle 总线或 tick stage。
 
 索引容器仍是：
 
@@ -133,7 +134,7 @@ Entity.Index / Entity.Version tie-break
 
 `HasAnyBlocker(cell)` 只读取 `GridCellSummary.BlockerCount > 0`，不枚举 occupants 后再判断。
 
-`GetBlockersAt(cell)` 在需要 blocker 明细时才枚举该 cell 的记录并过滤 `IsBlocker`。
+`GetBlockersAt(cell)` 在需要 blocker 明细时才枚举该 cell 的记录并过滤 `IsBlocker`，直接返回按同一排序规则排列的 blocker 列表；它不再先创建完整 occupant 列表再二次过滤，避免 Movement Solve 这类热路径在命中 blocker cell 时多分配一个临时列表。
 
 ## Chunk 计算
 
