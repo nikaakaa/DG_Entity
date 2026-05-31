@@ -119,8 +119,8 @@ Move 到空格
 -> Movement Plan Build 生成当前 request 的 BehaviorConsequencePlan + BehaviorGridDisplacementEffect + BehaviorPlanConflictKey
 -> plan arbitration accepted
 -> Commit 写 actor / body member 的 GridPosition
--> Presentation bridge 从 applied GridDisplacement effect 投影 Translate cue
--> Presentation Body animation root 播放组合体平移
+-> Presentation bridge 从 applied GridDisplacement effect 按位移方向投影 Translate cue
+-> Presentation Body animation root 按 cue 播放同方向成员平移，混合方向会拆成多个 root
 ```
 
 ```text

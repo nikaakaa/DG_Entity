@@ -70,10 +70,6 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
     {
         var effects = EntityManager.GetBuffer<BehaviorGridDisplacementEffect>(requestEntity);
         var selectedEffects = new NativeList<BehaviorGridDisplacementEffect>(Allocator.Temp);
-        var first = true;
-        var fromOrigin = int2.zero;
-        var toOrigin = int2.zero;
-        var direction = int2.zero;
 
         for (var i = 0; i < effects.Length; i++)
         {
@@ -93,11 +89,60 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
 
             selectedEffects.Add(effect);
 
+        }
+
+        if (selectedEffects.Length == 0)
+        {
+            selectedEffects.Dispose();
+            return false;
+        }
+
+        using var emittedDirections = new NativeList<int2>(Allocator.Temp);
+        var emittedAny = false;
+
+        for (var i = 0; i < selectedEffects.Length; i++)
+        {
+            var direction = selectedEffects[i].ToCell - selectedEffects[i].FromCell;
+
+            if (ContainsDirection(emittedDirections.AsArray(), direction))
+            {
+                continue;
+            }
+
+            emittedDirections.Add(direction);
+            emittedAny |= TryCreateTranslateCueForDirection(requestEntity, planId, plan, config, tick, selectedEffects.AsArray(), direction);
+        }
+
+        selectedEffects.Dispose();
+        return emittedAny;
+    }
+
+    private bool TryCreateTranslateCueForDirection(
+        Entity requestEntity,
+        BehaviorConsequencePlanId planId,
+        BehaviorConsequencePlan plan,
+        PresentationBodyAnimationTimingConfig config,
+        uint tick,
+        NativeArray<BehaviorGridDisplacementEffect> selectedEffects,
+        int2 direction)
+    {
+        var first = true;
+        var fromOrigin = int2.zero;
+        var toOrigin = int2.zero;
+
+        for (var i = 0; i < selectedEffects.Length; i++)
+        {
+            var effect = selectedEffects[i];
+
+            if (!math.all(effect.ToCell - effect.FromCell == direction))
+            {
+                continue;
+            }
+
             if (first)
             {
                 fromOrigin = effect.FromCell;
                 toOrigin = effect.ToCell;
-                direction = effect.ToCell - effect.FromCell;
                 first = false;
             }
             else
@@ -107,9 +152,8 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
             }
         }
 
-        if (selectedEffects.Length == 0)
+        if (first)
         {
-            selectedEffects.Dispose();
             return false;
         }
 
@@ -138,6 +182,11 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
         {
             var effect = selectedEffects[i];
 
+            if (!math.all(effect.ToCell - effect.FromCell == direction))
+            {
+                continue;
+            }
+
             members.Add(new PresentationBodyMotionMember
             {
                 SourceEntity = effect.Target,
@@ -147,7 +196,6 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
             });
         }
 
-        selectedEffects.Dispose();
         return true;
     }
 
@@ -348,5 +396,18 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
     {
         return left.RuntimeId.Value == right.RuntimeId.Value
             && left.LocalSequence == right.LocalSequence;
+    }
+
+    private static bool ContainsDirection(NativeArray<int2> directions, int2 direction)
+    {
+        for (var i = 0; i < directions.Length; i++)
+        {
+            if (math.all(directions[i] == direction))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

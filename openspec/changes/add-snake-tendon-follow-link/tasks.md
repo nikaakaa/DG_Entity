@@ -102,3 +102,12 @@
 
 - [x] 9.1 运行 `openspec validate add-snake-tendon-follow-link --strict --no-interactive`。
 - [x] 9.2 确认已完成的实现、自动测试和文档任务真实完成后，才把对应 checklist 改为 `- [x]`；手动端到端验证项保留未勾选，等待用户在 Unity 场景内确认。
+
+## 10. 动画回归诊断
+
+- [x] 10.1 诊断蛇腱转弯时表现层把同一 applied plan 的混合方向位移合成单个 animation root，导致看起来像整组一起 push。
+- [x] 10.2 调整 `BehaviorPresentationBodyMotionBridgeSystem`，让 `Translate` cue 按 `BehaviorGridDisplacementEffect.ToCell - FromCell` 分组，同方向合并、不同方向拆成多个 cue。
+- [x] 10.3 新增 EditMode 测试：混合方向 displacement 会投影为多个 `PresentationBodyMotionCue`。
+- [x] 10.4 新增 EditMode 测试：混合方向 displacement 被 animation system 消费后会生成多个 `PresentationBodyAnimationRoot`。
+- [x] 10.5 更新 Presentation / MovePush Path，记录 Body motion bridge 的按方向分组语义。
+- [x] 10.6 通过 Unity MCP 运行 `PresentationBodyAnimationTests`、`BehaviorSnakeTendonFollowTests`、`BehaviorMovePushTests`、`BehaviorRopeConstraintTests`。

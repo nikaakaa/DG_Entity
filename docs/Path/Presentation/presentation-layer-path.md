@@ -102,6 +102,8 @@ BehaviorCommitApplied + BehaviorGridDisplacementEffect
 -> 完成后释放 ownership，并把 member presentation 对齐最终 presentation pose
 ```
 
+`BehaviorPresentationBodyMotionBridgeSystem` 会在同一个 applied plan 内按 `BehaviorGridDisplacementEffect.ToCell - FromCell` 分组创建 `Translate` cue。同方向位移可以共享一个 animation root；不同方向位移必须拆成多个 cue / root，避免蛇腱转弯或跟随时把整组成员当成同一个刚体平移。
+
 ```text
 BehaviorMovementSolveOutcome(BlockedByObstacle / BlockedByPushable)
 -> BehaviorPresentationBodyMotionBridgeSystem

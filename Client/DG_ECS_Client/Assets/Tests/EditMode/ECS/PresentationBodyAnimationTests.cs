@@ -254,6 +254,43 @@ public sealed class PresentationBodyAnimationTests
     }
 
     [Test]
+    public void Bridge_CommittedMixedDirectionDisplacementProjectsSeparateTranslateCues()
+    {
+        CreateTimingConfig();
+        var request = CreateCommittedMixedDirectionRequest(9, out var first, out var second, out var third);
+        CreatePresentation(first, new int2(0, 0));
+        CreatePresentation(second, new int2(-1, 0));
+        CreatePresentation(third, new int2(-2, 0));
+
+        SetTick(9, TickPipelineFlags.Commit);
+        bridgeSystem.Update();
+
+        Assert.That(Count<PresentationBodyMotionCue>(), Is.EqualTo(2));
+        Assert.That(FindCueMemberCount(new int2(0, 1)), Is.EqualTo(1));
+        Assert.That(FindCueMemberCount(new int2(1, 0)), Is.EqualTo(2));
+        Assert.That(entityManager.HasComponent<BehaviorPresentationBodyMotionBridgeEmitted>(request), Is.True);
+    }
+
+    [Test]
+    public void AnimationSystem_CommittedMixedDirectionDisplacementCreatesSeparateRoots()
+    {
+        CreateTimingConfig();
+        CreateCommittedMixedDirectionRequest(9, out var first, out var second, out var third);
+        CreatePresentation(first, new int2(0, 0));
+        CreatePresentation(second, new int2(-1, 0));
+        CreatePresentation(third, new int2(-2, 0));
+
+        SetTick(9, TickPipelineFlags.Commit);
+        bridgeSystem.Update();
+        SetDelta(0d, 0f);
+        animationSystem.Update();
+
+        Assert.That(Count<PresentationBodyAnimationRoot>(), Is.EqualTo(2));
+        Assert.That(FindRootMemberCount(new int2(0, 1)), Is.EqualTo(1));
+        Assert.That(FindRootMemberCount(new int2(1, 0)), Is.EqualTo(2));
+    }
+
+    [Test]
     public void Bridge_TraceDisabledStillProjectsTranslateCue()
     {
         CreateTimingConfig();
@@ -505,6 +542,69 @@ public sealed class PresentationBodyAnimationTests
         return request;
     }
 
+    private Entity CreateCommittedMixedDirectionRequest(uint tick, out Entity first, out Entity second, out Entity third)
+    {
+        first = CreateSource(new int2(0, 0), 1);
+        second = CreateSource(new int2(-1, 0), 2);
+        third = CreateSource(new int2(-2, 0), 3);
+        var request = entityManager.CreateEntity();
+        var requestId = new BehaviorRequestId
+        {
+            RuntimeId = new BehaviorRuntimeId { Value = 1 },
+            LocalSequence = 3
+        };
+        var planId = new BehaviorConsequencePlanId
+        {
+            RequestId = requestId,
+            LocalSequence = 1
+        };
+        entityManager.AddComponentData(request, new BehaviorRequest
+        {
+            RequestId = requestId,
+            CreatedTick = tick
+        });
+        entityManager.AddComponentData(request, new BehaviorCommitApplied
+        {
+            PlanId = planId,
+            Tick = tick,
+            EffectCount = 3
+        });
+        entityManager.AddBuffer<BehaviorConsequencePlan>(request).Add(new BehaviorConsequencePlan
+        {
+            PlanId = planId,
+            RequestId = requestId,
+            PlanKindId = BehaviorMovementGridPlanStaticIds.GridDisplacementPlan,
+            Status = BehaviorConsequencePlanStatus.Applied,
+            CreatedTick = tick
+        });
+        var effects = entityManager.AddBuffer<BehaviorGridDisplacementEffect>(request);
+        effects.Add(new BehaviorGridDisplacementEffect
+        {
+            PlanId = planId,
+            RequestId = requestId,
+            Target = first,
+            FromCell = new int2(0, 0),
+            ToCell = new int2(0, 1)
+        });
+        effects.Add(new BehaviorGridDisplacementEffect
+        {
+            PlanId = planId,
+            RequestId = requestId,
+            Target = second,
+            FromCell = new int2(-1, 0),
+            ToCell = new int2(0, 0)
+        });
+        effects.Add(new BehaviorGridDisplacementEffect
+        {
+            PlanId = planId,
+            RequestId = requestId,
+            Target = third,
+            FromCell = new int2(-2, 0),
+            ToCell = new int2(-1, 0)
+        });
+        return request;
+    }
+
     private Entity CreateBlockedBody(BehaviorMovementSolveOutcomeStatus status, uint tick, out Entity source)
     {
         source = CreateSource(new int2(3, 1), 31);
@@ -591,6 +691,44 @@ public sealed class PresentationBodyAnimationTests
         }
 
         return entityManager.GetBuffer<T>(entities[0]).Length;
+    }
+
+    private int FindCueMemberCount(int2 direction)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(PresentationBodyMotionCue), typeof(PresentationBodyMotionMember));
+        using var cues = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < cues.Length; i++)
+        {
+            var cue = entityManager.GetComponentData<PresentationBodyMotionCue>(cues[i]);
+
+            if (cue.MotionKind == PresentationBodyMotionKind.Translate
+                && math.all(cue.Direction == direction))
+            {
+                return entityManager.GetBuffer<PresentationBodyMotionMember>(cues[i]).Length;
+            }
+        }
+
+        return 0;
+    }
+
+    private int FindRootMemberCount(int2 direction)
+    {
+        using var query = entityManager.CreateEntityQuery(typeof(PresentationBodyAnimationRoot), typeof(PresentationBodyAnimationMember));
+        using var roots = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < roots.Length; i++)
+        {
+            var root = entityManager.GetComponentData<PresentationBodyAnimationRoot>(roots[i]);
+
+            if (root.MotionKind == PresentationBodyMotionKind.Translate
+                && math.all(root.Direction == direction))
+            {
+                return entityManager.GetBuffer<PresentationBodyAnimationMember>(roots[i]).Length;
+            }
+        }
+
+        return 0;
     }
 
     private float3 GetWorldPosition(Entity entity)
