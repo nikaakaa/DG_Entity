@@ -273,6 +273,7 @@ public static class BehaviorPlanArbitrationDecider
     {
         var rejected = new NativeList<RejectedPlan>(Allocator.Temp);
         RejectMultiplePlansForRequest(inputs, rejected);
+        RejectInternalPlanConflicts(inputs, conflictKeys, rejected);
 
         for (int i = 0; i < inputs.Length; i++)
         {
@@ -365,6 +366,77 @@ public static class BehaviorPlanArbitrationDecider
                 });
             }
         }
+    }
+
+    private static void RejectInternalPlanConflicts(
+        NativeArray<BehaviorPlanArbitrationInput> inputs,
+        NativeArray<BehaviorPlanArbitrationConflictKey> conflictKeys,
+        NativeList<RejectedPlan> rejected)
+    {
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            if (IsRejected(rejected, i))
+            {
+                continue;
+            }
+
+            if (TryFindInternalConflict(inputs, conflictKeys, i, out var kind, out var target, out var cell))
+            {
+                rejected.Add(new RejectedPlan
+                {
+                    InputIndex = i,
+                    Detail = new BehaviorPlanArbitrationLoserDetail
+                    {
+                        PlanId = inputs[i].PlanId,
+                        ConflictKind = kind,
+                        ConflictingTarget = target,
+                        ConflictingCell = cell
+                    }
+                });
+            }
+        }
+    }
+
+    private static bool TryFindInternalConflict(
+        NativeArray<BehaviorPlanArbitrationInput> inputs,
+        NativeArray<BehaviorPlanArbitrationConflictKey> conflictKeys,
+        int inputIndex,
+        out BehaviorPlanConflictKind kind,
+        out Entity target,
+        out int2 cell)
+    {
+        for (int i = 0; i < conflictKeys.Length; i++)
+        {
+            var leftKey = conflictKeys[i];
+
+            if (leftKey.InputIndex != inputIndex
+                || !AreSamePlan(leftKey.PlanId, inputs[inputIndex].PlanId))
+            {
+                continue;
+            }
+
+            for (int j = i + 1; j < conflictKeys.Length; j++)
+            {
+                var rightKey = conflictKeys[j];
+
+                if (rightKey.InputIndex != inputIndex
+                    || !AreSamePlan(rightKey.PlanId, inputs[inputIndex].PlanId)
+                    || !AreSameConflictKey(leftKey, rightKey))
+                {
+                    continue;
+                }
+
+                kind = ToConflictKind(leftKey);
+                target = leftKey.TargetEntity;
+                cell = leftKey.TargetCell;
+                return true;
+            }
+        }
+
+        kind = BehaviorPlanConflictKind.None;
+        target = Entity.Null;
+        cell = default;
+        return false;
     }
 
     private static bool TryFindConflict(

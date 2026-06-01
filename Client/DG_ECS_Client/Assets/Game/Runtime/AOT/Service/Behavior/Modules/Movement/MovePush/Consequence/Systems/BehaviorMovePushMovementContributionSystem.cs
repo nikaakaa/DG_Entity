@@ -73,6 +73,7 @@ public partial class BehaviorMovePushMovementContributionSystem : SystemBase
                 Direction = direction,
                 Strength = 1,
                 SourceKind = BehaviorMovementContributionSourceKind.Request,
+                LinkMode = BehaviorMovementContributionLinkMode.DrivesLinkedMovement,
                 Tick = tick,
                 Priority = request.Priority,
                 StableSortKey = ReadStableSortKey(request.Target, request)

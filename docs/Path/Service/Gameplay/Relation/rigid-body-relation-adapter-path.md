@@ -56,10 +56,9 @@ RigidBodyRelationTagIds.PortUp
 ```text
 GameplayPortTagIds.Right / Down / Left / Up
 GameplayPortEffectSpecIds.Right / Down / Left / Up
-PortEffectSpecRegistration.Register()
 ```
 
-这些别名只为现有 RuntimeWorldEditor / 测试入口兼容，语义归属已经迁到 RigidBody relation adapter。
+`PortEffectSpecRegistration.Register()` 和 `RigidBodyRelationEffectSpecRegistration.Register()` 仅保留在 `Relation/RigidBody/Migration` 作为旧测试 / 迁移兼容入口。生产用 `BodySource.Rigid` 与 `Port.*` GE spec 已进入 generated catalog，Runtime World Editor 只创建 `GameplayEffectApplyRequest`，不再先调用 C# registration。语义归属已经迁到 RigidBody relation adapter。
 
 ## 当前流程
 

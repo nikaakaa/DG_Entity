@@ -26,7 +26,7 @@ v0 只支持 cardinal movement 的最小聚合：
 
 Movement Core 只认识 movement contribution / reduction / outcome 契约，不认识 MovePush request type、PushRequest、dedupe、causality 或 `PushRequestCreated`。MovePush 的具体实现只放在 `Modules/Movement/MovePush/Request` 和 `Modules/Movement/MovePush`。
 
-`Modules/Movement/Core` 与 `Modules/Movement/Grid` 是 Movement 业务族的 typed module。RopeConstraint 当前已作为 `Modules/Movement/RopeConstraint` concrete module adapter 接入 reducer 前，只输出 rope correction `BehaviorMovementContribution` 或 terminal / Trace；Snake Tendon Follow 当前已作为 `Modules/Movement/SnakeTendonFollow` concrete module adapter 接入 reducer 前，只读取 `GraphEdge + SnakeTendonEdgeTag` 并输出 follower correction `BehaviorMovementContribution` 或 terminal / Trace。它们不把 reducer 扩成通用约束求解器，也不写 Graph / Grid 权威事实。后续 Rotate / Pull / Constraint 如果需要 resolver contract、plan effect、typed commit 或 relation constraint，必须新增自己的 module adapter 和 typed contracts，或通过单独 OpenSpec 批准共享抽象。
+`Modules/Movement/Core` 与 `Modules/Movement/Grid` 是 Movement 业务族的 typed module。RopeConstraint 当前已作为 `Modules/Movement/RopeConstraint` concrete module adapter 接入 reducer 前，只输出 rope correction `BehaviorMovementContribution` 或 terminal / Trace；Snake Tendon Follow 当前已作为 `Modules/Movement/SnakeTendonFollow` concrete module adapter 接入 reducer 前，只读取 `GraphEdge + SnakeTendonEdgeTag` 并输出无向 SnakeLink connected Body set 的同方向 `BehaviorMovementContribution` 或 terminal / Trace。它们不把 reducer 扩成通用约束求解器，也不写 Graph / Grid 权威事实。后续 Rotate / Pull / Constraint 如果需要 resolver contract、plan effect、typed commit 或 relation constraint，必须新增自己的 module adapter 和 typed contracts，或通过单独 OpenSpec 批准共享抽象。
 
 在 Gameplay Pipeline Contract 中，Movement Reducer 属于 `Rule Producer / Rule Module` 内的 typed movement reducer。它可以消费 approved movement 参数或 contribution input，但不作为独立 Motion 层，也不复用成 GE / Attribute / Tag aggregator。
 
@@ -73,20 +73,22 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Movement Solve 读取 GridPosition 和 GridSpatialIndex blocker 快照，判断 CanMove、BlockedByObstacle、BlockedByPushable 或 Invalid。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Movement Contribution Reducer 复用 BehaviorRequest、ready tick gate、declaration、resolver output、terminal 和 request-result lifecycle 契约；Claim 不是默认 movement 合成入口。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 在 reducer 前读取 rope graph snapshot 并输出 rope correction movement contribution，后续 reduction / solve / plan / commit 仍由 Movement 路径处理。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 在 reducer 前读取 directed snake tendon graph snapshot 并输出 follower correction movement contribution，后续 reduction / solve / plan / commit 仍由 Movement 路径处理。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 在 reducer 前读取无向 SnakeLink graph snapshot 并输出同方向 movement contribution，后续 reduction / solve / plan / commit 仍由 Movement 路径处理。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Movement Plan Build 只把 CanMove outcome 转成现有 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey 和 BehaviorConsequencePlanSource。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Movement Contribution Reducer 只产出最终 GridDisplacement plan，真实 GridPosition 写入仍由 Behavior Commit 完成。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Movement Reducer / Solve / Plan Build 写入 Trace 解释 contribution、reduction、solve outcome 和 source association，不通过 Trace 驱动 movement。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Movement Reducer 作为 Rule Module 受 Gameplay Pipeline Contract 约束，不承担独立 Motion 层或 GE / Attribute / Tag aggregator 职责。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Movement 后续如需 Rooted / PushWeight 等 GE 派生参数，只能读取 GE 派生视图或经过批准的 typed producer，不复用 Movement Reducer 作为 GE aggregator。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：MovementCapabilityQuery 通过 GameplayTagViewQuery 读取 `Movement.TranslationLocked` 与 `Movement.Pushable`。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Movement capability query 通过 Contract Surface 读取 GE-derived marker，并把 `PushableTag` 保留为兼容入口。
 
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖 Movement Reducer 作为当前 Rule Module / typed movement reducer 落地路径。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Contract Surface 依赖 Movement capability query 说明 `Movement.Pushable` 与 `Movement.TranslationLocked` 的公开语义读取边界。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Movement contribution、reduction、solve outcome 和 source terminal 契约。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 依赖 Movement Reducer 处理 rope correction contribution，并依赖 Movement Solve / Plan / Commit 处理最终位移。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 依赖 Movement Reducer 处理 follower correction contribution，并依赖 Movement Solve / Plan / Commit 处理最终位移。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 依赖 Movement Reducer 处理 SnakeLink scope contribution，并依赖 Movement Solve / Plan / Commit 处理最终位移。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 Movement Contribution Reducer 完成 contribution 聚合、blocker solve、plan build 和 pushable outcome handling。
 
 ## 当前组件
@@ -114,13 +116,15 @@ BehaviorConsequenceReady
 BehaviorConsequencePlanSource
 BehaviorConsequencePlanSourceRole
 BehaviorMovementContributionSourceKind
+BehaviorMovementContributionLinkMode
 BehaviorMovementReductionStatus
 BehaviorMovementSolveOutcomeStatus
 ```
 
-`BehaviorMovementContributionSourceKind` 只表达 Core 通用来源分类，例如 `Request` 和 `Test`。MovePush 具体的 Move / Push 差异保留在 `Modules/Movement/MovePush/Request` 的 request type、source kind、dedupe 和 causality 数据里，Core 不反向依赖具体业务。
+`BehaviorMovementContributionSourceKind` 只表达 Core 通用来源分类，例如 `Request`、`RopeConstraint`、`SnakeTendonFollow` 和 `Test`。MovePush 具体的 Move / Push 差异保留在 `Modules/Movement/MovePush/Request` 的 request type、source kind、dedupe 和 causality 数据里，Core 不反向依赖具体业务。
+`BehaviorMovementContributionLinkMode` 只表达该 contribution 是否可被 relation material 消费用于 linked movement。`DrivesLinkedMovement` 允许 SnakeLink 等 relation material 在 reducer 前消费当前 Body 的移动，并按各自模块规则产生额外 movement contribution；`None` 表示只参与当前 Body 的普通 movement 聚合。Movement Core 不通过 concrete Move / Push request type 判断 linked movement。
 `RopeConstraint` source kind 只用于标识 reducer 前的 rope correction contribution，避免 RopeConstraint 反复读取自己生成的 correction；它不是独立 request type。
-`SnakeTendonFollow` source kind 只用于标识 reducer 前的 follower correction contribution，避免 Snake Tendon Follow 反复读取自己生成的 correction；它不是独立 request type。
+`SnakeTendonFollow` source kind 只用于标识 reducer 前的 SnakeLink generated contribution，避免 Snake Tendon Follow 反复读取自己生成的 contribution；它不是独立 request type。
 
 Contribution / reduction / outcome 都不是权威事实。它们是当前 tick 可重建的求解中间状态，不跨越 Commit 成为世界真相。
 
@@ -138,6 +142,7 @@ BehaviorConsequenceResolveSystemGroup
 -> BehaviorConsequenceRuleSystemGroup
    -> BehaviorMovementSolveSystem
 -> BehaviorConsequencePlanBuildSystemGroup
+   -> BehaviorSnakeTendonDistanceValidationSystem
    -> BehaviorMovementPlanBuildSystem
 -> BehaviorConsequenceDownstreamRequestSystemGroup
    -> BehaviorMovePushBlockedByPushableSystem
@@ -183,24 +188,25 @@ RopeConstraint 不访问 Commit，不写 `GridPosition`，不创建 `BehaviorCon
 Snake Tendon Follow：
 
 ```text
-Collect：从 current tick BehaviorMovementContribution、GraphEdge + SnakeTendonEdgeTag、endpoint GridPosition / movement capability snapshot 采样
-Decide：BehaviorSnakeTendonFollowDecider 用 fixed budget 传播 A->B->C 的 follower-to-leader-old-cell correction
-Apply：把可移动 correction 写回 BehaviorMovementContribution(SourceKind = SnakeTendonFollow)，冲突或不可移动通过 BehaviorRequestTerminalWriter + Trace 收口
+Collect：从 current tick BehaviorMovementContribution、GraphEdge + SnakeTendonEdgeTag、endpoint GridPosition / Body / movement capability snapshot 采样
+Decide：BehaviorSnakeTendonFollowDecider 把 endpoint 归一到 Body，沿无向 SnakeLink body graph 收集 connected Body set
+Apply：把同方向 component movement 写回 BehaviorMovementContribution(SourceKind = SnakeTendonFollow)，冲突或不可移动通过 BehaviorRequestTerminalWriter + Trace 收口
+Post-solve validation：BehaviorSnakeTendonDistanceValidationSystem 在 Movement Solve 后、Movement Plan Build 前读取 GraphEdge + SnakeTendonEdgeTag 和当前 tick CanMove outcome，校验 touched edge proposed final distance = 1
 ```
 
-Snake Tendon Follow 不访问 Commit，不写 `GridPosition`，不创建 `BehaviorConsequencePlan`，不创建 `BehaviorResult`，不创建、删除或 retag `GraphEdge` / `SnakeTendonEdgeTag`，也不读取 4 向 port 或 Ropeable。
+Snake Tendon Follow 不访问 Commit，不写 `GridPosition`，不创建 `BehaviorConsequencePlan`，不创建 `BehaviorResult`，不创建、删除或 retag `GraphEdge` / `SnakeTendonEdgeTag`，也不读取 4 向 port 或 Ropeable。若 Move / Push / composite Body movement 在 Solve 后仍是 `CanMove` 且会让触达 edge 最终距离不是 1，post-solve validation 会把相关 request terminal，Movement Plan Build 随后跳过这些已 terminal request，避免原始 movement 在蛇腱失败后继续提交。若目标格是 pushable blocker，Solve 先产出 `BlockedByPushable`，距离校验不会抢先 terminal，MovePush downstream request 仍能创建。
 
 Reducer：
 
 ```text
-Collect：从 BehaviorMovementContribution buffer 采样当前 tick contribution，形成 BehaviorMovementReductionInput[]
+Collect：从 BehaviorMovementContribution buffer 采样当前 tick 且 source request 未 terminal 的 contribution，形成 BehaviorMovementReductionInput[]
 Decide：BehaviorMovementReductionJob 通过 BehaviorMovementReductionDecider 只读 input snapshot，合成 direction / strength / representative request / source association
 Apply：写 BehaviorMovementReduction、BehaviorMovementReductionSource、terminal 与 Trace
 ```
 
 Decide 语义仍是：同向 cardinal contribution 合成 strength；反向 contribution 抵消；垂直轴同时存在时 unresolved；每个 body 每 tick 最多产出一个 v0 reduction；neutralized / unresolved 会让所有 source request terminal。`BehaviorMovementReductionJob` 是 `[BurstCompile] IJob`，同帧 schedule + complete；`BehaviorMovementReductionDecider` 不访问 `EntityManager`、DynamicBuffer、managed system、GE view 或 Presentation state。
 
-Reducer apply 阶段会清空当前 body 的旧 `BehaviorMovementReduction` / `BehaviorMovementReductionSource` buffer，只保留当前 tick reduction 和 current source records；当前 tick reduction 写完后移除 `BehaviorMovementContribution` buffer。若某个 body 只有旧 tick contribution、当前 tick 没有输入，Reducer 会移除旧 contribution buffer，让该 body 退出后续 tick 的 contribution 热查询。这个清理只处理 movement transient 中间态，不清除 request、Graph、Body、Grid 或 Presentation authority fact。
+Reducer apply 阶段会清空当前 body 的旧 `BehaviorMovementReduction` / `BehaviorMovementReductionSource` buffer，只保留当前 tick reduction 和 current source records；当前 tick reduction 写完后移除 `BehaviorMovementContribution` buffer。若某个 contribution 的 `SourceRequestEntity` 已经带有 `BehaviorRequestTerminal`，Reducer collect 会跳过它，让蛇腱 / rope / solve 等前置模块的失败判定不会被旧 movement input 覆盖。若某个 body 只有旧 tick contribution、当前 tick 没有输入，Reducer 会移除旧 contribution buffer，让该 body 退出后续 tick 的 contribution 热查询。这个清理只处理 movement transient 中间态，不清除 request、Graph、Body、Grid 或 Presentation authority fact。
 
 Reducer 与 Solve 的 source request terminal 写入只在 apply 阶段通过 `BehaviorRequestTerminalWriter.TrySet` 进行，trace stage 分别保留为 `MovementReducer` 与 `MovementSolve`，trace kind 由失败语义决定（`Neutralized` / `Unresolved` / `Blocked` / `Failed`）。
 
@@ -212,9 +218,9 @@ Decide：BehaviorMovementSolveSystem 在运行时直接调用 BehaviorMovementSo
 Apply：写 BehaviorMovementSolveOutcome、BehaviorMovementSolveBlocker、terminal 与 Trace
 ```
 
-Solve decide 阶段不读取 `OwnedGameplayTag`、`PushableTag`、`GridSpatialIndexBuildSystem` 或 `EntityManager`。`BehaviorMovementSolveDecider` 只消费 collect 阶段的 unmanaged snapshot，并输出 solve outcome / pushable blocker records；测试仍保留 `[BurstCompile] IJob` 包装验证 decider 可 job 化，但 `BehaviorMovementSolveSystem` 当前不为每个 body 单独 schedule tiny job，避免少量 tile 场景在 Editor tick 中被调度开销放大。`PushableTag` / `Movement.Pushable` / `Movement.TranslationLocked` 只在 collect 阶段通过 `MovementCapabilityQuery` 采样成 `CanBePushed` / `CanTranslate` 语义。Solve collect 先按当前 `GridSpatialIndex` 找外部 blocker；如果 blocker body 在同 tick 已有同 request 的 resolved movement reduction，且它会离开当前目标格、自己的目标格也会被同批 co-moving body 腾出或为空，则该 blocker 被视为当前聚合批次的一部分，而不是静态障碍。这个判断允许蛇腱跟随这种不同方向的同 request 转弯，但仍只读当前 tick reduction，不写 `GridPosition`，不改变 Plan Arbitration / Commit 的最终 authority 边界。Commit 成功写入 `GridPosition` 后只标记 GridSpatialIndex dirty，新 blocker 快照由下一次授权的 GridSpatialIndexBuildSystem 发布。传递 push 仍必须通过 `BlockedByPushable -> ready tick PushRequest` 链逐 tick 重新读取当前事实，避免未提交位移造成同格重叠。
+Solve decide 阶段不读取 `OwnedGameplayTag`、`PushableTag`、`GridSpatialIndexBuildSystem` 或 `EntityManager`。`BehaviorMovementSolveDecider` 只消费 collect 阶段的 unmanaged snapshot，并输出 solve outcome / pushable blocker records；测试仍保留 `[BurstCompile] IJob` 包装验证 decider 可 job 化，但 `BehaviorMovementSolveSystem` 当前不为每个 body 单独 schedule tiny job，避免少量 tile 场景在 Editor tick 中被调度开销放大。`PushableTag` / `Movement.Pushable` / `Movement.TranslationLocked` 只在 collect 阶段通过 `MovementCapabilityQuery` 采样成 `CanBePushed` / `CanTranslate` 语义。Solve collect 先按当前 `GridSpatialIndex` 找外部 blocker；如果 blocker body 在同 tick 已有同 request 的 resolved movement reduction，且它会离开当前目标格、自己的目标格也会被同批 co-moving body 腾出或为空，则该 blocker 被视为当前聚合批次的一部分，而不是静态障碍。这个判断允许 SnakeLink scope 内同方向共同移动时互相腾格，但仍只读当前 tick reduction，不写 `GridPosition`，不改变 Plan Arbitration / Commit 的最终 authority 边界。Commit 成功写入 `GridPosition` 后只标记 GridSpatialIndex dirty，新 blocker 快照由下一次授权的 GridSpatialIndexBuildSystem 发布。传递 push 仍必须通过 `BlockedByPushable -> ready tick PushRequest` 链逐 tick 重新读取当前事实，避免未提交位移造成同格重叠。
 
-Solve 若发现 body 只有旧 tick reduction、当前 tick 没有可解 reduction，会移除旧 `BehaviorMovementReduction` 和 `BehaviorMovementReductionSource` buffer，让该 body 退出后续 tick 的 solve 热查询。这个清理解决长时间运行时历史 movement body 持续参与 `BehaviorMovementSolveSystem` 扫描的问题，尤其避免蛇腱 cohesive movement 一次性增加多个 moving body 后放大旧中间态成本。
+Solve 若发现 body 只有旧 tick reduction、当前 tick 没有可解 reduction，会移除旧 `BehaviorMovementReduction` 和 `BehaviorMovementReductionSource` buffer，让该 body 退出后续 tick 的 solve 热查询。这个清理解决长时间运行时历史 movement body 持续参与 `BehaviorMovementSolveSystem` 扫描的问题，避免连续 Push / 跟随传播后放大旧中间态成本。
 
 Plan build：
 
@@ -224,7 +230,7 @@ Decide：BehaviorMovementPlanDraftJob 生成 moved member effect draft，不写 
 Apply：通过 BehaviorMovementGridPlanWriter 写 BehaviorConsequencePlan、BehaviorGridDisplacementEffect、BehaviorPlanConflictKey、BehaviorConsequencePlanSource 和 Trace
 ```
 
-`BehaviorMovementPlanDraftJob` 是 `[BurstCompile] IJob`，只消费 outcome、member snapshot、source count 和 request id snapshot；真实 plan / effect / source buffer 仍由 apply 阶段通过 `BehaviorMovementGridPlanWriter` 写入。Plan build 不提前把非代表 source request 标记 Succeeded；source request 的最终 terminal 由 Plan Arbitration rejected 或 Commit success / failed 传播。draft builder 会先完整校验 member grid snapshot，再生成 effects，避免半成品 draft。当前 plan build 以 body 上的 `BehaviorMovementPlanBuildGenerated` 做本 tick 幂等；当 RopeConstraint 让同一个 request 对多个 body 产生 CanMove outcome 时，后续 body 的 displacement effect 会追加到该 request 当前 tick 已有的 GridDisplacement proposed plan，而不是创建 private plan 或第二条 commit path。
+`BehaviorMovementPlanDraftJob` 是 `[BurstCompile] IJob`，只消费 outcome、member snapshot、source count 和 request id snapshot；真实 plan / effect / source buffer 仍由 apply 阶段通过 `BehaviorMovementGridPlanWriter` 写入。Plan build 不提前把非代表 source request 标记 Succeeded；source request 的最终 terminal 由 Plan Arbitration rejected 或 Commit success / failed 传播。draft builder 会先完整校验 member grid snapshot，再生成 effects，避免半成品 draft。当前 plan build 以 body 上的 `BehaviorMovementPlanBuildGenerated` 做本 tick 幂等；当 RopeConstraint 或 SnakeLink 让同一个 request 对多个 movement body 产生 CanMove outcome 时，后续 body 的 displacement effect 会追加到该 request 当前 tick 已有的 GridDisplacement proposed plan，而不是创建 private plan 或第二条 commit path。若多个 effect 在同一 plan 内声明同一 `OccupyGridCell`，Plan Arbitration 会按 conflict key 自冲突拒绝该 plan，防止同格重叠进入 Commit。
 
 Blocked-by-pushable handler：
 
@@ -309,6 +315,8 @@ BehaviorMovePushBlockedByPushableSystem
 PushRequestCreated
 ```
 
+Snake Tendon Follow 同样不能为了区分 Move / Push 直接引用 `BehaviorMovePushRequestTypes`；它只读取 `BehaviorMovementContributionLinkMode`、moving Body 的 `BodyMember` 快照和已落地的 `GraphEdge + SnakeTendonEdgeTag`。MovePush producer 当前把 Move / Push contribution 都标记为 `DrivesLinkedMovement`，表示该 Body movement 可驱动 linked movement relation。普通 PushBox 没有 SnakeLink relation 时只按普通 movement 处理；Push / Move 命中 SnakeLink connected component 中任一 Body 时，Snake Tendon Follow 为同 component 的其他 Body 追加同 request / 同方向 contribution。若该 movement 会破坏任一触达 SnakeLink edge 最终距离 1，Snake Tendon Follow 会 terminal 相关 request，Reducer 不再消费这些 terminal source contribution。
+
 Movement 语义查询边界：
 
 ```text
@@ -339,7 +347,7 @@ Movement Solve 当前通过 MovementCapabilityQuery 读取 `Movement.Pushable` �
 当前 contribution / reduction / source buffer 是 current tick transient，中间态在 Reducer / Solve 阶段清理；若后续需要跨 tick 回放，应从 Trace 或专门诊断存储读取，而不是依赖这些 buffer 长期存在。
 neutralized / unresolved 已追加 request-owned Trace；terminal detail 仍保留最终状态短文本。
 BlockedByPushable 仍采用分 tick PushRequest 链，不实现 AtomicPushChain 或 PushBackfill。
-同 tick co-moving body 让位只适用于已被 Movement Reducer 聚合成同 request、resolved reduction 的 body，且该 body 会离开被检查的格子、后续目标链路可清。它用于 RopeConstraint 同方向联动，也用于 Snake Tendon Follow 转弯进入 leader 旧格；不同 request、未 resolved、停留在目标格或目标链路不可清的 blocker 仍按 blocker / pushable / obstacle 语义处理。
+同 tick co-moving body 让位只适用于已被 Movement Reducer 聚合成同 request、resolved reduction 的 body，且该 body 会离开被检查的格子、后续目标链路可清。它用于 RopeConstraint 同方向联动，也用于 SnakeLink connected component 的同方向平移；不同 request、未 resolved、停留在目标格或目标链路不可清的 blocker 仍按 blocker / pushable / obstacle 语义处理。
 ```
 
 ## 下一步
@@ -392,6 +400,8 @@ MovementSolveDecider_ClearsReusedPushableOutput
 MovementSolveSystem_RemovesStaleReductionBuffersWhenBodyHasNoCurrentTickReduction
 BehaviorMovementPlanDraftBuilder_CreatesEffectsAndSourcesWithoutWritingEcs
 BehaviorMovementPlanDraftBuilder_MissingMemberGridPositionFailsWithoutEffects
+BehaviorConsequencePlan_ArbitrationDeciderRejectsSamePlanDuplicateTargetCell
+BehaviorConsequencePlan_SamePlanDuplicateTargetCellRejectsRequest
 BehaviorSnakeTendonFollowTests
 MovementAndDerivedIndexHotPathSystemsCacheStableEntityQueries
 MovePushDownstreamReusesCurrentUpdateDedupeCandidates

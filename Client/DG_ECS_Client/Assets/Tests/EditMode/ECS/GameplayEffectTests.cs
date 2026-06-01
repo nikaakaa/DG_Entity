@@ -204,7 +204,6 @@ public sealed class GameplayEffectTests
     public void PortGameplayEffectApply_GrantsOwnedPortTag()
     {
         var target = entityManager.CreateEntity();
-        PortEffectSpecRegistration.Register();
         CreateApplyRequest(GameplayPortEffectSpecIds.Right, target);
         SetTick(10, TickPipelineFlags.ActiveGameplay);
 
@@ -227,6 +226,17 @@ public sealed class GameplayEffectTests
         Assert.That(GeneratedCatalogText(), Does.Not.Contain("targetEntity"));
         Assert.That(GeneratedCatalogText(), Does.Not.Contain("blocker"));
         Assert.That(GeneratedCatalogText(), Does.Not.Contain("winner"));
+    }
+
+    [Test]
+    public void GeneratedGameplayEffectProvider_ResolvesRelationMarkerSpecs()
+    {
+        AssertGeneratedSpec(RigidBodyRelationEffectSpecIds.BodySourceRigid, RigidBodyRelationTagIds.BodySourceRigid);
+        AssertGeneratedSpec(GameplayPortEffectSpecIds.Right, GameplayPortTagIds.Right);
+        AssertGeneratedSpec(GameplayPortEffectSpecIds.Down, GameplayPortTagIds.Down);
+        AssertGeneratedSpec(GameplayPortEffectSpecIds.Left, GameplayPortTagIds.Left);
+        AssertGeneratedSpec(GameplayPortEffectSpecIds.Up, GameplayPortTagIds.Up);
+        AssertGeneratedSpec(HealthBodyRelationEffectSpecIds.BodySourceHealth, HealthBodyRelationTagIds.BodySourceHealth);
     }
 
     [Test]
@@ -279,7 +289,6 @@ public sealed class GameplayEffectTests
     public void PortGameplayEffectApply_DoesNotCreateRelationBodyOrBehaviorFacts()
     {
         var target = entityManager.CreateEntity();
-        PortEffectSpecRegistration.Register();
         CreateApplyRequest(GameplayPortEffectSpecIds.Right, target);
         SetTick(10, TickPipelineFlags.ActiveGameplay);
 
@@ -296,7 +305,6 @@ public sealed class GameplayEffectTests
     public void PortGameplayEffectApply_WaitsWithoutActiveGameplay()
     {
         var target = entityManager.CreateEntity();
-        PortEffectSpecRegistration.Register();
         CreateApplyRequest(GameplayPortEffectSpecIds.Left, target);
         SetTick(10, TickPipelineFlags.Cleanup);
 
@@ -527,6 +535,19 @@ public sealed class GameplayEffectTests
             Op = op,
             Value = value
         };
+    }
+
+    private static void AssertGeneratedSpec(GameplayEffectSpecId specId, GameplayTagId tag)
+    {
+        GameplayEffectStaticSpecRegistry.Clear();
+
+        Assert.That(GameplayEffectSpecProvider.TryGet(specId, out var spec), Is.True);
+        Assert.That(spec.Id.Value, Is.EqualTo(specId.Value));
+        Assert.That(spec.DurationTicks, Is.EqualTo(0));
+        Assert.That(spec.GrantedTags, Is.Not.Null);
+        Assert.That(spec.GrantedTags.Length, Is.EqualTo(1));
+        Assert.That(spec.GrantedTags[0].Value, Is.EqualTo(tag.Value));
+        Assert.That(spec.Modifiers, Is.Null);
     }
 
     private Entity CreateApplyRequest(

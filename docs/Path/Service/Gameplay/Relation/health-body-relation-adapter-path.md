@@ -22,6 +22,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayBodyRelationAdapterTests.
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：adapter 只把 Gameplay State View 翻译为 approved Relation Protocol input，不拥有权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：adapter 只读 GE rebuild 后的 `OwnedGameplayTag` 派生视图。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：adapter 通过 `GameplayTagViewQuery` 做精确 tag 查询。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：adapter 通过 `GameplaySemanticQuery` 读取 `BodySource.Health`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：adapter 通过 `RelationCrud.GrantBodySource<HealthBodyScopeTag>` / `ReleaseBodySource<HealthBodyScopeTag>` 提交输入。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Health Body lifecycle 仍是最终 `Body<HealthBodyScopeTag>` 的 materialize 路径。
 
@@ -37,7 +38,7 @@ HealthBodyRelationTagIds.BodySourceHealth
 HealthBodyRelationEffectSpecIds.BodySourceHealth
 ```
 
-`HealthBodyRelationEffectSpecRegistration.Register()` 注册无限 duration 的普通 GE spec，只授予 `BodySource.Health` tag，不写 Relation / Body / Grid / Behavior 事实。
+`BodySource.Health` 生产 GE spec 已进入 generated catalog。`HealthBodyRelationEffectSpecRegistration.Register()` 仅保留在 `Relation/HealthBody/Migration` 作为旧测试 / 迁移兼容入口，注册无限 duration 的普通 GE spec，只授予 `BodySource.Health` tag，不写 Relation / Body / Grid / Behavior 事实。
 
 ## 当前流程
 

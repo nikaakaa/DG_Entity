@@ -21,6 +21,7 @@ public struct BehaviorSnakeTendonFollowContributionInput
     public Entity SubjectBody;
     public BehaviorRequestId RequestId;
     public Entity RequestEntity;
+    public BehaviorMovementContributionLinkMode LinkMode;
     public int2 Direction;
     public uint Tick;
     public int Priority;
@@ -37,11 +38,17 @@ public struct BehaviorSnakeTendonFollowEndpointSnapshot
     public byte CanTranslate;
 }
 
+public struct BehaviorSnakeTendonFollowBodyMemberSnapshot
+{
+    public Entity Body;
+    public Entity Member;
+}
+
 public struct BehaviorSnakeTendonFollowEdgeSnapshot
 {
     public Entity Edge;
-    public Entity Leader;
-    public Entity Follower;
+    public Entity EndpointA;
+    public Entity EndpointB;
 }
 
 public struct BehaviorSnakeTendonFollowCorrectionOutput
@@ -49,6 +56,7 @@ public struct BehaviorSnakeTendonFollowCorrectionOutput
     public Entity SubjectBody;
     public BehaviorRequestId RequestId;
     public Entity RequestEntity;
+    public BehaviorMovementContributionLinkMode LinkMode;
     public int2 Direction;
     public uint Tick;
     public int Priority;

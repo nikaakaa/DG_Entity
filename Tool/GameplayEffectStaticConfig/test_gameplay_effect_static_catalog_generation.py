@@ -13,6 +13,8 @@ SCRIPT = Path(__file__).resolve().parent / "generate_gameplay_effect_static_cata
 BASE_REGISTRY = [
     {"id": "可被绳子拉动", "kind": "GameplayEffect", "numericId": 430001, "owner": "RopeConstraint", "displayName": "可被绳子拉动", "desc": ""},
     {"id": "Ropeable", "kind": "GameplayTag", "numericId": 431003, "owner": "RopeConstraint", "displayName": "Ropeable", "desc": ""},
+    {"id": "BodySource.Rigid效果", "kind": "GameplayEffect", "numericId": 421001, "owner": "RigidBodyRelation", "displayName": "BodySource.Rigid效果", "desc": ""},
+    {"id": "BodySource.Rigid", "kind": "GameplayTag", "numericId": 411001, "owner": "RigidBodyRelation", "displayName": "BodySource.Rigid", "desc": ""},
     {"id": "GE示例权重", "kind": "GameplayModifierChannel", "numericId": 430101, "owner": "GameplayEffect", "displayName": "GE示例权重", "desc": ""},
     {"id": "无GE堆叠策略", "kind": "GameplayEffectStackPolicy", "numericId": 0, "owner": "GameplayEffect", "displayName": "无GE堆叠策略", "desc": ""},
     {"id": "无GE刷新策略", "kind": "GameplayEffectRefreshPolicy", "numericId": 0, "owner": "GameplayEffect", "displayName": "无GE刷新策略", "desc": ""},
@@ -34,7 +36,16 @@ BASE_DEFINITIONS = [
         "refreshPolicyId": "无GE刷新策略",
         "enabled": True,
         "desc": "",
-    }
+    },
+    {
+        "effectId": "BodySource.Rigid效果",
+        "durationTicks": 0,
+        "priority": 0,
+        "stackPolicyId": "无GE堆叠策略",
+        "refreshPolicyId": "无GE刷新策略",
+        "enabled": True,
+        "desc": "",
+    },
 ]
 
 BASE_TAGS = [
@@ -43,7 +54,13 @@ BASE_TAGS = [
         "tagId": "Ropeable",
         "enabled": True,
         "desc": "",
-    }
+    },
+    {
+        "effectId": "BodySource.Rigid效果",
+        "tagId": "BodySource.Rigid",
+        "enabled": True,
+        "desc": "",
+    },
 ]
 
 BASE_MODIFIERS = [
@@ -180,8 +197,10 @@ def main() -> None:
     output = run_case_and_read_output()
     expected_patterns = [
         r"SpecId = new GameplayEffectSpecId \{ Value = 430001UL \}",
+        r"SpecId = new GameplayEffectSpecId \{ Value = 421001UL \}",
         r"DurationTicks = 0U",
         r"return new GameplayTagId \{ Value = 431003UL \}",
+        r"return new GameplayTagId \{ Value = 411001UL \}",
         r"BindingId = new GameplayEffectTriggerBindingId \{ Value = 430201UL \}",
         r"DefinitionId = new BehaviorDefinitionId \{ Value = 3001UL \}",
     ]

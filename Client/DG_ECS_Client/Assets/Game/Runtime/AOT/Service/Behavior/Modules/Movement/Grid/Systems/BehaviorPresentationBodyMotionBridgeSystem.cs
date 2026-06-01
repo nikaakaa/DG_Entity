@@ -1,11 +1,15 @@
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
+using UnityEngine;
 
 [UpdateInGroup(typeof(TickEndSystemGroup))]
 [UpdateAfter(typeof(PresentationMaterializationSystem))]
 public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
 {
+    private const string LogPrefix = "[DEBUG-body-motion-bridge]";
+    private static readonly bool EnableVerboseLogs = true;
+
     protected override void OnCreate()
     {
         RequireForUpdate<TickPipelineEvent>();
@@ -20,6 +24,10 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
 
         var tickEvent = SystemAPI.GetSingleton<TickPipelineEvent>();
         var tick = ReadSimulationTick();
+        Log("update tick=" + tick
+            + " flags=" + tickEvent.Flags
+            + " commit=" + ((tickEvent.Flags & TickPipelineFlags.Commit) != 0 ? 1 : 0)
+            + " behaviorVm=" + ((tickEvent.Flags & TickPipelineFlags.BehaviorVm) != 0 ? 1 : 0));
 
         if ((tickEvent.Flags & TickPipelineFlags.Commit) != 0)
         {
@@ -39,11 +47,17 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
             typeof(BehaviorConsequencePlan),
             typeof(BehaviorGridDisplacementEffect));
         using var requests = query.ToEntityArray(Allocator.Temp);
+        Log("commit scan tick=" + tick + " requests=" + requests.Length);
 
         for (var i = 0; i < requests.Length; i++)
         {
             var requestEntity = requests[i];
             var applied = EntityManager.GetComponentData<BehaviorCommitApplied>(requestEntity);
+
+            Log("commit request[" + i + "] request=" + FormatEntity(requestEntity)
+                + " plan=" + FormatPlanId(applied.PlanId)
+                + " appliedTick=" + applied.Tick
+                + " bridgeAlreadyEmitted=" + (HasBridgeEmitted(requestEntity, tick, applied.PlanId, Entity.Null, PresentationBodyMotionKind.Translate) ? 1 : 0));
 
             if (applied.Tick != tick
                 || HasBridgeEmitted(requestEntity, tick, applied.PlanId, Entity.Null, PresentationBodyMotionKind.Translate))
@@ -51,12 +65,21 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
                 continue;
             }
 
-            if (!TryGetAppliedPlan(requestEntity, applied.PlanId, tick, out var plan)
-                || !TryCreateTranslateCue(requestEntity, applied.PlanId, plan, config, tick))
+            if (!TryGetAppliedPlan(requestEntity, applied.PlanId, tick, out var plan))
             {
+                Log("commit request skipped reason=missing-applied-plan request=" + FormatEntity(requestEntity));
                 continue;
             }
 
+            if (!TryCreateTranslateCue(requestEntity, applied.PlanId, plan, config, tick))
+            {
+                Log("commit request skipped reason=no-translate-cue request=" + FormatEntity(requestEntity)
+                    + " plan=" + FormatPlanId(applied.PlanId));
+                continue;
+            }
+
+            Log("commit request emitted request=" + FormatEntity(requestEntity)
+                + " plan=" + FormatPlanId(applied.PlanId));
             SetBridgeEmitted(requestEntity, tick, applied.PlanId, Entity.Null, PresentationBodyMotionKind.Translate);
         }
     }
@@ -70,6 +93,9 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
     {
         var effects = EntityManager.GetBuffer<BehaviorGridDisplacementEffect>(requestEntity);
         var selectedEffects = new NativeList<BehaviorGridDisplacementEffect>(Allocator.Temp);
+        Log("translate collect request=" + FormatEntity(requestEntity)
+            + " plan=" + FormatPlanId(planId)
+            + " effects=" + effects.Length);
 
         for (var i = 0; i < effects.Length; i++)
         {
@@ -77,28 +103,43 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
 
             if (!AreSamePlan(effect.PlanId, planId))
             {
+                Log("translate skip effect[" + i + "] reason=plan-mismatch request=" + FormatEntity(requestEntity)
+                    + " target=" + FormatEntity(effect.Target)
+                    + " effectPlan=" + FormatPlanId(effect.PlanId));
                 continue;
             }
 
             if (!EntityLifecycle.CanUse(EntityManager, effect.Target)
                 || !EntityManager.HasComponent<BehaviorPresentationNodeView>(effect.Target))
             {
+                Log("translate reject effect[" + i + "] reason=missing-presentation target=" + FormatEntity(effect.Target)
+                    + " from=" + FormatInt2(effect.FromCell)
+                    + " to=" + FormatInt2(effect.ToCell));
                 selectedEffects.Dispose();
                 return false;
             }
 
+            Log("translate accept effect[" + i + "] target=" + FormatEntity(effect.Target)
+                + " from=" + FormatInt2(effect.FromCell)
+                + " to=" + FormatInt2(effect.ToCell)
+                + " direction=" + FormatInt2(effect.ToCell - effect.FromCell));
             selectedEffects.Add(effect);
 
         }
 
         if (selectedEffects.Length == 0)
         {
+            Log("translate collect empty request=" + FormatEntity(requestEntity)
+                + " plan=" + FormatPlanId(planId));
             selectedEffects.Dispose();
             return false;
         }
 
         using var emittedDirections = new NativeList<int2>(Allocator.Temp);
         var emittedAny = false;
+        Log("translate split request=" + FormatEntity(requestEntity)
+            + " plan=" + FormatPlanId(planId)
+            + " selected=" + selectedEffects.Length);
 
         for (var i = 0; i < selectedEffects.Length; i++)
         {
@@ -110,6 +151,9 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
             }
 
             emittedDirections.Add(direction);
+            Log("translate direction group request=" + FormatEntity(requestEntity)
+                + " plan=" + FormatPlanId(planId)
+                + " direction=" + FormatInt2(direction));
             emittedAny |= TryCreateTranslateCueForDirection(requestEntity, planId, plan, config, tick, selectedEffects.AsArray(), direction);
         }
 
@@ -129,6 +173,7 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
         var first = true;
         var fromOrigin = int2.zero;
         var toOrigin = int2.zero;
+        var memberCount = 0;
 
         for (var i = 0; i < selectedEffects.Length; i++)
         {
@@ -144,16 +189,21 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
                 fromOrigin = effect.FromCell;
                 toOrigin = effect.ToCell;
                 first = false;
+                memberCount = 1;
             }
             else
             {
                 fromOrigin = math.min(fromOrigin, effect.FromCell);
                 toOrigin = math.min(toOrigin, effect.ToCell);
+                memberCount++;
             }
         }
 
         if (first)
         {
+            Log("translate direction empty request=" + FormatEntity(requestEntity)
+                + " plan=" + FormatPlanId(planId)
+                + " direction=" + FormatInt2(direction));
             return false;
         }
 
@@ -196,6 +246,17 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
             });
         }
 
+        Log("translate cue created cue=" + FormatEntity(cueEntity)
+            + " request=" + FormatEntity(requestEntity)
+            + " plan=" + FormatPlanId(planId)
+            + " direction=" + FormatInt2(direction)
+            + " members=" + members.Length
+            + " countedMembers=" + memberCount
+            + " fromOrigin=" + FormatInt2(fromOrigin)
+            + " toOrigin=" + FormatInt2(toOrigin)
+            + " startTick=" + startTick
+            + " endTick=" + endTick);
+
         return true;
     }
 
@@ -203,11 +264,17 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
     {
         using var query = EntityManager.CreateEntityQuery(typeof(BehaviorMovementSolveOutcome));
         using var bodies = query.ToEntityArray(Allocator.Temp);
+        Log("rebound scan tick=" + tick + " bodies=" + bodies.Length);
 
         for (var i = 0; i < bodies.Length; i++)
         {
             var body = bodies[i];
             var outcome = EntityManager.GetComponentData<BehaviorMovementSolveOutcome>(body);
+            Log("rebound body[" + i + "] body=" + FormatEntity(body)
+                + " request=" + FormatEntity(outcome.RepresentativeRequestEntity)
+                + " status=" + outcome.Status
+                + " direction=" + FormatInt2(outcome.Direction)
+                + " tick=" + outcome.Tick);
 
             if (outcome.Tick != tick
                 || !IsReboundStatus(outcome.Status)
@@ -233,6 +300,7 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
     {
         if (!EntityManager.HasBuffer<BodyMember>(body))
         {
+            Log("rebound skip body=" + FormatEntity(body) + " reason=no-body-member-buffer");
             return false;
         }
 
@@ -241,6 +309,7 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
 
         if (bodyMembers.Length == 0)
         {
+            Log("rebound skip body=" + FormatEntity(body) + " reason=empty-body-member-buffer");
             selectedMembers.Dispose();
             return false;
         }
@@ -256,6 +325,8 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
                 || !EntityManager.HasComponent<GridPosition>(source)
                 || !EntityManager.HasComponent<BehaviorPresentationNodeView>(source))
             {
+                Log("rebound reject source=" + FormatEntity(source)
+                    + " reason=missing-source-or-presentation");
                 selectedMembers.Dispose();
                 return false;
             }
@@ -294,6 +365,14 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
                 ToCell = cell
             });
         }
+
+        Log("rebound cue created cue=" + FormatEntity(cueEntity)
+            + " body=" + FormatEntity(body)
+            + " members=" + members.Length
+            + " origin=" + FormatInt2(origin)
+            + " direction=" + FormatInt2(outcome.Direction)
+            + " startTick=" + tick
+            + " endTick=" + (tick + math.max(1u, config.ReboundDurationTicks)));
 
         selectedMembers.Dispose();
         return true;
@@ -409,5 +488,28 @@ public partial class BehaviorPresentationBodyMotionBridgeSystem : SystemBase
         }
 
         return false;
+    }
+
+    private static string FormatEntity(Entity entity)
+    {
+        return entity == Entity.Null ? "Entity.Null" : entity.Index + ":" + entity.Version;
+    }
+
+    private static string FormatInt2(int2 value)
+    {
+        return "(" + value.x + "," + value.y + ")";
+    }
+
+    private static string FormatPlanId(BehaviorConsequencePlanId planId)
+    {
+        return planId.RequestId.RuntimeId.Value + ":" + planId.RequestId.LocalSequence + "/" + planId.LocalSequence;
+    }
+
+    private static void Log(string message)
+    {
+        if (EnableVerboseLogs)
+        {
+            Debug.Log(LogPrefix + " " + message);
+        }
     }
 }

@@ -144,8 +144,8 @@ RelationCrud.CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(defi
 ```
 
 ```text
-RelationCrud.CreateEdge(leader, follower).WithEdgeTag<SnakeTendonEdgeTag>()
--> 创建 GraphCreateRequest(leader, follower)
+RelationCrud.CreateEdge(endpointA, endpointB).WithEdgeTag<SnakeTendonEdgeTag>()
+-> 创建 GraphCreateRequest(endpointA, endpointB)
 -> request entity 上携带 SnakeTendonEdgeTag
 -> 不写 GraphEdge / SnakeTendonEdgeTag authority
 -> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge，并复制 snake tendon tag

@@ -52,8 +52,6 @@ public sealed class GameplayBodyRelationAdapterTests
         healthGraphDirtySystem = world.CreateSystemManaged<HealthBodyGraphDirtySystem>();
         healthLifecycleSystem = world.CreateSystemManaged<HealthBodyLifecycleSystem>();
         GameplayEffectStaticSpecRegistry.Clear();
-        RigidBodyRelationEffectSpecRegistration.Register();
-        HealthBodyRelationEffectSpecRegistration.Register();
     }
 
     [TearDown]

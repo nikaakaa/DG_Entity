@@ -25,6 +25,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayEffectTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\ecs-assembly-reference-path.md：Gameplay Tag 组件和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：共享 tag 抽象位于 `Service/Gameplay/Tag`，不放入 GE core lifecycle 或具体 Relation adapter。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Owned tag 是 Gameplay State View，只能被 approved adapter / query 读取后翻译成已批准输入。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：GameplaySemanticQuery 复用精确 `OwnedGameplayTag` 查询规则作为公开语义读取入口。
 
 ## 被谁依赖
 
@@ -32,6 +33,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayEffectTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：RigidBody adapter 读取 `OwnedGameplayTag` 中的 `BodySource.Rigid` 与 `Port.*` marker。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：HealthBody adapter 读取 `OwnedGameplayTag` 中的 `BodySource.Health` marker。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 依赖本路径确认 Owned tag 是只读派生视图，不是 authority source。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Contract Surface 依赖本路径说明共享 tag abstraction 与公开语义 query 的区别。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement semantic query 通过 `GameplayTagViewQuery` 读取 `Movement.TranslationLocked` 与 `Movement.Pushable`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 通过 Movement semantic query 间接读取 `Movement.Pushable`，不在业务系统里直接比较 GE spec id。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor inspection 只读 `OwnedGameplayTag` 展示 port 状态。

@@ -423,6 +423,25 @@ public sealed class BehaviorConsequencePlanTests
     }
 
     [Test]
+    public void BehaviorConsequencePlan_ArbitrationDeciderRejectsSamePlanDuplicateTargetCell()
+    {
+        using var inputs = new NativeList<BehaviorPlanArbitrationInput>(Allocator.Temp);
+        using var conflictKeys = new NativeList<BehaviorPlanArbitrationConflictKey>(Allocator.Temp);
+        var requestId = CreateRequestId(207);
+        var request = new Entity { Index = 207, Version = 1 };
+        var planId = AddArbitrationInput(inputs, request, requestId, priority: 1, stableSortKey: 1);
+        AddArbitrationKey(conflictKeys, 0, planId, BehaviorMovementGridPlanStaticIds.OccupyGridCellKey, Entity.Null, new int2(4, 3));
+        AddArbitrationKey(conflictKeys, 0, planId, BehaviorMovementGridPlanStaticIds.OccupyGridCellKey, Entity.Null, new int2(4, 3));
+
+        using var decisions = BehaviorPlanArbitrationDecider.Decide(inputs.AsArray(), conflictKeys.AsArray(), Allocator.Temp);
+
+        Assert.That(decisions.Length, Is.EqualTo(1));
+        Assert.That(decisions[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
+        Assert.That(decisions[0].Detail.ConflictKind, Is.EqualTo(BehaviorPlanConflictKind.TargetCell));
+        Assert.That(decisions[0].Detail.ConflictingCell, Is.EqualTo(new int2(4, 3)));
+    }
+
+    [Test]
     public void BehaviorConsequencePlan_ArbitrationKeysUseFactAndEffectIds()
     {
         using var inputs = new NativeList<BehaviorPlanArbitrationInput>(Allocator.Temp);
@@ -591,6 +610,28 @@ public sealed class BehaviorConsequencePlanTests
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(first)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Accepted));
         Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(second)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(second).Detail.ToString(), Is.EqualTo("PlanConflict:Cell:1,0"));
+    }
+
+    [Test]
+    public void BehaviorConsequencePlan_SamePlanDuplicateTargetCellRejectsRequest()
+    {
+        var firstTarget = CreateGridEntity(new int2(0, 0), stableId: 1);
+        var secondTarget = CreateGridEntity(new int2(0, 1), stableId: 2);
+        var requestId = CreateRequestId(42);
+        var request = CreateRequest(requestId, priority: 1);
+        var planId = AddPlan(request, requestId, BehaviorConsequencePlanStatus.Proposed, priority: 1, stableSortKey: 1);
+        AddEffect(request, planId, firstTarget, new int2(0, 0), new int2(1, 0));
+        AddEffect(request, planId, secondTarget, new int2(0, 1), new int2(1, 0));
+        entityManager.AddComponentData(request, new BehaviorConsequencePlanGenerated { Tick = 10 });
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        arbitrationSystem.Update();
+
+        Assert.That(entityManager.GetBuffer<BehaviorConsequencePlan>(request)[0].Status, Is.EqualTo(BehaviorConsequencePlanStatus.Rejected));
+        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Rejected));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.PlanRejected));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo("PlanConflict:Cell:1,0"));
     }
 
     [Test]

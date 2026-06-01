@@ -28,11 +28,16 @@ GameplayCue bridge
 ## 当前代码路径
 
 ```text
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Components/GameplayEffectComponents.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectApplySystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectLifecycleSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectViewRebuildSystem.cs
-Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/GameplayEffectTriggerAdapterSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/RuntimeData/GameplayEffectRuntimeData.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Spec/GameplayEffectSpecProvider.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Spec/GameplayEffectGeneratedSpecProvider.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/StaticConfig/Generated/GameplayEffectGeneratedStaticCatalog.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/Core/GameplayEffectApplySystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/Core/GameplayEffectLifecycleSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Systems/Core/GameplayEffectViewRebuildSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Effect/Trigger/Systems/GameplayEffectTriggerAdapterSystem.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Systems/GameplaySystemGroups.cs
+Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Gameplay/Systems/GameplayRelationUpdateSystemGroup.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Systems/BehaviorServiceSystemGroups.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Runtime/Program/Systems/BehaviorProgramRuntimeAdvanceSystem.cs
 Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Pipeline/Request/Core/Systems/BehaviorRequestReadyTickGateSystem.cs
@@ -70,6 +75,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GameplayPipelineContractTests.cs
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 依赖本契约确认 GE 是 Gameplay State / State View，不是 Behavior 入口、Relation writer 或 Presentation view。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Contract Surface 依赖本契约确认公开入口只映射到 Request、State View、Adapter / Bridge 和 Rule Module 输入。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Runtime 依赖本契约确认 request / gate / resolve / result 阶段，以及 GE / adapter 不属于 runtime 私有事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Behavior Consequence Plan 依赖本契约确认 Rule Producer / Plan / Arbitration 只能写 plan、effect、conflict key、terminal 和 Trace，不写权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 依赖本契约确认自己是 Rule Module，不是独立 Motion 层或通用 GE / Attribute / Tag aggregator。

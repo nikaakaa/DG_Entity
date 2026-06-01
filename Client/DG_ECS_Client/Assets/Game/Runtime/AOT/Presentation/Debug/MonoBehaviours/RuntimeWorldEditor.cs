@@ -134,12 +134,9 @@ public struct RuntimeWorldEditorRopeInspection
 public struct RuntimeWorldEditorSnakeTendonInspection
 {
     public Entity Selected;
-    public int OutgoingCount;
-    public int IncomingCount;
-    public Entity FirstOutgoingEdge;
-    public Entity FirstIncomingEdge;
-    public Entity FirstFollower;
-    public Entity FirstLeader;
+    public int LinkCount;
+    public Entity FirstEdge;
+    public Entity FirstNeighbor;
 }
 
 public struct RuntimeWorldEditorMovePushRequestSnapshot
@@ -196,6 +193,7 @@ public sealed class RuntimeWorldEditorLayoutDocument
     public string Name = "";
     public List<RuntimeWorldEditorLayoutEntry> Entries = new List<RuntimeWorldEditorLayoutEntry>();
     public List<RuntimeWorldEditorLayoutRopeRelationEntry> RopeRelations = new List<RuntimeWorldEditorLayoutRopeRelationEntry>();
+    public List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry> SnakeTendonRelations = new List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry>();
 }
 
 [Serializable]
@@ -242,6 +240,20 @@ public sealed class RuntimeWorldEditorLayoutRopeRelationEntry
     public int BOffsetX;
     public int BOffsetY;
     public ulong DefinitionId;
+}
+
+[Serializable]
+public sealed class RuntimeWorldEditorLayoutSnakeTendonRelationEntry
+{
+    public int AOffsetX;
+    public int AOffsetY;
+    public int BOffsetX;
+    public int BOffsetY;
+
+    public int LeaderOffsetX;
+    public int LeaderOffsetY;
+    public int FollowerOffsetX;
+    public int FollowerOffsetY;
 }
 
 public sealed class RuntimeWorldEditorSelectionSet
@@ -377,7 +389,7 @@ public sealed class RuntimeWorldEditorState
     public int2 HoverCell;
     public Entity SelectedEntity = Entity.Null;
     public Entity DraggingEntity = Entity.Null;
-    public Entity PendingSnakeTendonLeader = Entity.Null;
+    public Entity PendingSnakeTendonEndpoint = Entity.Null;
     public bool IsDraggingEntity;
     public int2 DragStartCell;
     public RuntimeWorldEditorBoxSelection BoxSelection;
@@ -390,7 +402,7 @@ public sealed class RuntimeWorldEditorState
     {
         CurrentSlot = slot;
         LastResult = "tool: " + slot;
-        PendingSnakeTendonLeader = Entity.Null;
+        PendingSnakeTendonEndpoint = Entity.Null;
 
         if (RuntimeWorldEditorUtility.IsBuildSlot(slot))
         {
@@ -457,7 +469,7 @@ public sealed class RuntimeWorldEditorState
         BoxSelection.IsDragging = false;
         IsDraggingEntity = false;
         DraggingEntity = Entity.Null;
-        PendingSnakeTendonLeader = Entity.Null;
+        PendingSnakeTendonEndpoint = Entity.Null;
         ToolState = Selection.Count > 0 ? RuntimeWorldEditorToolState.SelectionPreview : RuntimeWorldEditorToolState.SingleCellTool;
     }
 
@@ -632,20 +644,6 @@ public static class RuntimeWorldEditorUtility
 
         list.Sort((left, right) => left.Value.CompareTo(right.Value));
         return list;
-    }
-
-    private static bool TryEnsurePortSpecRegistered(GameplayEffectSpecId specId)
-    {
-        if (specId.Value == GameplayPortEffectSpecIds.Right.Value
-            || specId.Value == GameplayPortEffectSpecIds.Down.Value
-            || specId.Value == GameplayPortEffectSpecIds.Left.Value
-            || specId.Value == GameplayPortEffectSpecIds.Up.Value)
-        {
-            PortEffectSpecRegistration.Register();
-            return true;
-        }
-
-        return false;
     }
 
     public static int SelectRectangle(EntityManager entityManager, RuntimeWorldEditorSelectionSet selection, int2 a, int2 b, bool append)
@@ -879,12 +877,11 @@ public static class RuntimeWorldEditorUtility
     {
         if (!TryGetPortSpec(direction, out var specId))
         {
-            GameplayPortDiagnostics.Log("RWE apply skipped: unknown direction=" + direction
-                + " target=" + GameplayPortDiagnostics.Format(target));
+            GameplayEffectDiagnostics.Log("RWE apply skipped: unknown direction=" + direction
+                + " target=" + GameplayEffectDiagnostics.Format(target));
             return Entity.Null;
         }
 
-        PortEffectSpecRegistration.Register();
         return ApplyGameplayEffect(entityManager, target, specId, direction.ToString());
     }
 
@@ -911,7 +908,7 @@ public static class RuntimeWorldEditorUtility
     {
         if (!CanApplyPortGameplayEffect(entityManager, target))
         {
-            GameplayPortDiagnostics.Log("RWE apply skipped: target=" + GameplayPortDiagnostics.Format(target)
+            GameplayEffectDiagnostics.Log("RWE apply skipped: target=" + GameplayEffectDiagnostics.Format(target)
                 + " label=" + label
                 + " exists=" + (target != Entity.Null && entityManager.Exists(target))
                 + " usable=" + EntityLifecycle.CanUse(entityManager, target)
@@ -922,11 +919,11 @@ public static class RuntimeWorldEditorUtility
 
         var request = new GameplayEffectCommands(entityManager).Apply(specId, target, target, target);
         var tickRequest = CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
-        GameplayPortDiagnostics.Log("RWE apply request: request=" + GameplayPortDiagnostics.Format(request)
-            + " target=" + GameplayPortDiagnostics.Format(target)
+        GameplayEffectDiagnostics.Log("RWE apply request: request=" + GameplayEffectDiagnostics.Format(request)
+            + " target=" + GameplayEffectDiagnostics.Format(target)
             + " label=" + label
-            + " spec=" + GameplayPortDiagnostics.Format(specId)
-            + " tickRequest=" + GameplayPortDiagnostics.Format(tickRequest));
+            + " spec=" + GameplayEffectDiagnostics.Format(specId)
+            + " tickRequest=" + GameplayEffectDiagnostics.Format(tickRequest));
         return request;
     }
 
@@ -969,24 +966,24 @@ public static class RuntimeWorldEditorUtility
         return request;
     }
 
-    public static Entity CreateSnakeTendonEdgeRequest(EntityManager entityManager, Entity leader, Entity follower)
+    public static Entity CreateSnakeTendonEdgeRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
-        if (!CanCreateSnakeTendonEdgeRequest(entityManager, leader, follower))
+        if (!CanCreateSnakeTendonEdgeRequest(entityManager, endpointA, endpointB))
         {
-            SnakeTendonLog("create skipped leader=" + DescribeSnakeEndpoint(entityManager, leader)
-                + " follower=" + DescribeSnakeEndpoint(entityManager, follower)
-                + " reason=" + GetSnakeTendonCreateRejectReason(entityManager, leader, follower));
+            SnakeTendonLog("create skipped endpointA=" + DescribeSnakeEndpoint(entityManager, endpointA)
+                + " endpointB=" + DescribeSnakeEndpoint(entityManager, endpointB)
+                + " reason=" + GetSnakeTendonCreateRejectReason(entityManager, endpointA, endpointB));
             return Entity.Null;
         }
 
         var request = new RelationCrud(entityManager)
-            .CreateEdge(leader, follower)
+            .CreateEdge(endpointA, endpointB)
             .WithEdgeTag<SnakeTendonEdgeTag>()
             .Request;
         CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
         SnakeTendonLog("create request=" + FormatEntityForLog(request)
-            + " leader=" + DescribeSnakeEndpoint(entityManager, leader)
-            + " follower=" + DescribeSnakeEndpoint(entityManager, follower));
+            + " endpointA=" + DescribeSnakeEndpoint(entityManager, endpointA)
+            + " endpointB=" + DescribeSnakeEndpoint(entityManager, endpointB));
         return request;
     }
 
@@ -1007,77 +1004,75 @@ public static class RuntimeWorldEditorUtility
         CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
         SnakeTendonLog("delete request=" + FormatEntityForLog(request)
             + " edge=" + FormatEntityForLog(edge)
-            + " leader=" + DescribeSnakeEndpoint(entityManager, graphEdge.A)
-            + " follower=" + DescribeSnakeEndpoint(entityManager, graphEdge.B));
+            + " endpointA=" + DescribeSnakeEndpoint(entityManager, graphEdge.A)
+            + " endpointB=" + DescribeSnakeEndpoint(entityManager, graphEdge.B));
         return request;
     }
 
     public static Entity ClickSnakeTendonTool(EntityManager entityManager, RuntimeWorldEditorState state, Entity target)
     {
         SnakeTendonLog("click target=" + DescribeSnakeEndpoint(entityManager, target)
-            + " pending=" + DescribeSnakeEndpoint(entityManager, state.PendingSnakeTendonLeader));
+            + " pending=" + DescribeSnakeEndpoint(entityManager, state.PendingSnakeTendonEndpoint));
 
         if (!CanUseDebugGridFixture(entityManager, target))
         {
-            state.PendingSnakeTendonLeader = Entity.Null;
+            state.PendingSnakeTendonEndpoint = Entity.Null;
             state.LastResult = "snake tendon skipped: click fixture";
             SnakeTendonLog("click skipped target is not debug grid fixture");
             return Entity.Null;
         }
 
-        if (state.PendingSnakeTendonLeader == Entity.Null
-            && TryFindOutgoingSnakeTendonEdge(entityManager, target, out var outgoing, out _))
+        if (state.PendingSnakeTendonEndpoint == Entity.Null)
         {
-            state.PendingSnakeTendonLeader = Entity.Null;
-            var destroy = DeleteSnakeTendonEdgeRequest(entityManager, outgoing);
+            state.PendingSnakeTendonEndpoint = target;
             state.SelectedEntity = target;
+            state.LastResult = "snake tendon endpoint: " + FormatEntityForLog(target);
+            SnakeTendonLog("pending endpoint set " + DescribeSnakeEndpoint(entityManager, target));
+            return Entity.Null;
+        }
+
+        var endpointA = state.PendingSnakeTendonEndpoint;
+        state.PendingSnakeTendonEndpoint = Entity.Null;
+
+        if (TryFindSnakeTendonEdgeBetween(entityManager, endpointA, target, out var existingEdge))
+        {
+            var destroy = DeleteSnakeTendonEdgeRequest(entityManager, existingEdge);
+            state.SelectedEntity = endpointA;
             state.LastResult = destroy == Entity.Null ? "snake tendon delete skipped" : "snake tendon delete: " + FormatEntityForLog(destroy);
-            SnakeTendonLog("click deletes existing outgoing edge=" + FormatEntityForLog(outgoing)
+            SnakeTendonLog("pending endpoint consumed delete edge=" + FormatEntityForLog(existingEdge)
                 + " request=" + FormatEntityForLog(destroy));
             return destroy;
         }
 
-        if (state.PendingSnakeTendonLeader == Entity.Null)
-        {
-            state.PendingSnakeTendonLeader = target;
-            state.SelectedEntity = target;
-            state.LastResult = "snake tendon leader: " + FormatEntityForLog(target);
-            SnakeTendonLog("pending leader set " + DescribeSnakeEndpoint(entityManager, target));
-            return Entity.Null;
-        }
-
-        var leader = state.PendingSnakeTendonLeader;
-        state.PendingSnakeTendonLeader = Entity.Null;
-        var request = CreateSnakeTendonEdgeRequest(entityManager, leader, target);
-        state.SelectedEntity = request == Entity.Null ? target : leader;
+        var request = CreateSnakeTendonEdgeRequest(entityManager, endpointA, target);
+        state.SelectedEntity = request == Entity.Null ? target : endpointA;
         state.LastResult = request == Entity.Null ? "snake tendon create skipped" : "snake tendon create: " + FormatEntityForLog(request);
-        SnakeTendonLog("pending leader consumed leader=" + DescribeSnakeEndpoint(entityManager, leader)
-            + " follower=" + DescribeSnakeEndpoint(entityManager, target)
+        SnakeTendonLog("pending endpoint consumed endpointA=" + DescribeSnakeEndpoint(entityManager, endpointA)
+            + " endpointB=" + DescribeSnakeEndpoint(entityManager, target)
             + " request=" + FormatEntityForLog(request));
         return request;
     }
 
-    public static bool CanCreateSnakeTendonEdgeRequest(EntityManager entityManager, Entity leader, Entity follower)
+    public static bool CanCreateSnakeTendonEdgeRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
-        if (!CanUseDebugGridFixture(entityManager, leader)
-            || !CanUseDebugGridFixture(entityManager, follower)
-            || leader == follower)
+        if (!CanUseDebugGridFixture(entityManager, endpointA)
+            || !CanUseDebugGridFixture(entityManager, endpointB)
+            || endpointA == endpointB)
         {
             return false;
         }
 
-        return !TryFindOutgoingSnakeTendonEdge(entityManager, leader, out _, out _)
-            && !HasPendingSnakeTendonCreateRequest(entityManager, leader);
+        return !TryFindSnakeTendonEdgeBetween(entityManager, endpointA, endpointB, out _)
+            && !HasPendingSnakeTendonCreateRequest(entityManager, endpointA, endpointB);
     }
 
-    public static bool TryFindOutgoingSnakeTendonEdge(
+    public static bool TryFindSnakeTendonEdgeBetween(
         EntityManager entityManager,
-        Entity leader,
-        out Entity edgeEntity,
-        out Entity follower)
+        Entity endpointA,
+        Entity endpointB,
+        out Entity edgeEntity)
     {
         edgeEntity = Entity.Null;
-        follower = Entity.Null;
         using var query = entityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphEdge>(),
             ComponentType.ReadOnly<SnakeTendonEdgeTag>());
@@ -1094,20 +1089,19 @@ public static class RuntimeWorldEditorUtility
 
             var edge = entityManager.GetComponentData<GraphEdge>(candidate);
 
-            if (edge.A != leader)
+            if (!IsSameUnorderedPair(edge.A, edge.B, endpointA, endpointB))
             {
                 continue;
             }
 
             edgeEntity = candidate;
-            follower = edge.B;
             return true;
         }
 
         return false;
     }
 
-    private static bool HasPendingSnakeTendonCreateRequest(EntityManager entityManager, Entity leader)
+    private static bool HasPendingSnakeTendonCreateRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
         using var query = entityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphCreateRequest>(),
@@ -1118,7 +1112,7 @@ public static class RuntimeWorldEditorUtility
         {
             var request = entityManager.GetComponentData<GraphCreateRequest>(requests[i]);
 
-            if (request.A == leader)
+            if (IsSameUnorderedPair(request.A, request.B, endpointA, endpointB))
             {
                 return true;
             }
@@ -1127,35 +1121,40 @@ public static class RuntimeWorldEditorUtility
         return false;
     }
 
-    private static string GetSnakeTendonCreateRejectReason(EntityManager entityManager, Entity leader, Entity follower)
+    private static string GetSnakeTendonCreateRejectReason(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
-        if (!CanUseDebugGridFixture(entityManager, leader))
+        if (!CanUseDebugGridFixture(entityManager, endpointA))
         {
-            return "leader-not-debug-fixture";
+            return "endpoint-a-not-debug-fixture";
         }
 
-        if (!CanUseDebugGridFixture(entityManager, follower))
+        if (!CanUseDebugGridFixture(entityManager, endpointB))
         {
-            return "follower-not-debug-fixture";
+            return "endpoint-b-not-debug-fixture";
         }
 
-        if (leader == follower)
+        if (endpointA == endpointB)
         {
             return "same-entity";
         }
 
-        if (TryFindOutgoingSnakeTendonEdge(entityManager, leader, out var outgoing, out var existingFollower))
+        if (TryFindSnakeTendonEdgeBetween(entityManager, endpointA, endpointB, out var existingEdge))
         {
-            return "leader-existing-outgoing edge=" + FormatEntityForLog(outgoing)
-                + " follower=" + DescribeSnakeEndpoint(entityManager, existingFollower);
+            return "existing-pair edge=" + FormatEntityForLog(existingEdge);
         }
 
-        if (HasPendingSnakeTendonCreateRequest(entityManager, leader))
+        if (HasPendingSnakeTendonCreateRequest(entityManager, endpointA, endpointB))
         {
-            return "leader-pending-create-request";
+            return "pending-create-request";
         }
 
         return "unknown";
+    }
+
+    private static bool IsSameUnorderedPair(Entity leftA, Entity leftB, Entity rightA, Entity rightB)
+    {
+        return (leftA == rightA && leftB == rightB)
+            || (leftA == rightB && leftB == rightA);
     }
 
     private static string DescribeSnakeEndpoint(EntityManager entityManager, Entity entity)
@@ -1292,25 +1291,14 @@ public static class RuntimeWorldEditorUtility
 
             var edge = entityManager.GetComponentData<GraphEdge>(edgeEntity);
 
-            if (selected != Entity.Null && edge.A == selected)
+            if (selected != Entity.Null && (edge.A == selected || edge.B == selected))
             {
-                inspection.OutgoingCount++;
+                inspection.LinkCount++;
 
-                if (inspection.FirstOutgoingEdge == Entity.Null)
+                if (inspection.FirstEdge == Entity.Null)
                 {
-                    inspection.FirstOutgoingEdge = edgeEntity;
-                    inspection.FirstFollower = edge.B;
-                }
-            }
-
-            if (selected != Entity.Null && edge.B == selected)
-            {
-                inspection.IncomingCount++;
-
-                if (inspection.FirstIncomingEdge == Entity.Null)
-                {
-                    inspection.FirstIncomingEdge = edgeEntity;
-                    inspection.FirstLeader = edge.A;
+                    inspection.FirstEdge = edgeEntity;
+                    inspection.FirstNeighbor = edge.A == selected ? edge.B : edge.A;
                 }
             }
         }
@@ -1373,7 +1361,7 @@ public static class RuntimeWorldEditorUtility
         }
 
         var metadata = entityManager.GetComponentData<RuntimeWorldEditorEntityMetadata>(subject);
-        return metadata.Kind != RuntimeWorldEditorEntityKind.Wall;
+        return metadata.Kind == RuntimeWorldEditorEntityKind.Actor;
     }
 
     public static bool CanSetPlayerControllerBodySource(EntityManager entityManager, Entity source)
@@ -1485,6 +1473,7 @@ public static class RuntimeWorldEditorUtility
         path = Path.Combine(directory, normalized + LayoutExtension);
         var document = selection.ToLayoutDocument(normalized);
         AppendSelectedRopeRelations(entityManager, selection, document);
+        AppendSelectedSnakeTendonRelations(entityManager, selection, document);
         var json = JsonConvert.SerializeObject(document, Formatting.Indented);
         File.WriteAllText(path, json);
         return true;
@@ -1525,6 +1514,11 @@ public static class RuntimeWorldEditorUtility
         if (document.RopeRelations == null)
         {
             document.RopeRelations = new List<RuntimeWorldEditorLayoutRopeRelationEntry>();
+        }
+
+        if (document.SnakeTendonRelations == null)
+        {
+            document.SnakeTendonRelations = new List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry>();
         }
 
         for (var i = 0; i < document.Entries.Count; i++)
@@ -1597,6 +1591,7 @@ public static class RuntimeWorldEditorUtility
         }
 
         PlaceLayoutRopeRelations(entityManager, document, anchor);
+        PlaceLayoutSnakeTendonRelations(entityManager, document, anchor);
 
         return count;
     }
@@ -1654,6 +1649,63 @@ public static class RuntimeWorldEditorUtility
                 BOffsetX = bOffset.x,
                 BOffsetY = bOffset.y,
                 DefinitionId = definitionId.Value
+            });
+        }
+    }
+
+    private static void AppendSelectedSnakeTendonRelations(
+        EntityManager entityManager,
+        RuntimeWorldEditorSelectionSet selection,
+        RuntimeWorldEditorLayoutDocument document)
+    {
+        document.SnakeTendonRelations = new List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry>();
+        var snapshots = selection.Snapshots();
+
+        if (snapshots.Count < 2)
+        {
+            return;
+        }
+
+        var anchor = selection.Anchor();
+        var offsets = new Dictionary<Entity, int2>();
+
+        for (var i = 0; i < snapshots.Count; i++)
+        {
+            offsets[snapshots[i].Entity] = snapshots[i].Cell - anchor;
+        }
+
+        using var query = entityManager.CreateEntityQuery(
+            ComponentType.ReadOnly<GraphEdge>(),
+            ComponentType.ReadOnly<SnakeTendonEdgeTag>());
+        using var edges = query.ToEntityArray(Allocator.Temp);
+
+        for (var i = 0; i < edges.Length; i++)
+        {
+            var edgeEntity = edges[i];
+
+            if (!EntityLifecycle.CanUse(entityManager, edgeEntity))
+            {
+                continue;
+            }
+
+            var edge = entityManager.GetComponentData<GraphEdge>(edgeEntity);
+
+            if (!offsets.TryGetValue(edge.A, out var aOffset)
+                || !offsets.TryGetValue(edge.B, out var bOffset))
+            {
+                continue;
+            }
+
+            document.SnakeTendonRelations.Add(new RuntimeWorldEditorLayoutSnakeTendonRelationEntry
+            {
+                AOffsetX = aOffset.x,
+                AOffsetY = aOffset.y,
+                BOffsetX = bOffset.x,
+                BOffsetY = bOffset.y,
+                LeaderOffsetX = aOffset.x,
+                LeaderOffsetY = aOffset.y,
+                FollowerOffsetX = bOffset.x,
+                FollowerOffsetY = bOffset.y
             });
         }
     }
@@ -1722,6 +1774,59 @@ public static class RuntimeWorldEditorUtility
                 .WithRopeDefinition(new RopeDefinitionId { Value = relation.DefinitionId });
             CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
         }
+    }
+
+    private static void PlaceLayoutSnakeTendonRelations(
+        EntityManager entityManager,
+        RuntimeWorldEditorLayoutDocument document,
+        int2 anchor)
+    {
+        if (document.SnakeTendonRelations == null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < document.SnakeTendonRelations.Count; i++)
+        {
+            var relation = document.SnakeTendonRelations[i];
+            var aOffset = ReadSnakeLinkOffsetA(relation);
+            var bOffset = ReadSnakeLinkOffsetB(relation);
+            var endpointA = FindGridEntityAt(entityManager, anchor + aOffset);
+            var endpointB = FindGridEntityAt(entityManager, anchor + bOffset);
+
+            if (endpointA == Entity.Null
+                || endpointB == Entity.Null
+                || endpointA == endpointB
+                || !CanCreateSnakeTendonEdgeRequest(entityManager, endpointA, endpointB))
+            {
+                continue;
+            }
+
+            new RelationCrud(entityManager)
+                .CreateEdge(endpointA, endpointB)
+                .WithEdgeTag<SnakeTendonEdgeTag>();
+            CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
+        }
+    }
+
+    private static int2 ReadSnakeLinkOffsetA(RuntimeWorldEditorLayoutSnakeTendonRelationEntry relation)
+    {
+        if (relation.AOffsetX != 0 || relation.AOffsetY != 0 || relation.BOffsetX != 0 || relation.BOffsetY != 0)
+        {
+            return new int2(relation.AOffsetX, relation.AOffsetY);
+        }
+
+        return new int2(relation.LeaderOffsetX, relation.LeaderOffsetY);
+    }
+
+    private static int2 ReadSnakeLinkOffsetB(RuntimeWorldEditorLayoutSnakeTendonRelationEntry relation)
+    {
+        if (relation.AOffsetX != 0 || relation.AOffsetY != 0 || relation.BOffsetX != 0 || relation.BOffsetY != 0)
+        {
+            return new int2(relation.BOffsetX, relation.BOffsetY);
+        }
+
+        return new int2(relation.FollowerOffsetX, relation.FollowerOffsetY);
     }
 
     public static List<RuntimeWorldEditorGhostCell> BuildGhostCells(RuntimeWorldEditorState state)
@@ -1842,12 +1947,10 @@ public static class RuntimeWorldEditorUtility
         for (var i = 0; i < specIds.Count; i++)
         {
             var specId = specIds[i];
-            TryEnsurePortSpecRegistered(specId);
-
             if (!GameplayEffectSpecProvider.TryGet(specId, out _))
             {
-                GameplayPortDiagnostics.Log("layout apply skipped: spec=" + GameplayPortDiagnostics.Format(specId)
-                    + " target=" + GameplayPortDiagnostics.Format(entity)
+                GameplayEffectDiagnostics.Log("layout apply skipped: spec=" + GameplayEffectDiagnostics.Format(specId)
+                    + " target=" + GameplayEffectDiagnostics.Format(entity)
                     + " ReasonId =unregistered label=" + (label ?? "")
                     + "/" + specId.Value);
                 continue;
@@ -2149,13 +2252,13 @@ public static class RuntimeWorldEditorUtility
             var before = request.Flags;
             request.Flags |= flags;
             entityManager.SetComponentData(requestEntity, request);
-            GameplayPortDiagnostics.Log("TickRequest merge: request=" + GameplayPortDiagnostics.Format(requestEntity)
+            GameplayEffectDiagnostics.Log("TickRequest merge: request=" + GameplayEffectDiagnostics.Format(requestEntity)
                 + " before=" + before + " add=" + flags + " after=" + request.Flags);
             return requestEntity;
         }
 
         var created = RuntimeDebugUtility.CreateTickDriverRequest(entityManager, flags, DebugSourceId);
-        GameplayPortDiagnostics.Log("TickRequest create: request=" + GameplayPortDiagnostics.Format(created)
+        GameplayEffectDiagnostics.Log("TickRequest create: request=" + GameplayEffectDiagnostics.Format(created)
             + " flags=" + flags);
         return created;
     }
@@ -2800,11 +2903,10 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
     private void DrawSnakeTendonInspection(EntityManager entityManager)
     {
         var inspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, state.SelectedEntity);
-        GUILayout.Label("SnakeTendon pending=" + FormatEntity(state.PendingSnakeTendonLeader)
-            + " out=" + inspection.OutgoingCount
-            + " in=" + inspection.IncomingCount
-            + " follower=" + FormatEntity(inspection.FirstFollower)
-            + " leader=" + FormatEntity(inspection.FirstLeader));
+        GUILayout.Label("SnakeTendon pending=" + FormatEntity(state.PendingSnakeTendonEndpoint)
+            + " links=" + inspection.LinkCount
+            + " edge=" + FormatEntity(inspection.FirstEdge)
+            + " neighbor=" + FormatEntity(inspection.FirstNeighbor));
     }
 
     private void DrawRopeInspection(EntityManager entityManager)
@@ -3154,8 +3256,6 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
 
     private void ApplyGameplayEffectToTargets(EntityManager entityManager, GameplayEffectMenuEntry entry, List<Entity> targets)
     {
-        entry.EnsureRegistered?.Invoke();
-
         var applied = 0;
         var skipped = 0;
         for (var i = 0; i < targets.Count; i++)
@@ -3172,7 +3272,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         }
 
         state.LastResult = "GE " + entry.Category + "/" + entry.Label + ": applied=" + applied + " skipped=" + skipped;
-        GameplayPortDiagnostics.Log("RWE menu apply: entry=" + entry.Category + "/" + entry.Label
+        GameplayEffectDiagnostics.Log("RWE menu apply: entry=" + entry.Category + "/" + entry.Label
             + " applied=" + applied + " skipped=" + skipped + " targetCount=" + targets.Count);
     }
 

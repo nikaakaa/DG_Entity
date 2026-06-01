@@ -2,12 +2,16 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
+using UnityEngine;
 
 [UpdateInGroup(typeof(SimulationSystemGroup))]
 [UpdateAfter(typeof(TickEndSystemGroup))]
 [UpdateBefore(typeof(EventCleanupSystem))]
 public partial class PresentationBodyAnimationSystem : SystemBase
 {
+    private const string LogPrefix = "[DEBUG-body-animation]";
+    private static readonly bool EnableVerboseLogs = true;
+
     protected override void OnUpdate()
     {
         if (!SystemAPI.TryGetSingleton<PresentationBodyAnimationTimingConfig>(out var config))
@@ -16,6 +20,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
         }
 
         var tick = ReadSimulationTick();
+        Log("update tick=" + tick + " deltaTime=" + SystemAPI.Time.DeltaTime);
         ConsumePendingCues(config, tick);
         SampleActiveAnimations(tick);
         CleanupCompletedAnimations();
@@ -25,6 +30,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
     {
         using var query = EntityManager.CreateEntityQuery(typeof(PresentationBodyMotionCue), typeof(PresentationBodyMotionMember));
         using var cueEntities = query.ToEntityArray(Allocator.Temp);
+        Log("consume scan tick=" + tick + " cues=" + cueEntities.Length);
 
         for (var i = 0; i < cueEntities.Length; i++)
         {
@@ -32,13 +38,26 @@ public partial class PresentationBodyAnimationSystem : SystemBase
 
             if (EntityManager.HasComponent<PresentationBodyMotionCueConsumed>(cueEntity))
             {
+                Log("consume skip cue=" + FormatEntity(cueEntity) + " reason=already-consumed");
                 continue;
             }
 
             var members = EntityManager.GetBuffer<PresentationBodyMotionMember>(cueEntity);
+            var cue = EntityManager.GetComponentData<PresentationBodyMotionCue>(cueEntity);
+            Log("consume cue=" + FormatEntity(cueEntity)
+                + " kind=" + cue.MotionKind
+                + " sourceRequest=" + FormatEntity(cue.SourceRequest)
+                + " direction=" + FormatInt2(cue.Direction)
+                + " members=" + members.Length
+                + " fromOrigin=" + FormatInt2(cue.FromOrigin)
+                + " toOrigin=" + FormatInt2(cue.ToOrigin)
+                + " startTick=" + cue.StartTick
+                + " endTick=" + cue.EndTick);
 
             if (members.Length == 0 || !TryCreateAnimationRoot(cueEntity, members, config, tick, out var root))
             {
+                Log("consume cue failed cue=" + FormatEntity(cueEntity)
+                    + " reason=" + (members.Length == 0 ? "no-members" : "resolve-members-failed"));
                 EntityManager.AddComponentData(cueEntity, new PresentationBodyMotionCueConsumed
                 {
                     AnimationRoot = Entity.Null,
@@ -52,6 +71,8 @@ public partial class PresentationBodyAnimationSystem : SystemBase
                 AnimationRoot = root,
                 Tick = tick
             });
+            Log("consume cue success cue=" + FormatEntity(cueEntity)
+                + " root=" + FormatEntity(root));
         }
     }
 
@@ -100,10 +121,21 @@ public partial class PresentationBodyAnimationSystem : SystemBase
             rootMembers.Add(resolvedMembers[i]);
         }
 
+        var rootMemberCount = rootMembers.Length;
+
         for (var i = 0; i < resolvedMembers.Length; i++)
         {
             SetOwnership(root, resolvedMembers[i]);
         }
+
+        Log("root created root=" + FormatEntity(root)
+            + " cue=" + FormatEntity(cueEntity)
+            + " kind=" + cue.MotionKind
+            + " direction=" + FormatInt2(cue.Direction)
+            + " members=" + rootMemberCount
+            + " fromOrigin=" + FormatFloat3(fromOrigin)
+            + " toOrigin=" + FormatFloat3(cue.MotionKind == PresentationBodyMotionKind.Rebound ? fromOrigin : toOrigin)
+            + " duration=" + EntityManager.GetComponentData<PresentationBodyAnimationRoot>(root).DurationSeconds);
 
         resolvedMembers.Dispose();
         return true;
@@ -135,6 +167,14 @@ public partial class PresentationBodyAnimationSystem : SystemBase
                 || !EntityManager.HasComponent<LocalTransform>(presentation)
                 || EntityManager.HasComponent<PresentationBodyAnimationOwnership>(presentation))
             {
+                Log("resolve member failed source=" + FormatEntity(cueMember.SourceEntity)
+                    + " presentation=" + FormatEntity(presentation)
+                    + " from=" + FormatInt2(cueMember.FromCell)
+                    + " to=" + FormatInt2(cueMember.ToCell)
+                    + " sourceUsable=" + (EntityLifecycle.CanUse(EntityManager, cueMember.SourceEntity) ? 1 : 0)
+                    + " presentationUsable=" + (EntityLifecycle.CanUse(EntityManager, presentation) ? 1 : 0)
+                    + " hasTransform=" + (EntityLifecycle.CanUse(EntityManager, presentation) && EntityManager.HasComponent<LocalTransform>(presentation) ? 1 : 0)
+                    + " owned=" + (EntityLifecycle.CanUse(EntityManager, presentation) && EntityManager.HasComponent<PresentationBodyAnimationOwnership>(presentation) ? 1 : 0));
                 resolvedMembers.Dispose();
                 resolvedMembers = default;
                 return false;
@@ -155,6 +195,13 @@ public partial class PresentationBodyAnimationSystem : SystemBase
                 OriginalPosition = originalPosition,
                 FinalPosition = finalPosition
             });
+            Log("resolve member source=" + FormatEntity(cueMember.SourceEntity)
+                + " presentation=" + FormatEntity(presentation)
+                + " from=" + FormatInt2(cueMember.FromCell)
+                + " to=" + FormatInt2(cueMember.ToCell)
+                + " localOffset=" + FormatFloat3(GridToWorld(cueMember.FromCell) - fromOrigin)
+                + " original=" + FormatFloat3(originalPosition)
+                + " final=" + FormatFloat3(finalPosition));
         }
 
         return resolvedMembers.Length > 0;
@@ -165,6 +212,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
         using var query = EntityManager.CreateEntityQuery(typeof(PresentationBodyAnimationRoot), typeof(PresentationBodyAnimationMember));
         using var rootEntities = query.ToEntityArray(Allocator.Temp);
         var deltaTime = math.max(0f, SystemAPI.Time.DeltaTime);
+        Log("sample scan tick=" + tick + " roots=" + rootEntities.Length + " deltaTime=" + deltaTime);
 
         for (var i = 0; i < rootEntities.Length; i++)
         {
@@ -192,6 +240,13 @@ public partial class PresentationBodyAnimationSystem : SystemBase
 
             SetLocalAndWorldTransform(rootEntity, pose.Position);
             UpdateMemberWorldTransforms(rootEntity, pose.Position);
+            var memberCount = EntityManager.GetBuffer<PresentationBodyAnimationMember>(rootEntity).Length;
+            Log("sample root=" + FormatEntity(rootEntity)
+                + " kind=" + root.MotionKind
+                + " direction=" + FormatInt2(root.Direction)
+                + " progress=" + progress
+                + " position=" + FormatFloat3(pose.Position)
+                + " members=" + memberCount);
 
             if (progress >= 1f)
             {
@@ -205,6 +260,11 @@ public partial class PresentationBodyAnimationSystem : SystemBase
         var root = EntityManager.GetComponentData<PresentationBodyAnimationRoot>(rootEntity);
         var memberBuffer = EntityManager.GetBuffer<PresentationBodyAnimationMember>(rootEntity);
         var members = new NativeList<PresentationBodyAnimationMember>(Allocator.Temp);
+        Log("complete root=" + FormatEntity(rootEntity)
+            + " kind=" + root.MotionKind
+            + " direction=" + FormatInt2(root.Direction)
+            + " members=" + memberBuffer.Length
+            + " tick=" + tick);
 
         for (var i = 0; i < memberBuffer.Length; i++)
         {
@@ -253,6 +313,7 @@ public partial class PresentationBodyAnimationSystem : SystemBase
 
         for (var i = 0; i < roots.Length; i++)
         {
+            Log("cleanup completed root=" + FormatEntity(roots[i]));
             EntityManager.DestroyEntity(roots[i]);
         }
     }
@@ -364,5 +425,28 @@ public partial class PresentationBodyAnimationSystem : SystemBase
     private static float3 GridToWorld(int2 cell)
     {
         return new float3(cell.x, 0f, cell.y);
+    }
+
+    private static string FormatEntity(Entity entity)
+    {
+        return entity == Entity.Null ? "Entity.Null" : entity.Index + ":" + entity.Version;
+    }
+
+    private static string FormatInt2(int2 value)
+    {
+        return "(" + value.x + "," + value.y + ")";
+    }
+
+    private static string FormatFloat3(float3 value)
+    {
+        return "(" + value.x + "," + value.y + "," + value.z + ")";
+    }
+
+    private static void Log(string message)
+    {
+        if (EnableVerboseLogs)
+        {
+            Debug.Log(LogPrefix + " " + message);
+        }
     }
 }

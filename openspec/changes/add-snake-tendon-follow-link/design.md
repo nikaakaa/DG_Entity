@@ -1,99 +1,141 @@
+# Design: SnakeLink 无向移动约束
+
+## 状态
+
+本设计已废弃旧的固定 `leader -> follower` 方向，也废弃“整个 connected component 永远刚体平移”的临时方案。新的业务依据见 `snake-link-business-redesign.md`。
+
+当前代码和部分 OpenSpec delta 仍保留旧的 `SnakeTendonEdgeTag` 单向语义；后续实现前必须先按 `snake-link-business-redesign.md` 重写 proposal、spec delta、tasks 和测试。
+
 ## Context
 
-当前 rope 一期已经提供：
+用户希望蛇键保持组件式：蛇键只是普通 tile 通过 GE、tag 或等价组件获得的能力，不是特殊 Snake entity。蛇键之间的连接也不应绕过现有 Relation Protocol、Relation Graph、Body lifecycle 和 Movement pipeline。
+
+旧方案把蛇键理解为：
 
 ```text
-Relation Protocol -> GraphCreateRequest / GraphDestroyRequest
-Graph lifecycle -> GraphEdge + edge tag authority
-Movement module -> BehaviorMovementContribution
-Movement Reducer -> Solve -> Plan -> Arbitration -> Commit
-Runtime World Editor -> Editor / Development Build debug entry
+A -> B
+B 进入 A 的旧格
 ```
 
-蛇腱不是 rope 的参数变体。rope 约束距离，蛇腱约束“follower 的目标格 = leader 的上一格”。它更接近生物结构材料：玩家之后可以观察蛇身如何逐节跟随，再把这个组件拆下来组合自己的结构。
+这个方案会产生分离、方向困惑、中段 push 语义不稳定、分叉无法自然表达、以及 RigidBody / Pushable 边界不清的问题。
+
+新方案把蛇键理解为：
+
+```text
+A -- B
+A 与 B 是无向 SnakeLink
+```
+
+行为作用单位始终是现有 `Body`。单个 tile 是 Body，组合体是 Body，SnakeLink endpoint 在 movement 求解时先归一到 Body。
 
 ## Goals
 
-- 用最小 v1 验证蛇身跟随核心语义。
-- 让蛇身由普通 tile + 单向 relation edge 组合，而不是硬编码 Snake entity。
-- 保持 Relation Graph 是链接事实权威，Movement module 只是消费链接并产生 movement contribution。
-- 保持 Runtime World Editor 只是调试入口，最终玩家输入形态另行决定。
-- 明确不使用 4 向 port；port 继续只服务刚体组合适配。
+- 用无向 `SnakeLink` 表达蛇键连接，不再暴露 leader / follower 业务语义。
+- 让已有 movement contribution 命中的 Body 可以沿 SnakeLink body graph 触发蛇行传播。
+- 支持多连接和分叉。
+- 暂缓环旋转；触达环时先失败，不伪装成刚体平移。
+- 保持复杂度为 O(V + E)。
+- 保持 Relation Graph 为连接事实 authority。
+- 保持 Movement pipeline 为位置提交 authority。
+- 保留详细日志，辅助定位 Pushable、RigidBody、分离和 blocker 边界问题。
 
 ## Non-Goals
 
-- 不实现最终玩家 UI、道具、背包、材料采集、自动连接规则或生物掉落。
-- 不实现连续物理绳、弹性、旋转、斜向跟随、可变长度或端点 port 匹配。
-- 不新增 EventBus、私有 TickPipeline、私有 Commit、长期跨 tick cache 或第二套 relation authority。
-- 不让 RWE 直接写 `GraphEdge`、`SnakeTendonEdgeTag`、`GridPosition` 行为结果或 Presentation authority state。
+- 不做固定单向 leader / follower。
+- 不做 joint / PBD / force / velocity 模型。
+- 不做多轮迭代约束求解。
+- 不做环自然轮转或无限转圈。
+- 不新增行为作用单位、EventBus、私有 TickPipeline 或私有 Commit。
+- 不直接写 `GridPosition`、`BodyMember`、`GraphEdge`、Presentation authority state。
 
 ## Decisions
 
-### Decision: 蛇腱边是有方向的 Relation Graph 事实
+### Decision: SnakeLink 是无向 Relation
 
-v1 使用：
+业务上使用 `A -- B`。Relation Graph 可以短期继续落在现有 `SnakeTendonEdgeTag` tag 上，但 movement 求解不得再按 `EndpointA = leader`、`EndpointB = follower` 解读。
 
-```text
-GraphEdge.EndpointA = leader
-GraphEdge.EndpointB = follower
-SnakeTendonEdgeTag
-```
+如果要正式重命名到 `SnakeLinkEdgeTag`，应在 tasks 中单独列出代码、测试、RWE、layout 和 Path 更新。
 
-`SnakeTendonEdgeTag` 只说明 A->B 存在一条蛇腱跟随关系。是否能移动、如何失败、上一格在哪里，都不是 edge metadata。创建和删除必须走 Relation Protocol request，再由 Graph lifecycle 写最终事实。
+### Decision: Movement scope 以 Body 为节点
 
-### Decision: 每个 leader v1 只有一个 outgoing 蛇腱
-
-RWE 和 Relation Protocol helper 要避免同一个 leader 同时创建多个 outgoing `SnakeTendonEdgeTag`。如果正式 Graph 中已经存在 A->B，重复创建应跳过；如果存在 A->C，则 v1 的 RWE 创建入口应拒绝或要求先删除旧边。
-
-后续如果要分叉、肌腱束或多 follower，需要单独 change 定义优先级和冲突语义。
-
-### Decision: 跟随目标是 leader 的上一格，外力移动保持线性组件内聚
-
-Movement snake tendon module 在 Movement Reducer 前运行，读取 current tick movement contribution 快照、当前 `GridPosition` 和 `SnakeTendonEdgeTag`：
+SnakeLink endpoint 必须先归一到所属 Body：
 
 ```text
-leader current cell = L0
-leader proposed cell = L1
-follower current cell = F0
-follower target cell = L0
-follower correction = L0 - F0
+tile endpoint -> owning Body
+SnakeLink(tileA, tileB) -> BodyA -- BodyB
 ```
 
-相邻头节点主动移动时，v1 只接受 `follower correction` 是 cardinal 单步。如果 follower 已经在 `L0`，不生成 correction。
+同 Body 内的 SnakeLink 在本次 movement scope 中忽略。RigidBody 内部整体移动仍由现有 Body / HardEdge / RigidBody 路径负责。
 
-链式蛇身通过迭代传播实现：A 的原始移动让 B 进入 A0；B 的蛇腱 correction 又让 C 进入 B0。传播必须有固定预算和 visited 检测，cycle 或预算耗尽时 deterministic unresolved。
+### Decision: v1 是 O(n) tree trail propagation
 
-如果外力、debug move 或已经分离后的输入打在线性无环蛇腱组件中的任意节点，Snake Tendon Follow 不再按历史距离做非单步追赶，而是把该 `SnakeTendonEdgeTag` 连通组件作为当前 tick 的内聚移动集合，为其它可移动 body 追加同方向 `BehaviorMovementContribution`。这仍然只是 reducer 前的 movement contribution 生产：组件是否真的能一起移动，由 Movement Reducer / Solve / Plan / Arbitration / Commit 决定；任一段被阻挡时，相关 request 通过现有路径整体 blocked / failed，不部分提交。
+当任意已批准 movement producer 产生 root Body movement contribution，SnakeLink 系统沿无向 body graph 从 root 向外传播。root 使用原始 direction；若某个未访问相邻 Body 能明确进入父 Body 的旧格，则该 Body 使用 `parentCell - childCell` 作为 direction；其余侧向分支或歧义分支继承父 Body direction，以避免分叉断裂。
 
-这一内聚语义只适用于 v1 已批准的线性无环组件。分叉、多 follower、肌腱束、多个 relation material 的组合优先级、以及配置驱动的材料 catalog，都必须通过后续 change 定义 module adapter / 配置边界，不能把新规则塞进 reducer、solve 或 commit 核心。
+传播树会记录本次 component 内已分配 Body 的 proposed final endpoint cell。旧格蛇行候选如果会进入已预定 final cell，先回退为继承父 Body direction；若回退后仍会与已预定目标格重叠，则本次 request terminal / invalid。这样保持 O(V + E) 的局部决策，同时避免“每条边距离都为 1 但两个 Body 最终落在同一格”的非法 plan。
 
-### Decision: 蛇腱 correction 仍进入标准 movement pipeline
+该规则只识别 movement 行为，不读取 actor / subject / target 的业务身份，也不依赖 MovePush 私有请求类型。外部 Push、普通 Move、debug movement 进入 `BehaviorMovementContribution(LinkMode = DrivesLinkedMovement)` 后都按同一几何传播规则处理。
 
-蛇腱系统只追加 `BehaviorMovementContribution`，并带上 root request / causality。最终是否能进入目标格、是否被墙挡、是否与其他 movement 冲突，继续交给 Movement Reducer / Solve / Plan / Arbitration / Commit。
+所有贡献仍进入 Movement Reducer / Solve / Plan / Arbitration / Commit。SnakeLink 不写最终位置，不写 relation，不创建 BodyMember。
 
-如果 follower correction 被下游 blocker 阻挡，相关 root request 应整体失败或 blocked，不能提交 leader 已移动而 follower 留在原地的半成品。
+### Decision: cycle v1 terminal
 
-### Decision: RWE 输入是两次点击，不是 port 点击
+无向 SnakeLink graph 若在本次触达的 component 中形成 cycle，v1 不做环方向选择、不做自然轮转、不做无限转圈。系统记录日志并将相关 request terminal 为 invalid / unresolved。后续若要支持环轮转，需要单独 change 定义环入口、轮转方向、多 root 合并和 Pushable 边界。
 
-v1 RWE 提供一个开发期工具状态：
+### Decision: Blocking 和 Pushable 使用现有 Movement 语义
 
-```text
-SnakeTendon idle
-click entity A -> pending leader A
-click entity B -> submit A->B create request
-click entity A when A already has outgoing snake tendon -> submit destroy request for that outgoing edge
-cancel -> clear pending state
-```
+scope 内 co-moving Body 互相腾出格子时，应由现有 movement solve 判断。
 
-这个交互只用于验证编辑器可连两个 tile。它不代表最终玩家输入；最终形态可以以后改成道具、tile 组件、工作台装配、自动贴合或生物材料安装。
+scope 外 Pushable blocker 继续走 `BlockedByPushable -> PushRequestCreated` 路径；SnakeLink 不抢先提交半成品。墙或不可推动 blocker 使本次 scope movement failed / terminal。
+
+### Decision: 距离 1 是最终约束
+
+任何被本 tick 触达的 SnakeLink endpoint，最终 proposed distance 必须保持 Manhattan distance = 1。否则相关 request terminal，且不能部分提交。
+
+已分离的 link 或触达环不应通过整体平移隐藏错误；被触达时应输出日志并进入 invalid / unresolved / terminal 收口。
+
+### Decision: 多 root movement 先保守冲突
+
+同一 connected component 同 tick 内出现多个 root movement 时，v1 先只允许同 request / 同方向重复贡献去重。不同方向或不同 request 先按 conflict / terminal 处理。
+
+后续若要合并同方向不同 request，需要单独定义优先级、因果关系和测试。
+
+### Decision: RWE 只通过现有 authority 保存和重建
+
+RWE 可以提供点击创建、overlay、inspect、layout save / load，但不能直接写 Graph authority。
+
+保存时记录已落地 SnakeLink relation；加载时通过 Relation Protocol 重建。蛇键能力可以来自 GE / tag / 配置，但关系事实仍由 Relation Graph 负责。
 
 ## Risks / Trade-offs
 
-- 风险：把蛇腱做成“外部约束器”，玩家学不到系统组成。
-  - 缓解：最终事实是普通 `GraphEdge + SnakeTendonEdgeTag`，行为只是读取 relation graph 的 Movement module。
-- 风险：跟随链需要上一格，容易引入跨 tick cache。
-  - 缓解：v1 只从当前 tick 的 `GridPosition` 和 current tick contribution 快照推导上一格，不写长期 cache。
-- 风险：RWE 点击工具与最终玩法混淆。
-  - 缓解：spec 明确 RWE 是 Editor / Development Build debug entry，最终玩家形态不在本 change 决定。
-- 风险：多分叉和 cycle 复杂度过高。
-  - 缓解：v1 单 outgoing，固定预算，cycle deterministic unresolved。
+- 该版本只做 O(n) 的树形传播，不做多轮占位图搜索；因此分叉只有一条可明确旧格传递的主链，侧向分支继承父节点方向。
+- 环不会自然转圈；v1 触达环时直接 terminal，后续若要支持轮转需要单独定义环方向和冲突规则。
+- 侧向分支携带移动可能看起来局部像“组合体”，但它不是长期 RigidBody，只是本次 movement contribution 的结果。实现和日志必须明确这一点。
+- 日志会增加 tick 噪声，但当前阶段用户明确需要保留，后续删除或降级必须再次确认。
+
+## Implementation Notes
+
+候选实现仍应改造现有蛇腱 Movement module，不新增并行路径。
+
+核心流程：
+
+```text
+Collect:
+  current tick movement contributions
+  endpoint -> Body snapshot
+  SnakeLink edge -> Body graph adjacency
+
+Decide:
+  root Body + direction
+  BFS / DFS tree propagation
+  choose trail-old-cell neighbor or carry-parent-direction branch
+  reserve proposed final cells inside touched component
+  detect same Body edge / duplicate / conflict
+  output movement contribution candidates or terminal reason
+
+Apply:
+  append BehaviorMovementContribution
+  write terminal through approved request terminal path
+  never write GridPosition / GraphEdge / BodyMember / Presentation
+```
+
+核心 decider 应尽量保持纯数据输入输出，方便后续 Burst/job 化和测试。

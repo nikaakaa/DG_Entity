@@ -39,7 +39,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/GraphLifecycleSystemTests.cs
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-vm-runtime-path.md：Behavior Propagation Resolver 的 IncidentEdgeScopedBody concrete strategy systems 读取 `GraphIncidentEdge`、`GraphEdge` 和 edge semantic tag，并按 request entity 上的 EdgeFilter marker 做一跳候选解析；它不写 Graph 权威事实或 incident index。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：Movement RopeConstraint 只读已有 `GraphEdge + RopeEdgeTag` 作为不可形变距离约束输入，不创建、删除或 retag edge。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Movement Snake Tendon Follow 只读已有 `GraphEdge + SnakeTendonEdgeTag` 作为 leader->follower 跟随输入，不创建、删除或 retag edge。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Movement Snake Tendon Follow 只读已有 `GraphEdge + SnakeTendonEdgeTag` 作为无向 SnakeLink 输入，不创建、删除或 retag edge。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\body-path.md：Body lifecycle 读取 `GraphIncidentEdge` 作为邻接入口，并逐条验证当前 `GraphEdge`、scope 对应 edge tag 与 endpoint 可用性；Graph 只提供边事实和 endpoint incident index，Body 模块自己判断某个 scope 的连通性变化是否需要 reconcile。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Relation Protocol 通过 Graph lifecycle request 收口外部 Graph 写入口，GraphLifecycleSystem 仍负责写 Graph 权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 读取现有 `GraphEdge + HardEdgeTag` 去重，并只通过 GraphCreateRequest 请求新 HardEdge。
@@ -129,7 +129,7 @@ DeleteBoundaryEdgeTag
 
 `RopeEdgeDefinitionRef` 是当前已批准的 rope edge metadata。它只保存静态 `RopeDefinitionId`，不保存 endpoint、当前距离、blocker、winner、correction、unresolved 状态或 presentation state。无该 component 的 `GraphEdge + RopeEdgeTag` 仍是合法 rope connection，消费者需要 rope 配置时使用默认 RopeDefinition。
 
-`SnakeTendonEdgeTag` 是当前已批准的有向跟随 edge tag。`GraphEdge.A` 表示 leader，`GraphEdge.B` 表示 follower。edge 不保存上一格、目标格、求解状态或表现状态。
+`SnakeTendonEdgeTag` 是当前已批准的 SnakeLink edge tag。`GraphEdge.A` 与 `GraphEdge.B` 表示 unordered endpoints；movement 语义不再把 A/B 解读为 leader / follower。edge 不保存方向、上一格、目标格、connected component、求解状态或表现状态。
 
 ## 与泛型 Body Scope 的关系
 
@@ -168,10 +168,10 @@ RelationCrud.CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(defi
 RelationCrud.RetagEdge(edge).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(definitionId)
 ```
 
-Snake tendon edge 使用普通 edge tag 表达方向：
+Snake tendon edge 使用普通 edge tag 表达无向连接：
 
 ```text
-RelationCrud.CreateEdge(leader, follower).WithEdgeTag<SnakeTendonEdgeTag>()
+RelationCrud.CreateEdge(endpointA, endpointB).WithEdgeTag<SnakeTendonEdgeTag>()
 ```
 
 Gameplay RigidBody relation adapter 是当前已落地的 Graph request adapter：它从 GE port tag view 判断相邻互补 port，只创建带 `HardEdgeTag` 的 `GraphCreateRequest`，最终 `GraphEdge` 仍由 GraphLifecycleSystem 写入。

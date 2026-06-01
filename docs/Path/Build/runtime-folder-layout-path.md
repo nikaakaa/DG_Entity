@@ -91,16 +91,25 @@ Runtime/AOT
               Systems
     Gameplay
       Effect
-        Components
+        RuntimeData
         Spec
         Systems
+          Core
+        StaticConfig
+          Generated
+        Trigger
+          Systems
+        Migration
+        Debug
       Tag
       Relation
         RigidBody
           Tags
+          Migration
           Systems
         HealthBody
           Tags
+          Migration
           Systems
 
   Presentation
@@ -138,6 +147,7 @@ Runtime/AOT
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 当前代码路径遵守 AOT 四层目录布局。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-pipeline-contract-path.md：Gameplay Pipeline Contract 约束 Service/Gameplay、Service/Behavior、Domain/Relation 和 Presentation 的连接方式，并遵守 AOT 四层目录布局。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Contract Surface 位于 `Service/Gameplay/Contract`，不放入 GE lifecycle、Domain Relation 或 concrete Movement module。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：Gameplay Effect 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Effect`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：Gameplay Tag 共享抽象当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Tag`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 当前代码路径遵守 AOT 四层目录布局，并位于 `Service/Gameplay/Relation/RigidBody`。
@@ -193,7 +203,9 @@ Service/Gameplay/Tag
 Service/Gameplay/Relation
 ```
 
-`Effect` 是 GE 生命周期和派生视图路径。`Tag` 只放共享 tag 抽象：`GameplayTagId`、`OwnedGameplayTag`、`GameplayTagViewQuery`。它不定义 `BodySource.Rigid`、`Port.Right`、`Movement.Pushable` 这类具体 marker。
+`Effect` 是 GE 生命周期和派生视图路径，按 seam 拆为 `RuntimeData`、`Spec`、`StaticConfig/Generated`、`Systems/Core`、`Trigger`、`Migration` 与 `Debug`。`RuntimeData` 放 GE runtime request / active state / derived view data；`Spec` 与 `StaticConfig/Generated` 表达生产配置 provider / generated catalog；`Systems/Core` 只放 apply / lifecycle / view rebuild；`Trigger` 是 GE-to-Behavior start 的唯一聚合点；`Migration` 只保留旧测试 / 迁移 registry；`Debug` 只放 Runtime World Editor 菜单和诊断 helper。
+
+`Tag` 只放共享 tag 抽象：`GameplayTagId`、`OwnedGameplayTag`、`GameplayTagViewQuery`。它不定义 `BodySource.Rigid`、`Port.Right`、`Movement.Pushable` 这类具体 marker。
 
 具体 marker catalog 必须靠近消费方：
 
@@ -203,7 +215,7 @@ Service/Gameplay/Relation/HealthBody/Tags/HealthBodyRelationTags.cs
 Service/Behavior/Modules/Movement/Semantics/Tags/MovementGameplayTags.cs
 ```
 
-`Service/Gameplay/Relation/RigidBody` 负责把 `BodySource.Rigid` 与 `Port.*` GE tag view 翻译为 Relation Protocol source grant / hard edge request。`Service/Gameplay/Relation/HealthBody` 负责把 `BodySource.Health` GE tag view 翻译为 HealthBody source grant。它们不是 Domain/Relation 子模块，不写 `GraphEdge`、`BodyMember` 或 `GridPosition`。
+`Service/Gameplay/Relation/RigidBody` 负责把 `BodySource.Rigid` 与 `Port.*` GE tag view 翻译为 Relation Protocol source grant / hard edge request。`Service/Gameplay/Relation/HealthBody` 负责把 `BodySource.Health` GE tag view 翻译为 HealthBody source grant。`Tags` 放具体 marker id 和对应 spec id，`Migration` 只保留旧 C# registration helper，`Systems` 放 adapter system。它们不是 Domain/Relation 子模块，不写 `GraphEdge`、`BodyMember` 或 `GridPosition`。
 
 已删除的旧路径：
 

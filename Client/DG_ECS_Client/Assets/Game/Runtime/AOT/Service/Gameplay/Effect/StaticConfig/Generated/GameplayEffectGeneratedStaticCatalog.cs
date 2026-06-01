@@ -23,7 +23,7 @@ public struct GameplayEffectGeneratedModifierEntry
 
 public static class GameplayEffectGeneratedStaticCatalog
 {
-    public const int SpecCount = 1;
+    public const int SpecCount = 7;
 
     public static GameplayEffectGeneratedSpecEntry GetSpec(int index)
     {
@@ -32,10 +32,94 @@ public static class GameplayEffectGeneratedStaticCatalog
             case 0:
                 return new GameplayEffectGeneratedSpecEntry
                 {
-                    SpecId = new GameplayEffectSpecId { Value = 430001UL },
+                    SpecId = new GameplayEffectSpecId { Value = 420001UL },
                     DurationTicks = 0U,
                     Priority = 0,
                     TagStart = 0,
+                    TagCount = 1,
+                    ModifierStart = 0,
+                    ModifierCount = 0,
+                    TriggerStart = 0,
+                    TriggerCount = 0
+                };
+
+            case 1:
+                return new GameplayEffectGeneratedSpecEntry
+                {
+                    SpecId = new GameplayEffectSpecId { Value = 420002UL },
+                    DurationTicks = 0U,
+                    Priority = 0,
+                    TagStart = 1,
+                    TagCount = 1,
+                    ModifierStart = 0,
+                    ModifierCount = 0,
+                    TriggerStart = 0,
+                    TriggerCount = 0
+                };
+
+            case 2:
+                return new GameplayEffectGeneratedSpecEntry
+                {
+                    SpecId = new GameplayEffectSpecId { Value = 420003UL },
+                    DurationTicks = 0U,
+                    Priority = 0,
+                    TagStart = 2,
+                    TagCount = 1,
+                    ModifierStart = 0,
+                    ModifierCount = 0,
+                    TriggerStart = 0,
+                    TriggerCount = 0
+                };
+
+            case 3:
+                return new GameplayEffectGeneratedSpecEntry
+                {
+                    SpecId = new GameplayEffectSpecId { Value = 420004UL },
+                    DurationTicks = 0U,
+                    Priority = 0,
+                    TagStart = 3,
+                    TagCount = 1,
+                    ModifierStart = 0,
+                    ModifierCount = 0,
+                    TriggerStart = 0,
+                    TriggerCount = 0
+                };
+
+            case 4:
+                return new GameplayEffectGeneratedSpecEntry
+                {
+                    SpecId = new GameplayEffectSpecId { Value = 421001UL },
+                    DurationTicks = 0U,
+                    Priority = 0,
+                    TagStart = 4,
+                    TagCount = 1,
+                    ModifierStart = 0,
+                    ModifierCount = 0,
+                    TriggerStart = 0,
+                    TriggerCount = 0
+                };
+
+            case 5:
+                return new GameplayEffectGeneratedSpecEntry
+                {
+                    SpecId = new GameplayEffectSpecId { Value = 422001UL },
+                    DurationTicks = 0U,
+                    Priority = 0,
+                    TagStart = 5,
+                    TagCount = 1,
+                    ModifierStart = 0,
+                    ModifierCount = 0,
+                    TriggerStart = 0,
+                    TriggerCount = 0
+                };
+
+            case 6:
+                return new GameplayEffectGeneratedSpecEntry
+                {
+                    SpecId = new GameplayEffectSpecId { Value = 430001UL },
+                    DurationTicks = 0U,
+                    Priority = 0,
+                    TagStart = 6,
                     TagCount = 1,
                     ModifierStart = 0,
                     ModifierCount = 0,
@@ -52,6 +136,24 @@ public static class GameplayEffectGeneratedStaticCatalog
         switch (index)
         {
             case 0:
+                return new GameplayTagId { Value = 410001UL };
+
+            case 1:
+                return new GameplayTagId { Value = 410002UL };
+
+            case 2:
+                return new GameplayTagId { Value = 410003UL };
+
+            case 3:
+                return new GameplayTagId { Value = 410004UL };
+
+            case 4:
+                return new GameplayTagId { Value = 411001UL };
+
+            case 5:
+                return new GameplayTagId { Value = 412001UL };
+
+            case 6:
                 return new GameplayTagId { Value = 431003UL };
             default:
                 return default;

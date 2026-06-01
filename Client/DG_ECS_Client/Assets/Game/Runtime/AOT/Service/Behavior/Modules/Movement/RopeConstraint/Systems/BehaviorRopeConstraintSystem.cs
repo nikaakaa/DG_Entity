@@ -194,6 +194,7 @@ public partial class BehaviorRopeConstraintSystem : SystemBase
                 Direction = correction.Direction,
                 Strength = 1,
                 SourceKind = BehaviorMovementContributionSourceKind.RopeConstraint,
+                LinkMode = BehaviorMovementContributionLinkMode.DrivesLinkedMovement,
                 Tick = tick,
                 Priority = correction.Priority,
                 StableSortKey = correction.StableSortKey

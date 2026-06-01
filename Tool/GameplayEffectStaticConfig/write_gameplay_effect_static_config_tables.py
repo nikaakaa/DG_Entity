@@ -24,6 +24,12 @@ DEFINITION_TYPES = ["string", "long", "int", "string", "string", "bool", "string
 DEFINITION_DESC = ["GE id", "持续 tick，0 为无限", "优先级", "堆叠策略", "刷新策略", "是否启用", "说明"]
 DEFINITION_ROWS = [
     ["可被绳子拉动", 0, 0, "无GE堆叠策略", "无GE刷新策略", True, "给目标授予 Ropeable tag"],
+    ["BodySource.Rigid效果", 0, 0, "无GE堆叠策略", "无GE刷新策略", True, "给目标授予 BodySource.Rigid tag"],
+    ["Port.Right效果", 0, 0, "无GE堆叠策略", "无GE刷新策略", True, "给目标授予 Port.Right tag"],
+    ["Port.Down效果", 0, 0, "无GE堆叠策略", "无GE刷新策略", True, "给目标授予 Port.Down tag"],
+    ["Port.Left效果", 0, 0, "无GE堆叠策略", "无GE刷新策略", True, "给目标授予 Port.Left tag"],
+    ["Port.Up效果", 0, 0, "无GE堆叠策略", "无GE刷新策略", True, "给目标授予 Port.Up tag"],
+    ["BodySource.Health效果", 0, 0, "无GE堆叠策略", "无GE刷新策略", True, "给目标授予 BodySource.Health tag"],
 ]
 
 
@@ -32,6 +38,12 @@ GRANTED_TAG_TYPES = ["string", "string", "bool", "string"]
 GRANTED_TAG_DESC = ["GE id", "授予的 gameplay tag id", "是否启用", "说明"]
 GRANTED_TAG_ROWS = [
     ["可被绳子拉动", "Ropeable", True, "RopeConstraint 只读 tag view"],
+    ["BodySource.Rigid效果", "BodySource.Rigid", True, "RigidBody adapter 只读 source marker"],
+    ["Port.Right效果", "Port.Right", True, "RigidBody adapter 只读右端口 marker"],
+    ["Port.Down效果", "Port.Down", True, "RigidBody adapter 只读下端口 marker"],
+    ["Port.Left效果", "Port.Left", True, "RigidBody adapter 只读左端口 marker"],
+    ["Port.Up效果", "Port.Up", True, "RigidBody adapter 只读上端口 marker"],
+    ["BodySource.Health效果", "BodySource.Health", True, "HealthBody adapter 只读 source marker"],
 ]
 
 

@@ -15,6 +15,7 @@ Move / Push declaration 只写 request declaration、direction input 和 resolve
 Move / Push declaration 通过 BehaviorResolverContractWriter 写 target-scoped rigid body resolver contract
 PlayerControllerBodySource 只决定哪些 Actor 响应玩家输入，不创建第二套 movement path
 Move / Push consequence producer 只产出 Movement contribution
+Move / Push contribution 会标记为可驱动 linked follow，但不表示 relation 连通组件整体平移
 Movement Core 聚合并求解 movement outcome
 CanMove outcome 生成当前 request 的 GridDisplacement plan 和 source association
 BlockedByPushable outcome 由 MovePush handler 创建后续 ready tick PushRequest
@@ -88,6 +89,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlayerControlTests.c
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：Behavior Structured Trace 依赖 Move / Push 的 request type、push input、dedupe、causality 和 push-created terminal 契约。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 依赖 Move / Push producer 写标准 movement contribution；Move / Push 不直接实现蛇腱跟随，也不把蛇腱 relation 当刚体平移路径。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 的 `Move selected`、Full Tick 和 request inspection 用于最小手动验证 Move / Push v1；真实入口只启动 `尝试移动` 行为。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\debug-player-control-path.md：Debug PlayerControl 为每个被标记的可用 Actor 启动 `尝试移动` 行为，并携带运行时 `MoveDirection`，Move / Push 结果仍由业务链路产生。
 
@@ -114,6 +116,7 @@ Move 到空格
 -> resolver 输出 rigid body / member
 -> BehaviorConsequenceRequestReadySystem 写当前 tick 的 BehaviorConsequenceReady
 -> MovePush contribution producer 写 Movement contribution
+-> Move contribution 的 `BehaviorMovementContributionLinkMode = DrivesLinkedMovement`
 -> Movement Contribution Reducer 聚合当前 Body / tick 的 movement contribution
 -> Movement Solve 读取 GridSpatialIndex，目标格无外部 blocker
 -> Movement Plan Build 生成当前 request 的 BehaviorConsequencePlan + BehaviorGridDisplacementEffect + BehaviorPlanConflictKey
@@ -150,6 +153,7 @@ Push 到 ready tick 后
 -> request gate 放行
 -> push declaration 写 direction，并通过 BehaviorResolverContractWriter 写 target-scoped rigid body resolver contract
 -> BehaviorConsequenceRequestReadySystem 统一标记 ConsequenceReady
+-> MovePush contribution producer 写 `BehaviorMovementContributionLinkMode.DrivesLinkedMovement`
 -> resolver / movement contribution / aggregation / solve / plan / commit 按当前事实重新处理 push subject
 ```
 
@@ -204,6 +208,15 @@ BehaviorConsequenceDownstreamRequestSystemGroup
 ```
 
 `BehaviorMovePushMovementContributionSystem` 必须读取当前 tick 的 `BehaviorConsequenceReady`。Move / Push 不直接把具体系统挂到 `BehaviorConsequenceResolveSystemGroup` 根组，也不自建 request gate / event queue。
+
+`BehaviorMovePushMovementContributionSystem` 负责在通用 contribution 上写入 linked movement 标记：
+
+```text
+MoveRequest -> BehaviorMovementContributionLinkMode.DrivesLinkedMovement
+PushRequest -> BehaviorMovementContributionLinkMode.DrivesLinkedMovement
+```
+
+这个标记只说明 downstream relation material 可以消费该 Body movement 做跟随传播。Snake Tendon Follow 只读取 `BehaviorMovementContributionLinkMode`、moving Body 的 `BodyMember` 快照和已经落地的 `SnakeTendonEdgeTag`，不直接读取 MovePush request type；因此玩家 Move / Push 都可以驱动 Body 内的蛇腱 leader endpoint 让下游 follower 进入旧格，但不会把整条蛇腱连通组件作为组合刚体式整体平移。蛇腱 endpoint 同时是 `PushableTag` 或 `Movement.Pushable` 时，Pushable 只负责让外部推动通过标准 MovePush ready tick 链产生 Push contribution；蛇腱在 Movement Solve 后、Movement Plan Build 前校验 `CanMove` 触达 edge 的最终距离必须为 1。若 Move / Push 先被 pushable blocker 阻挡，MovePush blocked-by-pushable handler 仍先创建 downstream `PushRequest`，蛇腱距离校验不能抢先把原始 source request 终止成 `SnakeTendonInvalidCorrection`。非法中段 push、follower-only push 或冲突 push 不允许部分提交。
 
 DOTS hot path 改造后，Move / Push 仍只负责两个具体业务点：
 
@@ -285,6 +298,9 @@ BehaviorStructuredTraceTests
 MovePushDeclarationSystemsDoNotProduceConsequencesOrAuthorityFacts
 MovePushDeclarationUsesSharedResolverContractWriter
 MovePushProducerCreatesMovementContributionsWithoutFinalPlan
+SnakeTendonFollow_PushableLeaderPushMovesChainAndKeepsDistanceOne
+SnakeTendonFollow_PushContributionOnMiddleCannotSeparateUpstream
+SnakeTendonFollow_ConflictingPushableFollowerMoveFailsBothRequests
 DiagonalMoveDirectionFailsWithoutContribution
 MovePushInputTransferAdapterDoesNotProduceConsequencesOrAuthorityFacts
 BehaviorProgramRuntime_HotPathDoesNotReferenceMoveDirection

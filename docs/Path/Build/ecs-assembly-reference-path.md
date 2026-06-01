@@ -17,6 +17,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/DG_ECS_Client.EditMode.Tests.asmdef
 
 ## 被谁依赖
 - D:\Unity_Project_1\DG_Entity\docs\Path\Build\runtime-folder-layout-path.md：Runtime Folder Layout 需要保持 `DG_ECS_Client.ECS` 程序集身份和测试程序集引用稳定。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Contract Surface 运行时代码和 EditMode 测试需要通过 ECS 运行时与测试程序集编译。
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：TransientEventTag、事件创建入口、事件清理系统和 EditMode 测试位于 ECS 运行时与测试程序集。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Grid\grid-spatial-index-path.md：Grid 组件、GridSpatialIndex 系统和 EditMode 测试位于 ECS 运行时与测试程序集。

@@ -304,6 +304,102 @@
     "desc": "绳子约束只读的 tag view"
   },
   {
+    "id": "BodySource.Rigid效果",
+    "kind": "GameplayEffect",
+    "numericId": 421001,
+    "owner": "RigidBodyRelation",
+    "displayName": "BodySource.Rigid效果",
+    "desc": "授予刚体 BodySource tag"
+  },
+  {
+    "id": "BodySource.Rigid",
+    "kind": "GameplayTag",
+    "numericId": 411001,
+    "owner": "RigidBodyRelation",
+    "displayName": "BodySource.Rigid",
+    "desc": "RigidBody adapter 只读的 source marker"
+  },
+  {
+    "id": "Port.Right效果",
+    "kind": "GameplayEffect",
+    "numericId": 420001,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Right效果",
+    "desc": "授予右端口 tag"
+  },
+  {
+    "id": "Port.Right",
+    "kind": "GameplayTag",
+    "numericId": 410001,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Right",
+    "desc": "RigidBody adapter 只读的右端口 marker"
+  },
+  {
+    "id": "Port.Down效果",
+    "kind": "GameplayEffect",
+    "numericId": 420002,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Down效果",
+    "desc": "授予下端口 tag"
+  },
+  {
+    "id": "Port.Down",
+    "kind": "GameplayTag",
+    "numericId": 410002,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Down",
+    "desc": "RigidBody adapter 只读的下端口 marker"
+  },
+  {
+    "id": "Port.Left效果",
+    "kind": "GameplayEffect",
+    "numericId": 420003,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Left效果",
+    "desc": "授予左端口 tag"
+  },
+  {
+    "id": "Port.Left",
+    "kind": "GameplayTag",
+    "numericId": 410003,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Left",
+    "desc": "RigidBody adapter 只读的左端口 marker"
+  },
+  {
+    "id": "Port.Up效果",
+    "kind": "GameplayEffect",
+    "numericId": 420004,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Up效果",
+    "desc": "授予上端口 tag"
+  },
+  {
+    "id": "Port.Up",
+    "kind": "GameplayTag",
+    "numericId": 410004,
+    "owner": "RigidBodyRelation",
+    "displayName": "Port.Up",
+    "desc": "RigidBody adapter 只读的上端口 marker"
+  },
+  {
+    "id": "BodySource.Health效果",
+    "kind": "GameplayEffect",
+    "numericId": 422001,
+    "owner": "HealthBodyRelation",
+    "displayName": "BodySource.Health效果",
+    "desc": "授予生命 BodySource tag"
+  },
+  {
+    "id": "BodySource.Health",
+    "kind": "GameplayTag",
+    "numericId": 412001,
+    "owner": "HealthBodyRelation",
+    "displayName": "BodySource.Health",
+    "desc": "HealthBody adapter 只读的 source marker"
+  },
+  {
     "id": "GE示例权重",
     "kind": "GameplayModifierChannel",
     "numericId": 430101,

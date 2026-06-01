@@ -7,5 +7,59 @@
     "refreshPolicyId": "无GE刷新策略",
     "enabled": true,
     "desc": "给目标授予 Ropeable tag"
+  },
+  {
+    "effectId": "BodySource.Rigid效果",
+    "durationTicks": 0,
+    "priority": 0,
+    "stackPolicyId": "无GE堆叠策略",
+    "refreshPolicyId": "无GE刷新策略",
+    "enabled": true,
+    "desc": "给目标授予 BodySource.Rigid tag"
+  },
+  {
+    "effectId": "Port.Right效果",
+    "durationTicks": 0,
+    "priority": 0,
+    "stackPolicyId": "无GE堆叠策略",
+    "refreshPolicyId": "无GE刷新策略",
+    "enabled": true,
+    "desc": "给目标授予 Port.Right tag"
+  },
+  {
+    "effectId": "Port.Down效果",
+    "durationTicks": 0,
+    "priority": 0,
+    "stackPolicyId": "无GE堆叠策略",
+    "refreshPolicyId": "无GE刷新策略",
+    "enabled": true,
+    "desc": "给目标授予 Port.Down tag"
+  },
+  {
+    "effectId": "Port.Left效果",
+    "durationTicks": 0,
+    "priority": 0,
+    "stackPolicyId": "无GE堆叠策略",
+    "refreshPolicyId": "无GE刷新策略",
+    "enabled": true,
+    "desc": "给目标授予 Port.Left tag"
+  },
+  {
+    "effectId": "Port.Up效果",
+    "durationTicks": 0,
+    "priority": 0,
+    "stackPolicyId": "无GE堆叠策略",
+    "refreshPolicyId": "无GE刷新策略",
+    "enabled": true,
+    "desc": "给目标授予 Port.Up tag"
+  },
+  {
+    "effectId": "BodySource.Health效果",
+    "durationTicks": 0,
+    "priority": 0,
+    "stackPolicyId": "无GE堆叠策略",
+    "refreshPolicyId": "无GE刷新策略",
+    "enabled": true,
+    "desc": "给目标授予 BodySource.Health tag"
   }
 ]

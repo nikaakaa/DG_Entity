@@ -105,7 +105,7 @@ public sealed class RuntimeWorldEditorTests
             Assert.That(editor.DebugEnabled, Is.True);
             Assert.That(editor.LogInputDiagnostics, Is.False);
             Assert.That(RuntimeWorldEditorUtility.LogDiagnostics, Is.False);
-            Assert.That(GameplayPortDiagnostics.Enabled, Is.False);
+            Assert.That(GameplayEffectDiagnostics.Enabled, Is.False);
         }
         finally
         {
@@ -279,22 +279,16 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void MoveSelected_CreatesBehaviorStartRequestForPushBox()
+    public void MoveSelected_RejectsPushBoxFixture()
     {
         var pushBox = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 0), RuntimeWorldEditorDirection.Right);
 
         var request = RuntimeWorldEditorUtility.CreateMoveBehaviorStartRequest(entityManager, pushBox, RuntimeWorldEditorDirection.Right);
 
-        Assert.That(request, Is.Not.EqualTo(Entity.Null));
-        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, pushBox), Is.True);
+        Assert.That(request, Is.EqualTo(Entity.Null));
+        Assert.That(RuntimeWorldEditorUtility.CanCreateMoveBehaviorStartRequest(entityManager, pushBox), Is.False);
         Assert.That(RuntimeWorldEditorUtility.CanSetPlayerControllerBodySource(entityManager, pushBox), Is.False);
-        Assert.That(entityManager.HasComponent<BehaviorStartRequest>(request), Is.True);
-        var start = entityManager.GetComponentData<BehaviorStartRequest>(request);
-        Assert.That(start.Owner, Is.EqualTo(pushBox));
-        Assert.That(start.Anchor, Is.EqualTo(pushBox));
-        var target = entityManager.GetComponentData<BehaviorRuntimeRequestInputTarget>(request);
-        Assert.That(target.Target, Is.EqualTo(pushBox));
-        Assert.That(entityManager.GetComponentData<MoveDirection>(request).Value, Is.EqualTo(GridDirection.Right));
+        Assert.That(Count<BehaviorStartRequest>(), Is.EqualTo(0));
         Assert.That(Count<BehaviorRequest>(), Is.EqualTo(0));
     }
 
@@ -462,15 +456,15 @@ public sealed class RuntimeWorldEditorTests
     [Test]
     public void CreateSnakeTendonEdge_CreatesGraphCreateRequestWithoutPorts()
     {
-        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
 
-        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, leader, follower);
+        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, endpointA, endpointB);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         var create = entityManager.GetComponentData<GraphCreateRequest>(request);
-        Assert.That(create.A, Is.EqualTo(leader));
-        Assert.That(create.B, Is.EqualTo(follower));
+        Assert.That(create.A, Is.EqualTo(endpointA));
+        Assert.That(create.B, Is.EqualTo(endpointB));
         Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
         Assert.That(CountBuffer<OwnedGameplayTag>(), Is.EqualTo(0));
@@ -480,29 +474,33 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void CreateSnakeTendonEdge_RejectsExistingOutgoingWithoutGraphRequest()
+    public void CreateSnakeTendonEdge_AllowsExistingEndpointNeighborWithoutGraphAuthority()
     {
-        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var other = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-2, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
-        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
         entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
 
-        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, leader, other);
+        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, endpointA, other);
 
-        Assert.That(request, Is.EqualTo(Entity.Null));
-        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(request, Is.Not.EqualTo(Entity.Null));
+        var create = entityManager.GetComponentData<GraphCreateRequest>(request);
+        Assert.That(create.A, Is.EqualTo(endpointA));
+        Assert.That(create.B, Is.EqualTo(other));
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
     }
 
     [Test]
     public void DeleteSnakeTendonEdge_CreatesGraphDestroyRequestOnly()
     {
-        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
-        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
         entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
 
         var request = RuntimeWorldEditorUtility.DeleteSnakeTendonEdgeRequest(entityManager, edge);
@@ -515,80 +513,82 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void SnakeTendonClickTool_ClickLeaderThenFollowerCreatesRequest()
+    public void SnakeTendonClickTool_ClickEndpointsCreatesRequest()
     {
-        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var state = new RuntimeWorldEditorState();
         state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
 
-        var first = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, leader);
-        var second = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, follower);
+        var first = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointA);
+        var second = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointB);
 
         Assert.That(first, Is.EqualTo(Entity.Null));
-        Assert.That(state.PendingSnakeTendonLeader, Is.EqualTo(Entity.Null));
-        Assert.That(state.SelectedEntity, Is.EqualTo(leader));
+        Assert.That(state.PendingSnakeTendonEndpoint, Is.EqualTo(Entity.Null));
+        Assert.That(state.SelectedEntity, Is.EqualTo(endpointA));
         Assert.That(second, Is.Not.EqualTo(Entity.Null));
         var create = entityManager.GetComponentData<GraphCreateRequest>(second);
-        Assert.That(create.A, Is.EqualTo(leader));
-        Assert.That(create.B, Is.EqualTo(follower));
+        Assert.That(create.A, Is.EqualTo(endpointA));
+        Assert.That(create.B, Is.EqualTo(endpointB));
         Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(second), Is.True);
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void SnakeTendonClickTool_ClickLinkedLeaderDeletesOutgoing()
+    public void SnakeTendonClickTool_ClickExistingPairDeletesLink()
     {
-        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
-        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
         entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
         var state = new RuntimeWorldEditorState();
         state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
 
-        var request = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, leader);
+        RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointB);
+        var request = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointA);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
         Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
         Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
-        Assert.That(state.PendingSnakeTendonLeader, Is.EqualTo(Entity.Null));
+        Assert.That(state.PendingSnakeTendonEndpoint, Is.EqualTo(Entity.Null));
     }
 
     [Test]
     public void SnakeTendonClickTool_CancelClearsPendingWithoutRequest()
     {
-        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var endpoint = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var state = new RuntimeWorldEditorState();
         state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
 
-        RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, leader);
+        RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpoint);
         state.CancelTransient();
 
-        Assert.That(state.PendingSnakeTendonLeader, Is.EqualTo(Entity.Null));
+        Assert.That(state.PendingSnakeTendonEndpoint, Is.EqualTo(Entity.Null));
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphDestroyRequest>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void SnakeTendonInspection_ReadsDirectedFactsWithoutWritingAuthority()
+    public void SnakeTendonInspection_ReadsUndirectedFactsWithoutWritingAuthority()
     {
-        var leader = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
-        var follower = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
+        var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
+        var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
-        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
         entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
         var beforeGraphEdges = Count<GraphEdge>();
 
-        var leaderInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, leader);
-        var followerInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, follower);
+        var aInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, endpointA);
+        var bInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, endpointB);
 
-        Assert.That(leaderInspection.OutgoingCount, Is.EqualTo(1));
-        Assert.That(leaderInspection.FirstFollower, Is.EqualTo(follower));
-        Assert.That(leaderInspection.FirstOutgoingEdge, Is.EqualTo(edge));
-        Assert.That(followerInspection.IncomingCount, Is.EqualTo(1));
-        Assert.That(followerInspection.FirstLeader, Is.EqualTo(leader));
+        Assert.That(aInspection.LinkCount, Is.EqualTo(1));
+        Assert.That(aInspection.FirstNeighbor, Is.EqualTo(endpointB));
+        Assert.That(aInspection.FirstEdge, Is.EqualTo(edge));
+        Assert.That(bInspection.LinkCount, Is.EqualTo(1));
+        Assert.That(bInspection.FirstNeighbor, Is.EqualTo(endpointA));
+        Assert.That(bInspection.FirstEdge, Is.EqualTo(edge));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(beforeGraphEdges));
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
     }
@@ -740,6 +740,79 @@ public sealed class RuntimeWorldEditorTests
         Assert.That(loaded, Is.True, loadReason);
         Assert.That(document.RopeRelations.Count, Is.EqualTo(1));
         Assert.That(document.RopeRelations[0].DefinitionId, Is.EqualTo(BehaviorRopeDefinitionRegistry.LengthTwoId.Value));
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void LayoutSnakeTendonRelations_PlaceCreatesGraphRequestsOnly()
+    {
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "snake-layout",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    ClassId = "Actor",
+                    OffsetX = 0,
+                    OffsetY = 0
+                },
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    ClassId = "PushBox",
+                    OffsetX = -1,
+                    OffsetY = 0
+                }
+            },
+            SnakeTendonRelations = new System.Collections.Generic.List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry>
+            {
+                new RuntimeWorldEditorLayoutSnakeTendonRelationEntry
+                {
+                    AOffsetX = 0,
+                    AOffsetY = 0,
+                    BOffsetX = -1,
+                    BOffsetY = 0
+                }
+            }
+        };
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(5, 5));
+
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+        var request = GetSingleEntity<GraphCreateRequest>();
+        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void SaveLayout_PreservesSelectedSnakeTendonRelationDebugDataWithoutWritingAuthority()
+    {
+        var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(2, 2), RuntimeWorldEditorDirection.Right);
+        var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 2), RuntimeWorldEditorDirection.Right);
+        var edge = entityManager.CreateEntity();
+        entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
+        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        var selection = new RuntimeWorldEditorSelectionSet();
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, endpointA, out var endpointASnapshot);
+        RuntimeWorldEditorUtility.TrySnapshot(entityManager, endpointB, out var endpointBSnapshot);
+        selection.Add(endpointASnapshot);
+        selection.Add(endpointBSnapshot);
+        var directory = System.IO.Path.Combine(Application.temporaryCachePath, "runtime-world-editor-tests-snake-layouts");
+
+        if (System.IO.Directory.Exists(directory))
+        {
+            System.IO.Directory.Delete(directory, true);
+        }
+
+        var saved = RuntimeWorldEditorUtility.SaveLayout(entityManager, selection, directory, "snake", out var path, out var reason);
+        var loaded = RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var loadReason);
+
+        Assert.That(saved, Is.True, reason);
+        Assert.That(loaded, Is.True, loadReason);
+        Assert.That(document.SnakeTendonRelations.Count, Is.EqualTo(1));
+        Assert.That(document.SnakeTendonRelations[0].AOffsetX, Is.EqualTo(1));
+        Assert.That(document.SnakeTendonRelations[0].BOffsetX, Is.EqualTo(0));
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
     }

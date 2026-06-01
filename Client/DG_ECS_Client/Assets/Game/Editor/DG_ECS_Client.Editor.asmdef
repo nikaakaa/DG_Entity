@@ -6,7 +6,8 @@
         "Unity.Collections",
         "Unity.Entities",
         "Unity.Scenes",
-        "Unity.Scenes.Editor"
+        "Unity.Scenes.Editor",
+        "Newtonsoft.Json.dll"
     ],
     "includePlatforms": [
         "Editor"

@@ -1,0 +1,89 @@
+{
+  "Name": "test_snake",
+  "Entries": [
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420002,
+        420003,
+        420004
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 1,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420002,
+        420003,
+        420004
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 1,
+      "OffsetY": 1,
+      "Direction": "Right",
+      "ActiveSpecIds": [
+        420001,
+        420002,
+        420003,
+        420004
+      ],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 1,
+      "OffsetY": 0,
+      "Direction": "Down",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 0,
+      "Direction": "Down",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 3,
+      "OffsetY": 0,
+      "Direction": "Down",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    }
+  ],
+  "RopeRelations": [],
+  "SnakeTendonRelations": [
+    {
+      "LeaderOffsetX": 1,
+      "LeaderOffsetY": 1,
+      "FollowerOffsetX": 1,
+      "FollowerOffsetY": 0
+    },
+    {
+      "LeaderOffsetX": 1,
+      "LeaderOffsetY": 0,
+      "FollowerOffsetX": 2,
+      "FollowerOffsetY": 0
+    },
+    {
+      "LeaderOffsetX": 2,
+      "LeaderOffsetY": 0,
+      "FollowerOffsetX": 3,
+      "FollowerOffsetY": 0
+    }
+  ]
+}

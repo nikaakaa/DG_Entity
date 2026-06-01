@@ -1,31 +1,33 @@
 ## ADDED Requirements
 
-### Requirement: Snake Tendon Relation Protocol Entry
-Relation Protocol SHALL provide an approved way to submit snake tendon graph create and destroy requests. The protocol entry SHALL preserve direction by treating the create source as leader and target as follower.
+### Requirement: SnakeLink Relation Protocol Entry
+Relation Protocol SHALL provide an approved way to submit SnakeLink graph create and destroy requests. The protocol entry SHALL preserve the two endpoints but SHALL NOT assign leader / follower semantics to them.
 
-#### Scenario: Create snake tendon request
-- **GIVEN** external code requests a snake tendon link from leader A to follower B
+#### Scenario: Create SnakeLink request
+- **GIVEN** external code requests a SnakeLink between A and B
 - **WHEN** it uses `RelationCrud.CreateEdge(A, B).WithEdgeTag<SnakeTendonEdgeTag>()` or an equivalent approved helper
 - **THEN** a `GraphCreateRequest` is created
 - **AND** the request carries `SnakeTendonEdgeTag`
 - **AND** no `GraphEdge` is written directly by the caller
+- **AND** downstream movement treats A and B as unordered endpoints
 
-#### Scenario: Delete snake tendon request
+#### Scenario: Delete SnakeLink request
 - **GIVEN** an existing edge has `GraphEdge + SnakeTendonEdgeTag`
 - **WHEN** external code deletes the link through the approved Relation Protocol path
 - **THEN** a `GraphDestroyRequest` is created
 - **AND** the caller does not directly destroy the edge entity
 
-### Requirement: Snake Tendon Single Outgoing V1
-The approved snake tendon debug entry SHALL enforce at most one outgoing `SnakeTendonEdgeTag` per leader in v1. Multiple outgoing followers require a separate approved change.
+### Requirement: SnakeLink Multi-Connection
+The approved SnakeLink debug and protocol helper path SHALL allow multiple SnakeLink edges incident to the same endpoint unless another Graph validation rule rejects the exact duplicate edge. It MUST NOT enforce a one outgoing edge limit.
 
-#### Scenario: Existing outgoing edge blocks duplicate create
-- **GIVEN** leader A already has an outgoing `SnakeTendonEdgeTag` edge to B
-- **WHEN** the Runtime World Editor snake tendon entry tries to create A->C
-- **THEN** it does not submit a second create request
-- **AND** it reports that the existing outgoing link must be deleted first
+#### Scenario: Endpoint can connect to multiple neighbors
+- **GIVEN** A already has a SnakeLink edge to B
+- **WHEN** the Runtime World Editor SnakeLink entry creates A--C through Relation Protocol
+- **THEN** it may submit a second create request
+- **AND** it does not reject the request because A already has a SnakeLink neighbor
 
-#### Scenario: Existing same edge skips duplicate create
-- **GIVEN** leader A already has an outgoing `SnakeTendonEdgeTag` edge to B
-- **WHEN** the Runtime World Editor snake tendon entry tries to create A->B again
-- **THEN** it does not submit a duplicate create request
+#### Scenario: Exact duplicate is skipped or rejected deterministically
+- **GIVEN** A already has a SnakeLink edge to B
+- **WHEN** an external entry tries to create A--B again
+- **THEN** the helper skips or rejects the exact duplicate deterministically
+- **AND** it does not create two identical active edge facts for the same unordered endpoint pair

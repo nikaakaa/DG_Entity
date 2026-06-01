@@ -67,10 +67,10 @@ GameplaySemanticQuery.TryGetModifier(target, channel, out aggregate)
 ```text
 PushableTag
 RopeableTag
-GameplayPortTagIds / GameplayPortEffectSpecIds / PortEffectSpecRegistration
+GameplayPortTagIds / GameplayPortEffectSpecIds
 ```
 
-这些只作为迁移兼容入口存在。新玩法不应直接读取它们；读取必须收在 `MovementCapabilityQuery`、`RopeConstraintCapabilityQuery` 或对应 Relation adapter 内部。
+这些只作为迁移兼容入口存在。`PortEffectSpecRegistration` 等 C# registration helper 已归入 Relation adapter 的 `Migration` 目录，不是 Contract Surface 的常规公开入口。新玩法不应直接读取兼容别名；读取必须收在 `MovementCapabilityQuery`、`RopeConstraintCapabilityQuery` 或对应 Relation adapter 内部。
 
 ## 设计边界
 

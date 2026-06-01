@@ -397,7 +397,9 @@ public sealed class BehaviorMovePushTests
         Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(actorBody).Length, Is.EqualTo(1));
         Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(boxBody).Length, Is.EqualTo(1));
         Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(actorBody)[0].SourceKind, Is.EqualTo(BehaviorMovementContributionSourceKind.Request));
+        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(actorBody)[0].LinkMode, Is.EqualTo(BehaviorMovementContributionLinkMode.DrivesLinkedMovement));
         Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(boxBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(boxBody)[0].LinkMode, Is.EqualTo(BehaviorMovementContributionLinkMode.DrivesLinkedMovement));
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(move), Is.False);
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(push), Is.False);
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(move), Is.False);

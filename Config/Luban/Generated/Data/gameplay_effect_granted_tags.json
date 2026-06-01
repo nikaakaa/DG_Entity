@@ -4,5 +4,41 @@
     "tagId": "Ropeable",
     "enabled": true,
     "desc": "RopeConstraint 只读 tag view"
+  },
+  {
+    "effectId": "BodySource.Rigid效果",
+    "tagId": "BodySource.Rigid",
+    "enabled": true,
+    "desc": "RigidBody adapter 只读 source marker"
+  },
+  {
+    "effectId": "Port.Right效果",
+    "tagId": "Port.Right",
+    "enabled": true,
+    "desc": "RigidBody adapter 只读右端口 marker"
+  },
+  {
+    "effectId": "Port.Down效果",
+    "tagId": "Port.Down",
+    "enabled": true,
+    "desc": "RigidBody adapter 只读下端口 marker"
+  },
+  {
+    "effectId": "Port.Left效果",
+    "tagId": "Port.Left",
+    "enabled": true,
+    "desc": "RigidBody adapter 只读左端口 marker"
+  },
+  {
+    "effectId": "Port.Up效果",
+    "tagId": "Port.Up",
+    "enabled": true,
+    "desc": "RigidBody adapter 只读上端口 marker"
+  },
+  {
+    "effectId": "BodySource.Health效果",
+    "tagId": "BodySource.Health",
+    "enabled": true,
+    "desc": "HealthBody adapter 只读 source marker"
   }
 ]

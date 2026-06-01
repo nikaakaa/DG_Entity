@@ -10,6 +10,12 @@ public enum BehaviorMovementContributionSourceKind : byte
     Test = 255
 }
 
+public enum BehaviorMovementContributionLinkMode : byte
+{
+    None = 0,
+    DrivesLinkedMovement = 1
+}
+
 public enum BehaviorMovementReductionStatus : byte
 {
     None = 0,
@@ -38,6 +44,7 @@ public struct BehaviorMovementContribution : IBufferElementData
     public int2 Direction;
     public int Strength;
     public BehaviorMovementContributionSourceKind SourceKind;
+    public BehaviorMovementContributionLinkMode LinkMode;
     public uint Tick;
     public int Priority;
     public ulong StableSortKey;
@@ -66,6 +73,7 @@ public struct BehaviorMovementReductionSource : IBufferElementData
     public BehaviorRequestId RequestId;
     public Entity RequestEntity;
     public Entity SubjectBody;
+    public BehaviorMovementContributionSourceKind SourceKind;
     public uint Tick;
 }
 
@@ -110,6 +118,7 @@ public struct BehaviorMovementReductionInput
     public Entity RequestEntity;
     public int2 Direction;
     public int Strength;
+    public BehaviorMovementContributionSourceKind SourceKind;
     public uint Tick;
     public int Priority;
     public ulong StableSortKey;

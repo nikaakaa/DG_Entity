@@ -11,7 +11,7 @@ public struct BehaviorGeneratedIdRegistryEntry
 
 public static class BehaviorGeneratedIdRegistryCatalog
 {
-    public const int EntryCount = 26;
+    public const int EntryCount = 53;
 
     public static BehaviorGeneratedIdRegistryEntry GetEntry(int index)
     {
@@ -92,13 +92,256 @@ public static class BehaviorGeneratedIdRegistryCatalog
             case 8:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
+                    Id = new FixedString64Bytes("Port.Right效果"),
+                    Kind = new FixedString64Bytes("GameplayEffect"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 420001UL
+                };
+
+            case 9:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Port.Down效果"),
+                    Kind = new FixedString64Bytes("GameplayEffect"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 420002UL
+                };
+
+            case 10:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Port.Left效果"),
+                    Kind = new FixedString64Bytes("GameplayEffect"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 420003UL
+                };
+
+            case 11:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Port.Up效果"),
+                    Kind = new FixedString64Bytes("GameplayEffect"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 420004UL
+                };
+
+            case 12:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("BodySource.Rigid效果"),
+                    Kind = new FixedString64Bytes("GameplayEffect"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 421001UL
+                };
+
+            case 13:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("BodySource.Health效果"),
+                    Kind = new FixedString64Bytes("GameplayEffect"),
+                    Owner = new FixedString64Bytes("HealthBodyRelation"),
+                    NumericId = 422001UL
+                };
+
+            case 14:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("可被绳子拉动"),
+                    Kind = new FixedString64Bytes("GameplayEffect"),
+                    Owner = new FixedString64Bytes("RopeConstraint"),
+                    NumericId = 430001UL
+                };
+
+            case 15:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE目标作为Owner"),
+                    Kind = new FixedString64Bytes("GameplayEffectEntityBinding"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 1UL
+                };
+
+            case 16:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE施加者作为Owner"),
+                    Kind = new FixedString64Bytes("GameplayEffectEntityBinding"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 2UL
+                };
+
+            case 17:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE目标作为Anchor"),
+                    Kind = new FixedString64Bytes("GameplayEffectEntityBinding"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 3UL
+                };
+
+            case 18:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE施加者作为Anchor"),
+                    Kind = new FixedString64Bytes("GameplayEffectEntityBinding"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 4UL
+                };
+
+            case 19:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE目标作为Target"),
+                    Kind = new FixedString64Bytes("GameplayEffectEntityBinding"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 5UL
+                };
+
+            case 20:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("无GE刷新策略"),
+                    Kind = new FixedString64Bytes("GameplayEffectRefreshPolicy"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 0UL
+                };
+
+            case 21:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("无GE堆叠策略"),
+                    Kind = new FixedString64Bytes("GameplayEffectStackPolicy"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 0UL
+                };
+
+            case 22:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE示例OnApplied启动尝试移动"),
+                    Kind = new FixedString64Bytes("GameplayEffectTriggerBinding"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 430201UL
+                };
+
+            case 23:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE示例OnActiveTick启动尝试移动"),
+                    Kind = new FixedString64Bytes("GameplayEffectTriggerBinding"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 430202UL
+                };
+
+            case 24:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE触发OnApplied"),
+                    Kind = new FixedString64Bytes("GameplayEffectTriggerEvent"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 1UL
+                };
+
+            case 25:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE触发OnActiveTick"),
+                    Kind = new FixedString64Bytes("GameplayEffectTriggerEvent"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 2UL
+                };
+
+            case 26:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE每目标每行为每tick去重"),
+                    Kind = new FixedString64Bytes("GameplayEffectTriggerPolicy"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 1UL
+                };
+
+            case 27:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("GE示例权重"),
+                    Kind = new FixedString64Bytes("GameplayModifierChannel"),
+                    Owner = new FixedString64Bytes("GameplayEffect"),
+                    NumericId = 430101UL
+                };
+
+            case 28:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Port.Right"),
+                    Kind = new FixedString64Bytes("GameplayTag"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 410001UL
+                };
+
+            case 29:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Port.Down"),
+                    Kind = new FixedString64Bytes("GameplayTag"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 410002UL
+                };
+
+            case 30:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Port.Left"),
+                    Kind = new FixedString64Bytes("GameplayTag"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 410003UL
+                };
+
+            case 31:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Port.Up"),
+                    Kind = new FixedString64Bytes("GameplayTag"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 410004UL
+                };
+
+            case 32:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("BodySource.Rigid"),
+                    Kind = new FixedString64Bytes("GameplayTag"),
+                    Owner = new FixedString64Bytes("RigidBodyRelation"),
+                    NumericId = 411001UL
+                };
+
+            case 33:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("BodySource.Health"),
+                    Kind = new FixedString64Bytes("GameplayTag"),
+                    Owner = new FixedString64Bytes("HealthBodyRelation"),
+                    NumericId = 412001UL
+                };
+
+            case 34:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
+                    Id = new FixedString64Bytes("Ropeable"),
+                    Kind = new FixedString64Bytes("GameplayTag"),
+                    Owner = new FixedString64Bytes("RopeConstraint"),
+                    NumericId = 431003UL
+                };
+
+            case 35:
+                return new BehaviorGeneratedIdRegistryEntry
+                {
                     Id = new FixedString64Bytes("无输入"),
                     Kind = new FixedString64Bytes("InputSlot"),
                     Owner = new FixedString64Bytes("Core"),
                     NumericId = 0UL
                 };
 
-            case 9:
+            case 36:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("网格位移输入"),
@@ -107,7 +350,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1UL
                 };
 
-            case 10:
+            case 37:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("移动推动模块"),
@@ -116,7 +359,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 100UL
                 };
 
-            case 11:
+            case 38:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("写入网格位置冲突键"),
@@ -125,7 +368,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1UL
                 };
 
-            case 12:
+            case 39:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("占用网格单元冲突键"),
@@ -134,7 +377,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 2UL
                 };
 
-            case 13:
+            case 40:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("移动目标冲突键"),
@@ -143,7 +386,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 3UL
                 };
 
-            case 14:
+            case 41:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("网格位移计划"),
@@ -152,7 +395,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1UL
                 };
 
-            case 15:
+            case 42:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("无策略"),
@@ -161,7 +404,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 0UL
                 };
 
-            case 16:
+            case 43:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("移动请求"),
@@ -170,7 +413,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1001UL
                 };
 
-            case 17:
+            case 44:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("推动请求"),
@@ -179,7 +422,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1002UL
                 };
 
-            case 18:
+            case 45:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("目标刚体范围解析"),
@@ -188,7 +431,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1UL
                 };
 
-            case 19:
+            case 46:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("后果失败"),
@@ -197,7 +440,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 6UL
                 };
 
-            case 20:
+            case 47:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("后果阻塞"),
@@ -206,7 +449,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 7UL
                 };
 
-            case 21:
+            case 48:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("计划拒绝"),
@@ -215,7 +458,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 8UL
                 };
 
-            case 22:
+            case 49:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("推动请求已创建"),
@@ -224,7 +467,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 9UL
                 };
 
-            case 23:
+            case 50:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("移动推动声明Trace"),
@@ -233,7 +476,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1001UL
                 };
 
-            case 24:
+            case 51:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("推动请求创建Trace"),
@@ -242,7 +485,7 @@ public static class BehaviorGeneratedIdRegistryCatalog
                     NumericId = 1002UL
                 };
 
-            case 25:
+            case 52:
                 return new BehaviorGeneratedIdRegistryEntry
                 {
                     Id = new FixedString64Bytes("移动推动Trace阶段"),

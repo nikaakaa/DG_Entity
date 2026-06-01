@@ -8,12 +8,14 @@ public sealed class BehaviorSnakeTendonFollowTests
     private World world;
     private EntityManager entityManager;
     private BehaviorSnakeTendonFollowSystem snakeTendonSystem;
+    private BehaviorSnakeTendonDistanceValidationSystem snakeTendonDistanceSystem;
     private BehaviorMovementContributionReducerSystem reducerSystem;
     private BehaviorMovementSolveSystem solveSystem;
     private BehaviorMovementPlanBuildSystem planBuildSystem;
     private BehaviorPlanArbitrationSystem arbitrationSystem;
     private BehaviorGridPositionCommitSystem commitSystem;
     private GridSpatialIndexBuildSystem spatialIndexSystem;
+    private BehaviorMovePushBlockedByPushableSystem blockedByPushableSystem;
 
     [SetUp]
     public void SetUp()
@@ -21,12 +23,14 @@ public sealed class BehaviorSnakeTendonFollowTests
         world = new World("BehaviorSnakeTendonFollowTests");
         entityManager = world.EntityManager;
         snakeTendonSystem = world.CreateSystemManaged<BehaviorSnakeTendonFollowSystem>();
+        snakeTendonDistanceSystem = world.CreateSystemManaged<BehaviorSnakeTendonDistanceValidationSystem>();
         reducerSystem = world.CreateSystemManaged<BehaviorMovementContributionReducerSystem>();
         solveSystem = world.CreateSystemManaged<BehaviorMovementSolveSystem>();
         planBuildSystem = world.CreateSystemManaged<BehaviorMovementPlanBuildSystem>();
         arbitrationSystem = world.CreateSystemManaged<BehaviorPlanArbitrationSystem>();
         commitSystem = world.CreateSystemManaged<BehaviorGridPositionCommitSystem>();
         spatialIndexSystem = world.CreateSystemManaged<GridSpatialIndexBuildSystem>();
+        blockedByPushableSystem = world.CreateSystemManaged<BehaviorMovePushBlockedByPushableSystem>();
     }
 
     [TearDown]
@@ -36,27 +40,7 @@ public sealed class BehaviorSnakeTendonFollowTests
     }
 
     [Test]
-    public void SnakeTendonFollow_LeaderMoveCreatesFollowerCorrectionToLeaderOldCell()
-    {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-1, 0), 2);
-        var aBody = CreateRigidBody(a);
-        var bBody = CreateRigidBody(b);
-        var request = CreateRequest(1);
-        CreateSnakeTendonEdge(a, b);
-        AddContribution(aBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-
-        snakeTendonSystem.Update();
-
-        var contribution = entityManager.GetBuffer<BehaviorMovementContribution>(bBody)[0];
-        Assert.That(contribution.Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(contribution.SourceKind, Is.EqualTo(BehaviorMovementContributionSourceKind.SnakeTendonFollow));
-        Assert.That(contribution.SourceRequestEntity, Is.EqualTo(request));
-    }
-
-    [Test]
-    public void SnakeTendonFollow_ChainCreatesFollowerCorrections()
+    public void SnakeLink_ChainMoveAddsTrailContributions()
     {
         var a = CreateGridEntity(new int2(0, 0), 1);
         var b = CreateGridEntity(new int2(-1, 0), 2);
@@ -64,162 +48,243 @@ public sealed class BehaviorSnakeTendonFollowTests
         var aBody = CreateRigidBody(a);
         var bBody = CreateRigidBody(b);
         var cBody = CreateRigidBody(c);
-        var request = CreateRequest(2);
-        CreateSnakeTendonEdge(a, b);
-        CreateSnakeTendonEdge(b, c);
-        AddContribution(aBody, request, new int2(1, 0), 10);
+        var request = CreateRequest(1);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(b, c);
+        AddContribution(aBody, request, new int2(0, 1), 10);
         SetTick(10, TickPipelineFlags.BehaviorVm);
 
         snakeTendonSystem.Update();
 
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(bBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(cBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
+        Assert.That(GetContribution(bBody, 0).Direction, Is.EqualTo(new int2(1, 0)));
+        Assert.That(GetContribution(cBody, 0).Direction, Is.EqualTo(new int2(1, 0)));
+        Assert.That(GetContribution(bBody, 0).SourceKind, Is.EqualTo(BehaviorMovementContributionSourceKind.SnakeTendonFollow));
+        Assert.That(GetContribution(cBody, 0).SourceRequestEntity, Is.EqualTo(request));
     }
 
     [Test]
-    public void SnakeTendonFollow_FollowerAlreadyAtLeaderOldCellCreatesNoCorrection()
+    public void SnakeLink_ChainTurnCommitsTrailFollow()
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(0, 0), 2);
-        var aBody = CreateRigidBody(a);
-        var bBody = CreateRigidBody(b);
-        var request = CreateRequest(3);
-        CreateSnakeTendonEdge(a, b);
-        AddContribution(aBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-
-        snakeTendonSystem.Update();
-
-        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(bBody), Is.False);
-    }
-
-    [Test]
-    public void SnakeTendonFollow_SeparatedHeadMoveShiftsWholeComponentWithoutInvalidCorrection()
-    {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-2, 0), 2);
-        var aBody = CreateRigidBody(a);
-        var bBody = CreateRigidBody(b);
-        var request = CreateRequest(4);
-        CreateSnakeTendonEdge(a, b);
-        AddContribution(aBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-
-        snakeTendonSystem.Update();
-
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(aBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(bBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
-    }
-
-    [Test]
-    public void SnakeTendonFollow_CycleConflictMarksRequestFailed()
-    {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-1, 0), 2);
+        var a = CreateGridEntity(new int2(0, 0), 11);
+        var b = CreateGridEntity(new int2(-1, 0), 12);
+        var c = CreateGridEntity(new int2(-2, 0), 13);
         var aBody = CreateRigidBody(a);
         CreateRigidBody(b);
-        var request = CreateRequest(5);
-        CreateSnakeTendonEdge(a, b);
-        CreateSnakeTendonEdge(b, a);
-        AddContribution(aBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
+        CreateRigidBody(c);
+        var request = CreateRequest(11);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(b, c);
+        AddContribution(aBody, request, new int2(0, 1), 10);
 
-        snakeTendonSystem.Update();
+        RunMovementPipeline(10);
 
-        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
-        Assert.That(terminal.Detail.ToString(), Is.EqualTo("SnakeTendonConflictingCorrection"));
+        AssertCell(a, new int2(0, 1));
+        AssertCell(b, new int2(0, 0));
+        AssertCell(c, new int2(-1, 0));
+        AssertSucceeded(request);
     }
 
     [Test]
-    public void SnakeTendonFollow_BudgetExceededMarksRequestFailed()
+    public void SnakeLink_MiddleSidePushMovesChainAsOneBar()
     {
-        var previous = Entity.Null;
-        var previousBody = Entity.Null;
-        var request = CreateRequest(10);
-
-        for (var i = 0; i < 18; i++)
-        {
-            var segment = CreateGridEntity(new int2(-i, 0), (ulong)(100 + i));
-            var body = CreateRigidBody(segment);
-
-            if (i == 0)
-            {
-                AddContribution(body, request, new int2(1, 0), 10);
-            }
-            else
-            {
-                CreateSnakeTendonEdge(previous, segment);
-            }
-
-            previous = segment;
-            previousBody = body;
-        }
-
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-
-        snakeTendonSystem.Update();
-
-        var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Failed));
-        Assert.That(terminal.Detail.ToString(), Is.EqualTo("SnakeTendonUnstableWithinBudget"));
-        Assert.That(entityManager.HasBuffer<BehaviorMovementContribution>(previousBody), Is.False);
-    }
-
-    [Test]
-    public void SnakeTendonFollow_CorrectionEntersMovementReducer()
-    {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-1, 0), 2);
-        var aBody = CreateRigidBody(a);
+        var a = CreateGridEntity(new int2(0, 0), 21);
+        var b = CreateGridEntity(new int2(0, -1), 22);
+        var c = CreateGridEntity(new int2(0, -2), 23);
+        CreateRigidBody(a);
         var bBody = CreateRigidBody(b);
-        var request = CreateRequest(6);
-        CreateSnakeTendonEdge(a, b);
-        AddContribution(aBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-
-        snakeTendonSystem.Update();
-        reducerSystem.Update();
-
-        Assert.That(entityManager.HasBuffer<BehaviorMovementReduction>(bBody), Is.True);
-        var reduction = entityManager.GetBuffer<BehaviorMovementReduction>(bBody)[0];
-        Assert.That(reduction.Status, Is.EqualTo(BehaviorMovementReductionStatus.Resolved));
-        Assert.That(reduction.Direction, Is.EqualTo(new int2(1, 0)));
-    }
-
-    [Test]
-    public void SnakeTendonFollow_ExternalMoveOnMiddleShiftsWholeComponent()
-    {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(0, -1), 2);
-        var c = CreateGridEntity(new int2(0, -2), 3);
-        var aBody = CreateRigidBody(a);
-        var bBody = CreateRigidBody(b);
-        var cBody = CreateRigidBody(c);
-        var request = CreateRequest(12);
-        CreateSnakeTendonEdge(a, b);
-        CreateSnakeTendonEdge(b, c);
+        CreateRigidBody(c);
+        var request = CreateRequest(21, BehaviorMovePushRequestTypes.PushRequest);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(b, c);
         AddContribution(bBody, request, new int2(1, 0), 10);
+
+        RunMovementPipeline(10);
+
+        AssertCell(a, new int2(1, 0));
+        AssertCell(b, new int2(1, -1));
+        AssertCell(c, new int2(1, -2));
+        AssertSucceeded(request);
+    }
+
+    [Test]
+    public void SnakeLink_EndPushUsesTrailFollow()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 131);
+        var b = CreateGridEntity(new int2(-1, 0), 132);
+        var c = CreateGridEntity(new int2(-2, 0), 133);
+        var aBody = CreateRigidBody(a);
+        CreateRigidBody(b);
+        CreateRigidBody(c);
+        var request = CreateRequest(131, BehaviorMovePushRequestTypes.PushRequest);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(b, c);
+        AddContribution(aBody, request, new int2(0, 1), 10);
+
+        RunMovementPipeline(10);
+
+        AssertCell(a, new int2(0, 1));
+        AssertCell(b, new int2(0, 0));
+        AssertCell(c, new int2(-1, 0));
+        AssertSucceeded(request);
+    }
+
+    [Test]
+    public void SnakeLink_BranchMovesOneTrailPathAndCarriesSideBranch()
+    {
+        var a = CreateGridEntity(new int2(-1, 0), 31);
+        var b = CreateGridEntity(new int2(0, 0), 32);
+        var c = CreateGridEntity(new int2(1, 0), 33);
+        var d = CreateGridEntity(new int2(0, -1), 34);
+        var e = CreateGridEntity(new int2(1, -1), 35);
+        var f = CreateGridEntity(new int2(1, -2), 36);
+        CreateRigidBody(a);
+        var bBody = CreateRigidBody(b);
+        CreateRigidBody(c);
+        CreateRigidBody(d);
+        CreateRigidBody(e);
+        CreateRigidBody(f);
+        var request = CreateRequest(31);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(b, c);
+        CreateSnakeLink(b, d);
+        CreateSnakeLink(d, e);
+        CreateSnakeLink(e, f);
+        AddContribution(bBody, request, new int2(-1, 0), 10);
+
+        RunMovementPipeline(10);
+
+        AssertCell(a, new int2(-2, 0));
+        AssertCell(b, new int2(-1, 0));
+        AssertCell(c, new int2(0, 0));
+        AssertCell(d, new int2(-1, -1));
+        AssertCell(e, new int2(0, -1));
+        AssertCell(f, new int2(1, -1));
+        AssertSucceeded(request);
+    }
+
+    [Test]
+    public void SnakeLink_BentTrailFallsBackToCarryWhenTargetCellReserved()
+    {
+        var a = CreateGridEntity(new int2(4, 4), 141);
+        var b = CreateGridEntity(new int2(4, 3), 142);
+        var c = CreateGridEntity(new int2(3, 3), 143);
+        var d = CreateGridEntity(new int2(3, 2), 144);
+        var aBody = CreateRigidBody(a);
+        CreateRigidBody(b);
+        CreateRigidBody(c);
+        CreateRigidBody(d);
+        var request = CreateRequest(141);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(c, b);
+        CreateSnakeLink(c, d);
+        AddContribution(aBody, request, new int2(0, -1), 10);
+
+        RunMovementPipeline(10);
+
+        AssertCell(a, new int2(4, 3));
+        AssertCell(b, new int2(4, 2));
+        AssertCell(c, new int2(3, 2));
+        AssertCell(d, new int2(3, 1));
+        AssertNoDuplicateCells(a, b, c, d);
+        AssertSucceeded(request);
+    }
+
+    [Test]
+    public void SnakeLink_CycleFailsInsteadOfRigidTranslation()
+    {
+        var a = CreateGridEntity(new int2(0, 1), 41);
+        var b = CreateGridEntity(new int2(1, 1), 42);
+        var c = CreateGridEntity(new int2(1, 0), 43);
+        var d = CreateGridEntity(new int2(0, 0), 44);
+        CreateRigidBody(a);
+        CreateRigidBody(b);
+        var cBody = CreateRigidBody(c);
+        CreateRigidBody(d);
+        var request = CreateRequest(41);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(b, c);
+        CreateSnakeLink(c, d);
+        CreateSnakeLink(d, a);
+        AddContribution(cBody, request, new int2(0, 1), 10);
+
+        RunMovementPipeline(10);
+
+        AssertCell(a, new int2(0, 1));
+        AssertCell(b, new int2(1, 1));
+        AssertCell(c, new int2(1, 0));
+        AssertCell(d, new int2(0, 0));
+        AssertTerminal(request, BehaviorResultClasses.Failed, "SnakeTendonInvalidCorrection");
+    }
+
+    [Test]
+    public void SnakeLink_RigidBodyEndpointMovesWholeBodyAndLinkedBody()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 51);
+        var carrier = CreateGridEntity(new int2(0, 1), 52);
+        var b = CreateGridEntity(new int2(-1, 0), 53);
+        var compositeBody = CreateRigidBody(a, carrier);
+        CreateRigidBody(b);
+        var request = CreateRequest(51);
+        CreateSnakeLink(a, b);
+        AddContribution(compositeBody, request, new int2(1, 0), 10);
+
+        RunMovementPipeline(10);
+
+        AssertCell(a, new int2(1, 0));
+        AssertCell(carrier, new int2(1, 1));
+        AssertCell(b, new int2(0, 0));
+        AssertSucceeded(request);
+    }
+
+    [Test]
+    public void SnakeLink_SameBodyEdgeIgnored()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 61);
+        var b = CreateGridEntity(new int2(0, 1), 62);
+        var body = CreateRigidBody(a, b);
+        var request = CreateRequest(61);
+        CreateSnakeLink(a, b);
+        AddContribution(body, request, new int2(1, 0), 10);
         SetTick(10, TickPipelineFlags.BehaviorVm);
 
         snakeTendonSystem.Update();
 
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(aBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(bBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(cBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
+        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(body).Length, Is.EqualTo(1));
         Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
     }
 
     [Test]
-    public void SnakeTendonFollow_CohesiveMoveDoesNotDuplicateExistingSameDirectionInputs()
+    public void SnakeLink_MultipleRootsDifferentDirectionsConflict()
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(0, -1), 2);
+        var a = CreateGridEntity(new int2(0, 0), 71);
+        var b = CreateGridEntity(new int2(-1, 0), 72);
+        var c = CreateGridEntity(new int2(-2, 0), 73);
+        var aBody = CreateRigidBody(a);
+        CreateRigidBody(b);
+        var cBody = CreateRigidBody(c);
+        var requestA = CreateRequest(71);
+        var requestC = CreateRequest(72);
+        CreateSnakeLink(a, b);
+        CreateSnakeLink(b, c);
+        AddContribution(aBody, requestA, new int2(1, 0), 10);
+        AddContribution(cBody, requestC, new int2(0, 1), 10);
+        SetTick(10, TickPipelineFlags.BehaviorVm);
+
+        snakeTendonSystem.Update();
+
+        AssertTerminal(requestA, BehaviorResultClasses.Failed, "SnakeTendonConflictingCorrection");
+        AssertTerminal(requestC, BehaviorResultClasses.Failed, "SnakeTendonConflictingCorrection");
+    }
+
+    [Test]
+    public void SnakeLink_SameRequestSameDirectionDoesNotDuplicateContribution()
+    {
+        var a = CreateGridEntity(new int2(0, 0), 81);
+        var b = CreateGridEntity(new int2(-1, 0), 82);
         var aBody = CreateRigidBody(a);
         var bBody = CreateRigidBody(b);
-        var request = CreateRequest(16);
-        CreateSnakeTendonEdge(a, b);
+        var request = CreateRequest(81);
+        CreateSnakeLink(a, b);
         AddContribution(aBody, request, new int2(1, 0), 10);
         AddContribution(bBody, request, new int2(1, 0), 10);
         SetTick(10, TickPipelineFlags.BehaviorVm);
@@ -232,95 +297,75 @@ public sealed class BehaviorSnakeTendonFollowTests
     }
 
     [Test]
-    public void SnakeTendonFollow_SeparatedComponentMovesCohesivelyWithoutInvalidCorrection()
+    public void SnakeLink_SeparatedEdgeTouchedByMoveFails()
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(3, 0), 2);
+        var a = CreateGridEntity(new int2(0, 0), 91);
+        var b = CreateGridEntity(new int2(3, 0), 92);
         var aBody = CreateRigidBody(a);
-        var bBody = CreateRigidBody(b);
-        var request = CreateRequest(13);
-        CreateSnakeTendonEdge(a, b);
-        AddContribution(bBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
+        CreateRigidBody(b);
+        var request = CreateRequest(91);
+        CreateSnakeLink(a, b);
+        AddContribution(aBody, request, new int2(1, 0), 10);
 
-        snakeTendonSystem.Update();
+        RunMovementPipeline(10);
 
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(aBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetBuffer<BehaviorMovementContribution>(bBody)[0].Direction, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.HasComponent<BehaviorRequestTerminal>(request), Is.False);
+        AssertCell(a, new int2(0, 0));
+        AssertCell(b, new int2(3, 0));
+        AssertTerminal(request, BehaviorResultClasses.Failed, "SnakeTendonInvalidCorrection");
     }
 
     [Test]
-    public void SnakeTendonFollow_ExternalMoveCommitShiftsWholeComponentTogether()
+    public void SnakeLink_WallBlockerPreventsPartialCommit()
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(0, -1), 2);
-        var c = CreateGridEntity(new int2(0, -2), 3);
-        CreateRigidBody(a);
-        var bBody = CreateRigidBody(b);
-        CreateRigidBody(c);
-        var request = CreateRequest(14);
-        CreateSnakeTendonEdge(a, b);
-        CreateSnakeTendonEdge(b, c);
-        AddContribution(bBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-        BuildGridIndex();
+        var a = CreateGridEntity(new int2(0, 0), 101);
+        var b = CreateGridEntity(new int2(-1, 0), 102);
+        CreateGridEntity(new int2(1, 0), 103);
+        var aBody = CreateRigidBody(a);
+        CreateRigidBody(b);
+        var request = CreateRequest(101);
+        CreateSnakeLink(a, b);
+        AddContribution(aBody, request, new int2(1, 0), 10);
 
-        snakeTendonSystem.Update();
-        reducerSystem.Update();
-        solveSystem.Update();
-        planBuildSystem.Update();
-        arbitrationSystem.Update();
-        SetTick(10, TickPipelineFlags.Commit);
-        commitSystem.Update();
+        RunMovementPipeline(10);
 
-        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(1, -1)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(c).Value, Is.EqualTo(new int2(1, -2)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        AssertCell(a, new int2(0, 0));
+        AssertCell(b, new int2(-1, 0));
+        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
     }
 
     [Test]
-    public void SnakeTendonFollow_ExternalMoveBlockedPreventsPartialCommit()
+    public void SnakeLink_PushableBlockerCreatesPushRequestWithoutPartialCommit()
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(0, -1), 2);
-        var c = CreateGridEntity(new int2(0, -2), 3);
-        CreateGridEntity(new int2(1, -2), 4);
-        CreateRigidBody(a);
-        var bBody = CreateRigidBody(b);
-        CreateRigidBody(c);
-        var request = CreateRequest(15);
-        CreateSnakeTendonEdge(a, b);
-        CreateSnakeTendonEdge(b, c);
-        AddContribution(bBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-        BuildGridIndex();
+        var a = CreateGridEntity(new int2(0, 0), 111);
+        var b = CreateGridEntity(new int2(-1, 0), 112);
+        var box = CreateGridEntity(new int2(1, 0), 113);
+        entityManager.AddComponentData(box, new PushableTag());
+        var aBody = CreateRigidBody(a);
+        CreateRigidBody(b);
+        CreateRigidBody(box);
+        var request = CreateRequest(111, BehaviorMovePushRequestTypes.PushRequest);
+        CreateSnakeLink(a, b);
+        AddContribution(aBody, request, new int2(1, 0), 10);
 
-        snakeTendonSystem.Update();
-        reducerSystem.Update();
-        solveSystem.Update();
-        planBuildSystem.Update();
-        arbitrationSystem.Update();
-        SetTick(10, TickPipelineFlags.Commit);
-        commitSystem.Update();
+        RunMovementPipeline(10, runDownstream: true, commit: false);
 
-        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 0)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(0, -1)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(c).Value, Is.EqualTo(new int2(0, -2)));
+        AssertCell(a, new int2(0, 0));
+        AssertCell(b, new int2(-1, 0));
+        AssertCell(box, new int2(1, 0));
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
-        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorMovePushResultReasons.PushRequestCreated));
+        Assert.That(Count<BehaviorPushRequestInput>(), Is.EqualTo(1));
     }
 
     [Test]
-    public void SnakeTendonFollow_DoesNotWriteGridGraphPlanResultOrPresentationFacts()
+    public void SnakeLink_DoesNotWriteGridGraphPlanResultOrPresentationFacts()
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-1, 0), 2);
+        var a = CreateGridEntity(new int2(0, 0), 121);
+        var b = CreateGridEntity(new int2(-1, 0), 122);
         var aBody = CreateRigidBody(a);
-        var request = CreateRequest(7);
-        var edge = CreateSnakeTendonEdge(a, b);
+        var request = CreateRequest(121);
+        var edge = CreateSnakeLink(a, b);
         AddContribution(aBody, request, new int2(1, 0), 10);
         SetTick(10, TickPipelineFlags.BehaviorVm);
         var beforeGraphEdges = Count<GraphEdge>();
@@ -330,126 +375,71 @@ public sealed class BehaviorSnakeTendonFollowTests
         Assert.That(Count<GraphEdge>(), Is.EqualTo(beforeGraphEdges));
         Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
         Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
-        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 0)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(-1, 0)));
+        AssertCell(a, new int2(0, 0));
+        AssertCell(b, new int2(-1, 0));
         Assert.That(entityManager.HasBuffer<BehaviorConsequencePlan>(request), Is.False);
         Assert.That(Count<BehaviorResult>(), Is.EqualTo(0));
         Assert.That(Count<TransientEventTag>(), Is.EqualTo(0));
     }
 
-    [Test]
-    public void SnakeTendonFollow_CommitMovesChainTogether()
+    private void RunMovementPipeline(uint tick, bool runDownstream = false, bool commit = true)
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-1, 0), 2);
-        var c = CreateGridEntity(new int2(-2, 0), 3);
-        var aBody = CreateRigidBody(a);
-        CreateRigidBody(b);
-        CreateRigidBody(c);
-        var request = CreateRequest(8);
-        CreateSnakeTendonEdge(a, b);
-        CreateSnakeTendonEdge(b, c);
-        AddContribution(aBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-        BuildGridIndex();
-
+        SetTick(tick, TickPipelineFlags.BehaviorVm);
+        BuildGridIndex(tick);
         snakeTendonSystem.Update();
         reducerSystem.Update();
         solveSystem.Update();
+        snakeTendonDistanceSystem.Update();
         planBuildSystem.Update();
-        arbitrationSystem.Update();
-        SetTick(10, TickPipelineFlags.Commit);
-        commitSystem.Update();
 
-        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(1, 0)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(0, 0)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(c).Value, Is.EqualTo(new int2(-1, 0)));
+        if (runDownstream)
+        {
+            blockedByPushableSystem.Update();
+        }
+
+        arbitrationSystem.Update();
+
+        if (commit)
+        {
+            SetTick(tick, TickPipelineFlags.Commit);
+            commitSystem.Update();
+        }
+    }
+
+    private BehaviorMovementContribution GetContribution(Entity body, int index)
+    {
+        return entityManager.GetBuffer<BehaviorMovementContribution>(body)[index];
+    }
+
+    private void AssertCell(Entity entity, int2 expected)
+    {
+        Assert.That(entityManager.GetComponentData<GridPosition>(entity).Value, Is.EqualTo(expected));
+    }
+
+    private void AssertSucceeded(Entity request)
+    {
         Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
     }
 
-    [Test]
-    public void SnakeTendonFollow_AdjacentHeadTurnUsesTrailFollowNotCohesiveTranslation()
+    private void AssertNoDuplicateCells(params Entity[] entities)
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-1, 0), 2);
-        var c = CreateGridEntity(new int2(-2, 0), 3);
-        var aBody = CreateRigidBody(a);
-        CreateRigidBody(b);
-        CreateRigidBody(c);
-        var request = CreateRequest(18);
-        CreateSnakeTendonEdge(a, b);
-        CreateSnakeTendonEdge(b, c);
-        AddContribution(aBody, request, new int2(0, 1), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-        BuildGridIndex();
+        for (int i = 0; i < entities.Length; i++)
+        {
+            var left = entityManager.GetComponentData<GridPosition>(entities[i]).Value;
 
-        snakeTendonSystem.Update();
-        reducerSystem.Update();
-        solveSystem.Update();
-        planBuildSystem.Update();
-        arbitrationSystem.Update();
-        SetTick(10, TickPipelineFlags.Commit);
-        commitSystem.Update();
-
-        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 1)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(0, 0)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(c).Value, Is.EqualTo(new int2(-1, 0)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
+            for (int j = i + 1; j < entities.Length; j++)
+            {
+                var right = entityManager.GetComponentData<GridPosition>(entities[j]).Value;
+                Assert.That(right, Is.Not.EqualTo(left));
+            }
+        }
     }
 
-    [Test]
-    public void SnakeTendonFollow_CommitAllowsFollowerToTurnIntoLeaderOldCell()
+    private void AssertTerminal(Entity request, BehaviorResultClassId resultClass, string detail)
     {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(1, 0), 2);
-        var aBody = CreateRigidBody(a);
-        CreateRigidBody(b);
-        var request = CreateRequest(11);
-        CreateSnakeTendonEdge(a, b);
-        AddContribution(aBody, request, new int2(0, -1), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-        BuildGridIndex();
-
-        snakeTendonSystem.Update();
-        reducerSystem.Update();
-        solveSystem.Update();
-        planBuildSystem.Update();
-        arbitrationSystem.Update();
-        SetTick(10, TickPipelineFlags.Commit);
-        commitSystem.Update();
-
-        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, -1)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(0, 0)));
-        Assert.That(entityManager.GetComponentData<BehaviorRequestTerminal>(request).ResultClassId, Is.EqualTo(BehaviorResultClasses.Succeeded));
-    }
-
-    [Test]
-    public void SnakeTendonFollow_BlockedLeaderPreventsFollowerPartialCommit()
-    {
-        var a = CreateGridEntity(new int2(0, 0), 1);
-        var b = CreateGridEntity(new int2(-1, 0), 2);
-        CreateGridEntity(new int2(1, 0), 3);
-        var aBody = CreateRigidBody(a);
-        CreateRigidBody(b);
-        var request = CreateRequest(9);
-        CreateSnakeTendonEdge(a, b);
-        AddContribution(aBody, request, new int2(1, 0), 10);
-        SetTick(10, TickPipelineFlags.BehaviorVm);
-        BuildGridIndex();
-
-        snakeTendonSystem.Update();
-        reducerSystem.Update();
-        solveSystem.Update();
-        planBuildSystem.Update();
-        arbitrationSystem.Update();
-        SetTick(10, TickPipelineFlags.Commit);
-        commitSystem.Update();
-
-        Assert.That(entityManager.GetComponentData<GridPosition>(a).Value, Is.EqualTo(new int2(0, 0)));
-        Assert.That(entityManager.GetComponentData<GridPosition>(b).Value, Is.EqualTo(new int2(-1, 0)));
         var terminal = entityManager.GetComponentData<BehaviorRequestTerminal>(request);
-        Assert.That(terminal.ResultClassId, Is.EqualTo(BehaviorResultClasses.Blocked));
-        Assert.That(terminal.ReasonId, Is.EqualTo(BehaviorResultReasons.ConsequenceBlocked));
+        Assert.That(terminal.ResultClassId, Is.EqualTo(resultClass));
+        Assert.That(terminal.Detail.ToString(), Is.EqualTo(detail));
     }
 
     private Entity CreateGridEntity(int2 cell, ulong stableId)
@@ -472,21 +462,30 @@ public sealed class BehaviorSnakeTendonFollowTests
         for (int i = 0; i < members.Length; i++)
         {
             buffer.Add(new BodyMember { Member = members[i] });
+        }
+
+        for (int i = 0; i < members.Length; i++)
+        {
             entityManager.AddComponentData(members[i], new BodyMemberOwner<RigidBodyScopeTag> { Body = body });
         }
 
         return body;
     }
 
-    private Entity CreateSnakeTendonEdge(Entity leader, Entity follower)
+    private Entity CreateSnakeLink(Entity endpointA, Entity endpointB)
     {
         var edge = entityManager.CreateEntity();
-        entityManager.AddComponentData(edge, new GraphEdge { A = leader, B = follower });
+        entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
         entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
         return edge;
     }
 
     private Entity CreateRequest(uint sequence)
+    {
+        return CreateRequest(sequence, new BehaviorRequestTypeId { Value = 1001 });
+    }
+
+    private Entity CreateRequest(uint sequence, BehaviorRequestTypeId requestTypeId)
     {
         var request = entityManager.CreateEntity();
         entityManager.AddComponentData(request, new BehaviorRequest
@@ -497,7 +496,7 @@ public sealed class BehaviorSnakeTendonFollowTests
             Anchor = Entity.Null,
             Actor = Entity.Null,
             Target = Entity.Null,
-            RequestTypeId = BehaviorMovePushRequestTypes.MoveRequest,
+            RequestTypeId = requestTypeId,
             CreatedTick = 1,
             Priority = 1
         });
@@ -505,6 +504,16 @@ public sealed class BehaviorSnakeTendonFollowTests
     }
 
     private void AddContribution(Entity body, Entity request, int2 direction, uint tick)
+    {
+        AddContribution(body, request, direction, tick, BehaviorMovementContributionLinkMode.DrivesLinkedMovement);
+    }
+
+    private void AddContribution(
+        Entity body,
+        Entity request,
+        int2 direction,
+        uint tick,
+        BehaviorMovementContributionLinkMode linkMode)
     {
         var behaviorRequest = entityManager.GetComponentData<BehaviorRequest>(request);
         var contributions = entityManager.HasBuffer<BehaviorMovementContribution>(body)
@@ -518,17 +527,18 @@ public sealed class BehaviorSnakeTendonFollowTests
             Direction = direction,
             Strength = 1,
             SourceKind = BehaviorMovementContributionSourceKind.Request,
+            LinkMode = linkMode,
             Tick = tick,
             Priority = behaviorRequest.Priority,
             StableSortKey = behaviorRequest.RequestId.Value
         });
     }
 
-    private void BuildGridIndex()
+    private void BuildGridIndex(uint tick)
     {
-        SetTick(10, TickPipelineFlags.BehaviorVm | TickPipelineFlags.ActiveGameplay);
+        SetTick(tick, TickPipelineFlags.BehaviorVm | TickPipelineFlags.ActiveGameplay);
         spatialIndexSystem.Update();
-        SetTick(10, TickPipelineFlags.BehaviorVm);
+        SetTick(tick, TickPipelineFlags.BehaviorVm);
     }
 
     private int Count<T>()

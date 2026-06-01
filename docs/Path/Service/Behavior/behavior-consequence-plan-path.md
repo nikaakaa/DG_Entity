@@ -234,12 +234,15 @@ Decision 阶段的规则仍是：
 
 ```text
 同一 request 多 plan：整体 rejected
+同一 plan 内重复占用同一 conflict key：该 plan rejected
 同一 FactKindId + EffectKindId + WriteGridPosition key 多 plan：priority / stable sort / request id / plan id 选 winner
 同一 FactKindId + EffectKindId + OccupyGridCell key 多 plan：priority / stable sort / request id / plan id 选 winner
 同一 FactKindId + EffectKindId + MoveTarget key 多 plan：priority / stable sort / request id / plan id 选 winner
 任一 conflict key 冲突导致整个 loser plan rejected
 非冲突 plan 可并行 accepted
 ```
+
+同一 plan 内部也会检查 `BehaviorPlanConflictKey` 自冲突。若一个 request 的同一个 proposed plan 包含两个相同 `FactKindId + EffectKindId + KeyKind + target/cell` 的 conflict key，例如两个 GridDisplacement effect 都声明占用同一 `OccupyGridCell`，Plan Arbitration 会拒绝整个 plan，而不是等到 Commit 写出同格重叠。该兜底只读取 conflict key，不读取 typed effect，也不新增私有 commit 路径。
 
 Plan Arbitration collect / apply 阶段可以读取 ECS 和写 ECS 副作用；`BehaviorPlanArbitrationDecider` 不访问 `EntityManager`，不读写 DynamicBuffer，不追加 Trace，不写 terminal，也不写任何权威事实。当前 change 只是 job-ready 数据边界，不实现 Burst、IJob、并行分桶或新的 conflict key kind。
 
@@ -367,12 +370,14 @@ BehaviorConsequencePlan_RequestEnvelopeDoesNotProvideDirection
 BehaviorConsequencePlan_MissingMemberGridPositionMarksFailedTerminal
 BehaviorConsequencePlan_ArbitrationDeciderAcceptsNonConflictingInputs
 BehaviorConsequencePlan_ArbitrationDeciderSelectsDeterministicConflictWinner
+BehaviorConsequencePlan_ArbitrationDeciderRejectsSamePlanDuplicateTargetCell
 BehaviorConsequencePlan_ArbitrationDeciderRejectsSameRequestMultiplePlans
 BehaviorConsequencePlan_ArbitrationAcceptsNonConflictingPlans
 BehaviorConsequencePlan_SameTargetConflictSelectsDeterministicWinner
 BehaviorConsequencePlan_RejectedReductionPlanRejectsAssociatedSources
 BehaviorConsequencePlan_RejectedReductionPlanDoesNotOverwriteTerminalSource
 BehaviorConsequencePlan_SameTargetCellConflictSelectsStableWinner
+BehaviorConsequencePlan_SamePlanDuplicateTargetCellRejectsRequest
 BehaviorConsequencePlan_MoveTargetConflictSelectsDeterministicWinner
 BehaviorConsequencePlan_ArbitrationUsesConflictKeysNotEffectGuessing
 BehaviorConsequencePlan_ArbitrationIgnoresRawMovementContributions

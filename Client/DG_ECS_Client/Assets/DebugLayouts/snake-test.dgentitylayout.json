@@ -1,0 +1,38 @@
+{
+  "Name": "snake-test",
+  "Entries": [
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 1,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 1,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    }
+  ],
+  "RopeRelations": []
+}

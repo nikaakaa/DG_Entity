@@ -52,12 +52,18 @@ public partial class BehaviorMovementContributionReducerSystem : SystemBase
                     continue;
                 }
 
+                if (EntityManager.HasComponent<BehaviorRequestTerminal>(contribution.SourceRequestEntity))
+                {
+                    continue;
+                }
+
                 inputs.Add(new BehaviorMovementReductionInput
                 {
                     RequestId = contribution.RequestId,
                     RequestEntity = contribution.SourceRequestEntity,
                     Direction = contribution.Direction,
                     Strength = contribution.Strength,
+                    SourceKind = contribution.SourceKind,
                     Tick = contribution.Tick,
                     Priority = contribution.Priority,
                     StableSortKey = contribution.StableSortKey
@@ -317,6 +323,7 @@ public static class BehaviorMovementReductionDecider
                 RequestId = input.RequestId,
                 RequestEntity = input.RequestEntity,
                 SubjectBody = subjectBody,
+                SourceKind = input.SourceKind,
                 Tick = tick
             });
         }

@@ -42,10 +42,12 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorRopeConstraintTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：RopeConstraint 不创建 private plan；现有 GridDisplacement plan writer 支持同 request 的 rope correction 追加到当前 tick 同一 proposed plan。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-structured-trace-path.md：RopeConstraint 通过 request-owned Trace 记录 correction / blocked / unresolved，不让 Trace 参与求解。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Effect\gameplay-effect-path.md：RopeConstraint 可通过只读 capability query 读取 GE 派生 tag view 表达 ropeable / movement lock，但 GE 不执行 rope 求解。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Rope capability query 通过 Contract Surface 读取 `Ropeable` marker，并把 `RopeableTag` 保留为兼容入口。
 
 ## 被谁依赖
 
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer 文档依赖本路径说明 rope correction 在 reducer 前产生，且 reducer 不成为通用 rope solver。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\gameplay-contract-surface-path.md：Contract Surface 依赖本路径说明 RopeConstraint capability query 的公开语义读取边界。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Consequence Plan 文档依赖本路径说明 rope correction 不创建 private plan，而是追加到现有 GridDisplacement plan。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Presentation rope bridge 依赖本路径说明 rope relation facts 与 RopeDefinition 的只读投影边界。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 依赖本路径说明 Ropeable / rope edge debug 入口只服务于 rope constraint 验证，不参与 rope 求解。

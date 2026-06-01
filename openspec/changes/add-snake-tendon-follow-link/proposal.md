@@ -1,18 +1,25 @@
-# Change: 新增蛇腱单向跟随链接
+# Change: 新增无向 SnakeLink 蛇键移动约束
 
 ## Why
 
-现有 `RopeEdgeTag` 表达的是无向距离约束，适合“不可拉长的绳子”，但不能表达贪吃蛇式的“后一格进入前一格上一 tick 所在位置”。玩家后续可能从蛇身上获得这种结构材料，因此需要先用一个很窄的编辑器调试入口验证“自下而上组成蛇身”的核心语义，而不是把蛇写成特殊生物逻辑。
+旧的蛇腱方案把连接理解为 `leader -> follower`，会让中段 push、外部 push、RigidBody endpoint、Pushable endpoint 和多连接场景产生分离或方向歧义。用户现在确认蛇键应当是组件式能力：普通 tile 通过 GE / tag 获得蛇键能力，两个蛇键之间形成无向 `SnakeLink`，行为作用单元仍然是现有 `Body`。
+
+本 change 需要把原来的单向 follow 语义改成无向 Body graph 上的几何蛇行传播：Move / Push 已经产生 movement contribution 后，SnakeLink 只读取这个 movement 行为，从 root Body 沿 SnakeLink 扩展；能明确填入上游旧格的相邻 Body 按旧格传递移动，侧向分支或歧义分支按父节点方向携带移动。多连接先支持，环在 v1 先失败，不做自然轮转。
 
 ## What Changes
 
-- 新增 `behavior-movement-snake-tendon-follow` 能力：读取单向 `SnakeTendonEdgeTag`，让 follower 在同一行为 tick 内跟随 leader 的上一格。
-- 新增 `SnakeTendonEdgeTag` 作为 Relation Graph 边事实；`GraphEdge.EndpointA` 是 leader，`EndpointB` 是 follower。
-- 新增 Relation Protocol 用法：外部入口只能通过 `RelationCrud.CreateEdge(leader, follower).WithEdgeTag<SnakeTendonEdgeTag>()` / destroy request 创建和删除蛇腱边。
-- Runtime World Editor 新增开发期调试入口：启用蛇腱链接工具后，第一次点击 leader，第二次点击 follower 创建链接；如果点击的 leader 已经有 outgoing 蛇腱，则再次点击该 leader 删除链接。
-- v1 不使用 4 向 port，不要求相邻 port 匹配，不决定最终玩家 UI / 道具 / tile 形态。
-- v1 只支持每个 leader 一个 outgoing follower；链式蛇身通过多个单向边 A->B、B->C、C->D 组成。
-- 蛇腱跟随只产生 movement contribution 或 terminal trace，不直接写 `GridPosition`、`GraphEdge`、`BehaviorConsequencePlan`、`BehaviorResult` 或 Presentation state。
+- 将蛇键业务语义从 `leader -> follower` 改为无向 `SnakeLink(A, B)`。
+- Relation Graph 继续作为 SnakeLink 连接事实 authority；短期可继续使用 `SnakeTendonEdgeTag` 作为落地 tag，但 movement 求解不得再按 leader / follower 解读。
+- Movement module 从 current tick movement contribution 出发，按 endpoint 所属 `Body` 构建无向 SnakeLink body graph，并在该 graph 上传播每个 Body 的本 tick movement direction。
+- v1 做 O(V + E) 的树形几何传播：root 使用原始方向；一条可明确进入父节点旧格的相邻边使用旧格传递方向；其他侧向 / 分叉相邻 Body 继承父节点方向以保持连接。
+- 支持多连接 / 分叉；同 Body 内 SnakeLink 在 movement scope 中忽略。
+- 环不做自然轮转、不做占位传播；当前触达环时按 invalid / terminal 失败，避免伪装成刚体平移。
+- scope 外 Pushable blocker 继续走现有 `BlockedByPushable -> PushRequestCreated` 路径；墙或不可推动 blocker 使相关 movement failed / blocked，禁止部分提交。
+- SnakeLink 触达边最终必须保持 Manhattan distance = 1；已分离 edge 被触达时不能通过整体平移隐藏错误，应输出日志并 terminal / unresolved。
+- SnakeLink component 内同 tick 的 proposed final cell 必须唯一；旧格候选若撞已预定目标格，先回退侧向携带，仍冲突则 terminal / invalid。
+- Plan Arbitration 增加同一 plan 内 conflict key 自冲突兜底，防止任何模块提交同 plan 多个 effect 占用同一目标格。
+- Runtime World Editor 改为无向 SnakeLink 创建、检查、overlay 和 layout persistence；取消 one outgoing / leader 删除语义，保存已落地 SnakeLink relation，加载时仍走 Relation Protocol。
+- 保留 `[DEBUG-snake-tendon]` 详细日志，覆盖 root、body edge、component、pushable defer、distance validation 和 conflict。
 
 ## Impact
 
@@ -23,20 +30,23 @@
   - `runtime-world-editor`
 - Depends on active / prior specs:
   - `add-movement-rope-constraint-contract` 中已批准的 Relation Graph / Relation Protocol / RWE rope debug 入口和 Movement contribution 边界。
-  - `behavior-movement-reducer` 的 current tick contribution reducer。
-- Affected docs after approval:
+  - `behavior-movement-reducer` 的 current tick contribution reducer、solve、plan、arbitration、commit。
+  - `relation-body` 的 `RigidBodyScopeTag` / `BodyMember` / body owner 事实。
+- Affected docs:
+  - `openspec/changes/add-snake-tendon-follow-link/snake-link-business-redesign.md`
   - `docs/Path/Service/Behavior/behavior-movement-snake-tendon-follow-path.md`
   - `docs/Path/Service/Behavior/behavior-movement-reducer-path.md`
+  - `docs/Path/Service/Behavior/behavior-consequence-plan-path.md`
   - `docs/Path/Domain/Relation/relation-graph-path.md`
   - `docs/Path/Domain/Relation/relation-protocol-path.md`
   - `docs/Path/Presentation/runtime-world-editor-path.md`
-- Affected code after approval:
-  - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/*`
-  - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Graph/*`
-  - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Domain/Relation/Protocol/*`
+- Affected code:
+  - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/SnakeTendonFollow/*`
+  - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Service/Behavior/Modules/Movement/Core/*`
   - `Client/DG_ECS_Client/Assets/Game/Runtime/AOT/Presentation/Debug/MonoBehaviours/RuntimeWorldEditor.cs`
-  - `Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/*`
+  - `Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorSnakeTendonFollowTests.cs`
+  - `Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RuntimeWorldEditorTests.cs`
 
 ## Approval Notes
 
-本 change 当前只定义 OpenSpec，不写 Unity C# 实现。实现前需要用户明确批准本 proposal；批准后按 `tasks.md` 顺序完成，并通过 Unity MCP 运行相关 EditMode 测试。
+用户已确认按 `snake-link-business-redesign.md` 继续：先做到无向、多连接、暂缓环旋转。实现必须配套 EditMode 测试；测试只通过 Unity MCP 运行，不使用 batchmode。日志在用户明确要求删除前必须保留。

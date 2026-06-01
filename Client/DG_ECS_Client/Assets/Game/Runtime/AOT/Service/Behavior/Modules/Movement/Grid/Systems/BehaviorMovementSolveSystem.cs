@@ -170,13 +170,63 @@ public partial class BehaviorMovementSolveSystem : SystemBase
 
         if (decision.TerminalDetail != BehaviorMovementSolveTerminalDetail.None)
         {
-            TerminalSources(
-                subjectBody,
-                tick,
-                ToTerminalResultClassId(decision.Status),
-                ToTraceReason(decision.Status),
-                ToTerminalDetail(decision.TerminalDetail));
+            if (ShouldTerminalSources(subjectBody, decision, tick))
+            {
+                TerminalSources(
+                    subjectBody,
+                    tick,
+                    ToTerminalResultClassId(decision.Status),
+                    ToTraceReason(decision.Status),
+                    ToTerminalDetail(decision.TerminalDetail));
+            }
         }
+    }
+
+    private bool ShouldTerminalSources(
+        Entity subjectBody,
+        BehaviorMovementSolveDecision decision,
+        uint tick)
+    {
+        if (decision.Status != BehaviorMovementSolveOutcomeStatus.BlockedByObstacle
+            || decision.TerminalDetail != BehaviorMovementSolveTerminalDetail.ExternalGridBlocker)
+        {
+            return true;
+        }
+
+        if (!EntityManager.HasBuffer<BehaviorMovementReductionSource>(subjectBody))
+        {
+            return true;
+        }
+
+        var sources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
+        var hasSnakeSource = false;
+        var hasNonSnakeSource = false;
+
+        for (int i = 0; i < sources.Length; i++)
+        {
+            if (sources[i].Tick != tick)
+            {
+                continue;
+            }
+
+            if (sources[i].SourceKind == BehaviorMovementContributionSourceKind.SnakeTendonFollow)
+            {
+                hasSnakeSource = true;
+            }
+            else
+            {
+                hasNonSnakeSource = true;
+            }
+        }
+
+        if (hasSnakeSource && !hasNonSnakeSource)
+        {
+            Log("skip terminal for snake-dependent blocked body=" + FormatEntity(subjectBody)
+                + " blocker=" + FormatEntity(decision.TraceTargetBlocker));
+            return false;
+        }
+
+        return true;
     }
 
     private BehaviorMovementSolveInput CollectSolveInput(
@@ -451,6 +501,21 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             || !EntityLifecycle.CanUse(EntityManager, blockerBody)
             || Contains(visitedBodies, blockerBody))
         {
+            if (blockerBody != Entity.Null
+                && blockerBody != activeReduction.SubjectBody
+                && EntityLifecycle.CanUse(EntityManager, blockerBody)
+                && Contains(visitedBodies, blockerBody)
+                && TryGetCoMovingReduction(blockerBody, activeReduction, currentReductions, out var cycleReduction)
+                && !BodyWillOccupyCellAfterMove(blockerBody, cycleReduction.Direction, targetCell)
+                && CountMovingBodiesTargetingCell(currentReductions, targetCell) == 1)
+            {
+                Log("co-moving cycle assumes vacated blocker=" + FormatEntity(blocker)
+                    + " blockerBody=" + FormatEntity(blockerBody)
+                    + " direction=" + FormatInt2(cycleReduction.Direction)
+                    + " target=" + FormatInt2(targetCell));
+                return true;
+            }
+
             Log("co-moving reject basic blocker=" + FormatEntity(blocker)
                 + " blockerBody=" + FormatEntity(blockerBody)
                 + " activeBody=" + FormatEntity(activeReduction.SubjectBody)
@@ -496,6 +561,32 @@ public partial class BehaviorMovementSolveSystem : SystemBase
             + " direction=" + FormatInt2(blockerReduction.Direction)
             + " target=" + FormatInt2(targetCell));
         return clear;
+    }
+
+    private int CountMovingBodiesTargetingCell(
+        NativeArray<BehaviorMovementSolveReductionSnapshot> currentReductions,
+        int2 cell)
+    {
+        var count = 0;
+
+        for (int i = 0; i < currentReductions.Length; i++)
+        {
+            var reduction = currentReductions[i].Reduction;
+
+            if (reduction.Status != BehaviorMovementReductionStatus.Resolved
+                || math.all(reduction.Direction == int2.zero)
+                || !EntityLifecycle.CanUse(EntityManager, currentReductions[i].SubjectBody))
+            {
+                continue;
+            }
+
+            if (BodyWillOccupyCellAfterMove(currentReductions[i].SubjectBody, reduction.Direction, cell))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private bool TryGetCoMovingReduction(
