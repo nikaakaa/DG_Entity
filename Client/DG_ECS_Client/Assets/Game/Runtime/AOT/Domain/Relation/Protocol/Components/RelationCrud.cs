@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Unity.Entities;
 
 public readonly struct RelationCrud
@@ -254,7 +254,7 @@ internal static class RelationProtocolTypes
             || type == typeof(HardEdgeTag)
             || type == typeof(HealthEdgeTag)
             || type == typeof(RopeEdgeTag)
-            || type == typeof(SnakeTendonEdgeTag)
+            || type == typeof(ForcedAdjacencyConstraintEdgeTag)
             || type == typeof(CircuitEdgeTag)
             || type == typeof(ContactEdgeTag)
             || type == typeof(DeleteBoundaryEdgeTag))

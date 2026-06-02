@@ -135,19 +135,19 @@ public sealed class RelationProtocolSystemTests
     }
 
     [Test]
-    public void CrudCreateSnakeTendonEdge_CreatesGraphCreateRequestOnly()
+    public void CrudCreateForcedAdjacencyConstraintEdge_CreatesGraphCreateRequestOnly()
     {
-        var leader = entityManager.CreateEntity();
-        var follower = entityManager.CreateEntity();
+        var endpointA = entityManager.CreateEntity();
+        var endpointB = entityManager.CreateEntity();
         var crud = new RelationCrud(entityManager);
 
-        crud.CreateEdge(leader, follower).WithEdgeTag<SnakeTendonEdgeTag>();
+        crud.CreateEdge(endpointA, endpointB).WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>();
 
         var request = GetSingleEntity<GraphCreateRequest>();
         var create = entityManager.GetComponentData<GraphCreateRequest>(request);
-        Assert.That(create.A, Is.EqualTo(leader));
-        Assert.That(create.B, Is.EqualTo(follower));
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(create.A, Is.EqualTo(endpointA));
+        Assert.That(create.B, Is.EqualTo(endpointB));
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(request), Is.True);
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
     }
 
@@ -260,9 +260,9 @@ public sealed class RelationProtocolSystemTests
     }
 
     [Test]
-    public void CrudDestroySnakeTendonEdge_CreatesGraphDestroyRequestOnly()
+    public void CrudDestroyForcedAdjacencyConstraintEdge_CreatesGraphDestroyRequestOnly()
     {
-        var edge = CreateGraphEdge(snakeTendon: true);
+        var edge = CreateGraphEdge(forcedAdjacency: true);
         var crud = new RelationCrud(entityManager);
 
         crud.DestroyEdge(edge);
@@ -271,7 +271,7 @@ public sealed class RelationProtocolSystemTests
         Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
         Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
         Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(edge), Is.True);
     }
 
     [Test]
@@ -623,7 +623,7 @@ public sealed class RelationProtocolSystemTests
         Assert.That(entityManager.HasComponent<PendingDestroy>(edge), Is.True);
     }
 
-    private Entity CreateGraphEdge(bool hard = false, bool health = false, bool rope = false, bool snakeTendon = false)
+    private Entity CreateGraphEdge(bool hard = false, bool health = false, bool rope = false, bool forcedAdjacency = false)
     {
         var a = entityManager.CreateEntity();
         var b = entityManager.CreateEntity();
@@ -649,9 +649,9 @@ public sealed class RelationProtocolSystemTests
             entityManager.AddComponentData(edge, new RopeEdgeTag());
         }
 
-        if (snakeTendon)
+        if (forcedAdjacency)
         {
-            entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+            entityManager.AddComponentData(edge, new ForcedAdjacencyConstraintEdgeTag());
         }
 
         return edge;

@@ -1,7 +1,7 @@
-using Unity.Entities;
+﻿using Unity.Entities;
 using Unity.Mathematics;
 
-public enum BehaviorSnakeTendonFollowTerminalDetail : byte
+public enum BehaviorForcedAdjacencyConstraintTerminalDetail : byte
 {
     None = 0,
     EndpointUnavailable = 1,
@@ -11,12 +11,12 @@ public enum BehaviorSnakeTendonFollowTerminalDetail : byte
     InvalidCorrection = 5
 }
 
-public struct BehaviorSnakeTendonFollowGenerated : IComponentData
+public struct BehaviorForcedAdjacencyConstraintGenerated : IComponentData
 {
     public uint Tick;
 }
 
-public struct BehaviorSnakeTendonFollowContributionInput
+public struct BehaviorForcedAdjacencyConstraintContributionInput
 {
     public Entity SubjectBody;
     public BehaviorRequestId RequestId;
@@ -28,7 +28,7 @@ public struct BehaviorSnakeTendonFollowContributionInput
     public ulong StableSortKey;
 }
 
-public struct BehaviorSnakeTendonFollowEndpointSnapshot
+public struct BehaviorForcedAdjacencyConstraintEndpointSnapshot
 {
     public Entity Endpoint;
     public Entity Body;
@@ -38,20 +38,20 @@ public struct BehaviorSnakeTendonFollowEndpointSnapshot
     public byte CanTranslate;
 }
 
-public struct BehaviorSnakeTendonFollowBodyMemberSnapshot
+public struct BehaviorForcedAdjacencyConstraintBodyMemberSnapshot
 {
     public Entity Body;
     public Entity Member;
 }
 
-public struct BehaviorSnakeTendonFollowEdgeSnapshot
+public struct BehaviorForcedAdjacencyConstraintEdgeSnapshot
 {
     public Entity Edge;
     public Entity EndpointA;
     public Entity EndpointB;
 }
 
-public struct BehaviorSnakeTendonFollowCorrectionOutput
+public struct BehaviorForcedAdjacencyConstraintCorrectionOutput
 {
     public Entity SubjectBody;
     public BehaviorRequestId RequestId;
@@ -63,10 +63,10 @@ public struct BehaviorSnakeTendonFollowCorrectionOutput
     public ulong StableSortKey;
 }
 
-public struct BehaviorSnakeTendonFollowTerminalOutput
+public struct BehaviorForcedAdjacencyConstraintTerminalOutput
 {
     public Entity RequestEntity;
     public Entity RelatedEntity;
     public int2 Direction;
-    public BehaviorSnakeTendonFollowTerminalDetail Detail;
+    public BehaviorForcedAdjacencyConstraintTerminalDetail Detail;
 }

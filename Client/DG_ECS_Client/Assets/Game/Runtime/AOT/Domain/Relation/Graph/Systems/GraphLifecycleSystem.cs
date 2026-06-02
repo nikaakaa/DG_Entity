@@ -139,7 +139,7 @@ public partial class GraphLifecycleSystem : SystemBase
         SetTag<HardEdgeTag>(target, EntityManager.HasComponent<HardEdgeTag>(source));
         SetTag<HealthEdgeTag>(target, EntityManager.HasComponent<HealthEdgeTag>(source));
         SetTag<RopeEdgeTag>(target, EntityManager.HasComponent<RopeEdgeTag>(source));
-        SetTag<SnakeTendonEdgeTag>(target, EntityManager.HasComponent<SnakeTendonEdgeTag>(source));
+        SetTag<ForcedAdjacencyConstraintEdgeTag>(target, EntityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(source));
         SetTag<CircuitEdgeTag>(target, EntityManager.HasComponent<CircuitEdgeTag>(source));
         SetTag<ContactEdgeTag>(target, EntityManager.HasComponent<ContactEdgeTag>(source));
         SetTag<DeleteBoundaryEdgeTag>(target, EntityManager.HasComponent<DeleteBoundaryEdgeTag>(source));

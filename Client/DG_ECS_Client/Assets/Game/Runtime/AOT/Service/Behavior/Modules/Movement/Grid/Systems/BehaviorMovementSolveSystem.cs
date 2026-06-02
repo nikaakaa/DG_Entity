@@ -199,8 +199,8 @@ public partial class BehaviorMovementSolveSystem : SystemBase
         }
 
         var sources = EntityManager.GetBuffer<BehaviorMovementReductionSource>(subjectBody);
-        var hasSnakeSource = false;
-        var hasNonSnakeSource = false;
+        var hasForcedAdjacencySource = false;
+        var hasNonForcedAdjacencySource = false;
 
         for (int i = 0; i < sources.Length; i++)
         {
@@ -209,19 +209,19 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 continue;
             }
 
-            if (sources[i].SourceKind == BehaviorMovementContributionSourceKind.SnakeTendonFollow)
+            if (sources[i].SourceKind == BehaviorMovementContributionSourceKind.ForcedAdjacencyConstraint)
             {
-                hasSnakeSource = true;
+                hasForcedAdjacencySource = true;
             }
             else
             {
-                hasNonSnakeSource = true;
+                hasNonForcedAdjacencySource = true;
             }
         }
 
-        if (hasSnakeSource && !hasNonSnakeSource)
+        if (hasForcedAdjacencySource && !hasNonForcedAdjacencySource)
         {
-            Log("skip terminal for snake-dependent blocked body=" + FormatEntity(subjectBody)
+            Log("skip terminal for forced-adjacency-dependent blocked body=" + FormatEntity(subjectBody)
                 + " blocker=" + FormatEntity(decision.TraceTargetBlocker));
             return false;
         }
@@ -698,6 +698,11 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 continue;
             }
 
+            if (!math.all(EntityManager.GetComponentData<GridPosition>(candidate).Value == destination))
+            {
+                continue;
+            }
+
             var candidateBody = ResolveBlockerBody(candidate);
 
             if (candidateBody == movingBody)
@@ -705,9 +710,18 @@ public partial class BehaviorMovementSolveSystem : SystemBase
                 continue;
             }
 
-            if (!math.all(EntityManager.GetComponentData<GridPosition>(candidate).Value == destination)
-                || IsVacatedByCoMovingBody(spatialIndex, candidate, candidateBody, reduction, destination, tick, visitedBodies, currentReductions, coMovingClearCache))
+            if (IsVacatedByCoMovingBody(spatialIndex, candidate, candidateBody, reduction, destination, tick, visitedBodies, currentReductions, coMovingClearCache))
             {
+                continue;
+            }
+
+            if (new MovementCapabilityQuery(EntityManager).CanBePushed(candidate, candidateBody))
+            {
+                Log("destination defer to pushable blocker member=" + FormatEntity(movingMember)
+                    + " body=" + FormatEntity(movingBody)
+                    + " destination=" + FormatInt2(destination)
+                    + " blocker=" + FormatEntity(candidate)
+                    + " blockerBody=" + FormatEntity(candidateBody));
                 continue;
             }
 

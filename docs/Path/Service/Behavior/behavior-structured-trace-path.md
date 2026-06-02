@@ -56,7 +56,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/BehaviorStructuredTraceTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-consequence-plan-path.md：Consequence Plan / Plan Arbitration 写入 Trace 来解释 plan、source 和 loser。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-reducer-path.md：Movement Reducer / Solve / Plan Build 写入 Trace 来解释 movement 合成和失败。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：RopeConstraint 写 request-owned Trace 记录 correction / blocked / unresolved，但 Trace 不参与 rope 求解和调度。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 写 request-owned Trace 记录 correction / blocked / unresolved，但 Trace 不参与 snake tendon 求解和调度。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-forced-adjacency-constraint-path.md：Forced Adjacency Constraint 写 request-owned Trace 记录 correction / blocked / unresolved，但 Trace 不参与强制相邻约束求解和调度。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-commit-path.md：Behavior Commit 写入 Trace 来解释 commit success / CommitFailed。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\move-push-business-path.md：Move / Push 写入 Trace 来解释 declaration、contribution 和 push-created 关联。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Event\transient-event-path.md：Transient Event 文档依赖该边界说明 Trace 不是 event center。

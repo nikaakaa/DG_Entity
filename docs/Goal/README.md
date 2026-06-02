@@ -66,4 +66,5 @@ docs/Goal/Service/Behavior/behavior-vm-runtime-goal.md
 docs/Goal/Service/Behavior/behavior-vm-arbitration-goal.md
 docs/Goal/Service/Behavior/behavior-pipeline-static-config-goal.md
 docs/Goal/Service/Behavior/move-push-business-goal.md
+docs/Goal/Service/Behavior/behavior-forced-adjacency-constraint-goal.md
 ```

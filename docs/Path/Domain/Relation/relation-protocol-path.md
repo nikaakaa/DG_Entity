@@ -64,7 +64,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/RelationProtocolSystemTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Gameplay RigidBody relation adapter 通过 RelationCrud 创建 rigid source grant 和带 `HardEdgeTag` 的 GraphCreateRequest，不直接写 Graph / Body 权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\health-body-relation-adapter-path.md：Gameplay HealthBody relation adapter 通过 RelationCrud 创建 health source grant，不直接写 Body 权威事实。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\runtime-world-editor-path.md：Runtime World Editor 通过 RelationCrud 创建 / 删除 rope edge request，不直接写 `GraphEdge` / `RopeEdgeTag`。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Snake Tendon Follow 依赖 Relation Protocol 把外部 snake tendon 创建 / 删除收口到 Graph request，求解系统只读落地后的 edge。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-forced-adjacency-constraint-path.md：Forced Adjacency Constraint 依赖 Relation Protocol 把外部强制相邻约束创建 / 删除收口到 Graph request，求解系统只读落地后的 edge。
 
 ## 当前对外写入口
 
@@ -100,7 +100,7 @@ StructureEdgeTag
 HardEdgeTag
 HealthEdgeTag
 RopeEdgeTag
-SnakeTendonEdgeTag
+ForcedAdjacencyConstraintEdgeTag
 CircuitEdgeTag
 ContactEdgeTag
 DeleteBoundaryEdgeTag
@@ -144,11 +144,11 @@ RelationCrud.CreateEdge(a, b).WithEdgeTag<RopeEdgeTag>().WithRopeDefinition(defi
 ```
 
 ```text
-RelationCrud.CreateEdge(endpointA, endpointB).WithEdgeTag<SnakeTendonEdgeTag>()
+RelationCrud.CreateEdge(endpointA, endpointB).WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>()
 -> 创建 GraphCreateRequest(endpointA, endpointB)
--> request entity 上携带 SnakeTendonEdgeTag
--> 不写 GraphEdge / SnakeTendonEdgeTag authority
--> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge，并复制 snake tendon tag
+-> request entity 上携带 ForcedAdjacencyConstraintEdgeTag
+-> 不写 GraphEdge / ForcedAdjacencyConstraintEdgeTag authority
+-> GraphLifecycleSystem 在 ActiveGameplay 阶段创建 GraphEdge，并复制强制相邻约束 tag
 ```
 
 ```text
@@ -309,11 +309,11 @@ CrudMoveSubtree_CreatesTreeMoveSubtreeRequestOnly
 CrudDestroySubtree_CreatesTreeDestroySubtreeRequestOnly
 CrudCreateEdgeWithGenericTag_CreatesGraphCreateRequestOnly
 CrudCreateRopeEdgeWithDefinition_CreatesGraphCreateRequestOnly
-CrudCreateSnakeTendonEdge_CreatesGraphCreateRequestOnly
+CrudCreateForcedAdjacencyConstraintEdge_CreatesGraphCreateRequestOnly
 CrudRetagEdgeWithGenericTag_CreatesGraphRetagRequestOnly
 CrudDestroyEdge_CreatesGraphDestroyRequestOnly
 CrudDestroyRopeEdge_CreatesGraphDestroyRequestOnly
-CrudDestroySnakeTendonEdge_CreatesGraphDestroyRequestOnly
+CrudDestroyForcedAdjacencyConstraintEdge_CreatesGraphDestroyRequestOnly
 ProtocolRopeEdge_DoesNotRequireRopeableTag
 CrudDeclareBodySource_CreatesDeclareRequestOnly
 RigidDeclareRequest_ActiveGameplayWritesSourceAndDirty

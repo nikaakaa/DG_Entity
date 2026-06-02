@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,7 +17,7 @@ public enum RuntimeWorldEditorSlot : byte
     Wall = 3,
     Drag = 4,
     Delete = 5,
-    SnakeTendon = 6
+    ForcedAdjacencyConstraint = 6
 }
 
 public enum RuntimeWorldEditorPaletteKind : byte
@@ -131,7 +131,7 @@ public struct RuntimeWorldEditorRopeInspection
     public FixedString64Bytes LatestRopeTraceDetail;
 }
 
-public struct RuntimeWorldEditorSnakeTendonInspection
+public struct RuntimeWorldEditorForcedAdjacencyInspection
 {
     public Entity Selected;
     public int LinkCount;
@@ -193,7 +193,13 @@ public sealed class RuntimeWorldEditorLayoutDocument
     public string Name = "";
     public List<RuntimeWorldEditorLayoutEntry> Entries = new List<RuntimeWorldEditorLayoutEntry>();
     public List<RuntimeWorldEditorLayoutRopeRelationEntry> RopeRelations = new List<RuntimeWorldEditorLayoutRopeRelationEntry>();
+    public List<RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry> ForcedAdjacencyRelations = new List<RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry>();
     public List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry> SnakeTendonRelations = new List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry>();
+
+    public bool ShouldSerializeSnakeTendonRelations()
+    {
+        return false;
+    }
 }
 
 [Serializable]
@@ -243,13 +249,21 @@ public sealed class RuntimeWorldEditorLayoutRopeRelationEntry
 }
 
 [Serializable]
+public sealed class RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry
+{
+    public int AOffsetX;
+    public int AOffsetY;
+    public int BOffsetX;
+    public int BOffsetY;
+}
+
+[Serializable]
 public sealed class RuntimeWorldEditorLayoutSnakeTendonRelationEntry
 {
     public int AOffsetX;
     public int AOffsetY;
     public int BOffsetX;
     public int BOffsetY;
-
     public int LeaderOffsetX;
     public int LeaderOffsetY;
     public int FollowerOffsetX;
@@ -389,7 +403,7 @@ public sealed class RuntimeWorldEditorState
     public int2 HoverCell;
     public Entity SelectedEntity = Entity.Null;
     public Entity DraggingEntity = Entity.Null;
-    public Entity PendingSnakeTendonEndpoint = Entity.Null;
+    public Entity PendingForcedAdjacencyEndpoint = Entity.Null;
     public bool IsDraggingEntity;
     public int2 DragStartCell;
     public RuntimeWorldEditorBoxSelection BoxSelection;
@@ -402,7 +416,7 @@ public sealed class RuntimeWorldEditorState
     {
         CurrentSlot = slot;
         LastResult = "tool: " + slot;
-        PendingSnakeTendonEndpoint = Entity.Null;
+        PendingForcedAdjacencyEndpoint = Entity.Null;
 
         if (RuntimeWorldEditorUtility.IsBuildSlot(slot))
         {
@@ -469,7 +483,7 @@ public sealed class RuntimeWorldEditorState
         BoxSelection.IsDragging = false;
         IsDraggingEntity = false;
         DraggingEntity = Entity.Null;
-        PendingSnakeTendonEndpoint = Entity.Null;
+        PendingForcedAdjacencyEndpoint = Entity.Null;
         ToolState = Selection.Count > 0 ? RuntimeWorldEditorToolState.SelectionPreview : RuntimeWorldEditorToolState.SingleCellTool;
     }
 
@@ -490,7 +504,7 @@ public static class RuntimeWorldEditorUtility
     public const ulong DebugMoveCommandId = 4001UL;
     public const ulong StableIdBase = 3000000UL;
     public const string LayoutExtension = ".dgentitylayout.json";
-    private const string SnakeTendonLogPrefix = "[DEBUG-snake-tendon]";
+    private const string ForcedAdjacencyLogPrefix = "[DEBUG-forced-adjacency]";
     public static bool LogDiagnostics;
     private static readonly BodySourceGrantKey StaticRigidBodySourceGrantKey = new BodySourceGrantKey { Value = 9201001 };
 
@@ -966,94 +980,94 @@ public static class RuntimeWorldEditorUtility
         return request;
     }
 
-    public static Entity CreateSnakeTendonEdgeRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
+    public static Entity CreateForcedAdjacencyConstraintEdgeRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
-        if (!CanCreateSnakeTendonEdgeRequest(entityManager, endpointA, endpointB))
+        if (!CanCreateForcedAdjacencyConstraintEdgeRequest(entityManager, endpointA, endpointB))
         {
-            SnakeTendonLog("create skipped endpointA=" + DescribeSnakeEndpoint(entityManager, endpointA)
-                + " endpointB=" + DescribeSnakeEndpoint(entityManager, endpointB)
-                + " reason=" + GetSnakeTendonCreateRejectReason(entityManager, endpointA, endpointB));
+            ForcedAdjacencyLog("create skipped endpointA=" + DescribeForcedAdjacencyEndpoint(entityManager, endpointA)
+                + " endpointB=" + DescribeForcedAdjacencyEndpoint(entityManager, endpointB)
+                + " reason=" + GetForcedAdjacencyConstraintCreateRejectReason(entityManager, endpointA, endpointB));
             return Entity.Null;
         }
 
         var request = new RelationCrud(entityManager)
             .CreateEdge(endpointA, endpointB)
-            .WithEdgeTag<SnakeTendonEdgeTag>()
+            .WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>()
             .Request;
         CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
-        SnakeTendonLog("create request=" + FormatEntityForLog(request)
-            + " endpointA=" + DescribeSnakeEndpoint(entityManager, endpointA)
-            + " endpointB=" + DescribeSnakeEndpoint(entityManager, endpointB));
+        ForcedAdjacencyLog("create request=" + FormatEntityForLog(request)
+            + " endpointA=" + DescribeForcedAdjacencyEndpoint(entityManager, endpointA)
+            + " endpointB=" + DescribeForcedAdjacencyEndpoint(entityManager, endpointB));
         return request;
     }
 
-    public static Entity DeleteSnakeTendonEdgeRequest(EntityManager entityManager, Entity edge)
+    public static Entity DeleteForcedAdjacencyConstraintEdgeRequest(EntityManager entityManager, Entity edge)
     {
         if (edge == Entity.Null
             || !entityManager.Exists(edge)
             || !EntityLifecycle.CanUse(entityManager, edge)
             || !entityManager.HasComponent<GraphEdge>(edge)
-            || !entityManager.HasComponent<SnakeTendonEdgeTag>(edge))
+            || !entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(edge))
         {
-            SnakeTendonLog("delete skipped edge=" + FormatEntityForLog(edge));
+            ForcedAdjacencyLog("delete skipped edge=" + FormatEntityForLog(edge));
             return Entity.Null;
         }
 
         var graphEdge = entityManager.GetComponentData<GraphEdge>(edge);
         var request = new RelationCrud(entityManager).DestroyEdge(edge);
         CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
-        SnakeTendonLog("delete request=" + FormatEntityForLog(request)
+        ForcedAdjacencyLog("delete request=" + FormatEntityForLog(request)
             + " edge=" + FormatEntityForLog(edge)
-            + " endpointA=" + DescribeSnakeEndpoint(entityManager, graphEdge.A)
-            + " endpointB=" + DescribeSnakeEndpoint(entityManager, graphEdge.B));
+            + " endpointA=" + DescribeForcedAdjacencyEndpoint(entityManager, graphEdge.A)
+            + " endpointB=" + DescribeForcedAdjacencyEndpoint(entityManager, graphEdge.B));
         return request;
     }
 
-    public static Entity ClickSnakeTendonTool(EntityManager entityManager, RuntimeWorldEditorState state, Entity target)
+    public static Entity ClickForcedAdjacencyConstraintTool(EntityManager entityManager, RuntimeWorldEditorState state, Entity target)
     {
-        SnakeTendonLog("click target=" + DescribeSnakeEndpoint(entityManager, target)
-            + " pending=" + DescribeSnakeEndpoint(entityManager, state.PendingSnakeTendonEndpoint));
+        ForcedAdjacencyLog("click target=" + DescribeForcedAdjacencyEndpoint(entityManager, target)
+            + " pending=" + DescribeForcedAdjacencyEndpoint(entityManager, state.PendingForcedAdjacencyEndpoint));
 
         if (!CanUseDebugGridFixture(entityManager, target))
         {
-            state.PendingSnakeTendonEndpoint = Entity.Null;
-            state.LastResult = "snake tendon skipped: click fixture";
-            SnakeTendonLog("click skipped target is not debug grid fixture");
+            state.PendingForcedAdjacencyEndpoint = Entity.Null;
+            state.LastResult = "forced adjacency skipped: click fixture";
+            ForcedAdjacencyLog("click skipped target is not debug grid fixture");
             return Entity.Null;
         }
 
-        if (state.PendingSnakeTendonEndpoint == Entity.Null)
+        if (state.PendingForcedAdjacencyEndpoint == Entity.Null)
         {
-            state.PendingSnakeTendonEndpoint = target;
+            state.PendingForcedAdjacencyEndpoint = target;
             state.SelectedEntity = target;
-            state.LastResult = "snake tendon endpoint: " + FormatEntityForLog(target);
-            SnakeTendonLog("pending endpoint set " + DescribeSnakeEndpoint(entityManager, target));
+            state.LastResult = "forced adjacency endpoint: " + FormatEntityForLog(target);
+            ForcedAdjacencyLog("pending endpoint set " + DescribeForcedAdjacencyEndpoint(entityManager, target));
             return Entity.Null;
         }
 
-        var endpointA = state.PendingSnakeTendonEndpoint;
-        state.PendingSnakeTendonEndpoint = Entity.Null;
+        var endpointA = state.PendingForcedAdjacencyEndpoint;
+        state.PendingForcedAdjacencyEndpoint = Entity.Null;
 
-        if (TryFindSnakeTendonEdgeBetween(entityManager, endpointA, target, out var existingEdge))
+        if (TryFindForcedAdjacencyConstraintEdgeBetween(entityManager, endpointA, target, out var existingEdge))
         {
-            var destroy = DeleteSnakeTendonEdgeRequest(entityManager, existingEdge);
+            var destroy = DeleteForcedAdjacencyConstraintEdgeRequest(entityManager, existingEdge);
             state.SelectedEntity = endpointA;
-            state.LastResult = destroy == Entity.Null ? "snake tendon delete skipped" : "snake tendon delete: " + FormatEntityForLog(destroy);
-            SnakeTendonLog("pending endpoint consumed delete edge=" + FormatEntityForLog(existingEdge)
+            state.LastResult = destroy == Entity.Null ? "forced adjacency delete skipped" : "forced adjacency delete: " + FormatEntityForLog(destroy);
+            ForcedAdjacencyLog("pending endpoint consumed delete edge=" + FormatEntityForLog(existingEdge)
                 + " request=" + FormatEntityForLog(destroy));
             return destroy;
         }
 
-        var request = CreateSnakeTendonEdgeRequest(entityManager, endpointA, target);
+        var request = CreateForcedAdjacencyConstraintEdgeRequest(entityManager, endpointA, target);
         state.SelectedEntity = request == Entity.Null ? target : endpointA;
-        state.LastResult = request == Entity.Null ? "snake tendon create skipped" : "snake tendon create: " + FormatEntityForLog(request);
-        SnakeTendonLog("pending endpoint consumed endpointA=" + DescribeSnakeEndpoint(entityManager, endpointA)
-            + " endpointB=" + DescribeSnakeEndpoint(entityManager, target)
+        state.LastResult = request == Entity.Null ? "forced adjacency create skipped" : "forced adjacency create: " + FormatEntityForLog(request);
+        ForcedAdjacencyLog("pending endpoint consumed endpointA=" + DescribeForcedAdjacencyEndpoint(entityManager, endpointA)
+            + " endpointB=" + DescribeForcedAdjacencyEndpoint(entityManager, target)
             + " request=" + FormatEntityForLog(request));
         return request;
     }
 
-    public static bool CanCreateSnakeTendonEdgeRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
+    public static bool CanCreateForcedAdjacencyConstraintEdgeRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
         if (!CanUseDebugGridFixture(entityManager, endpointA)
             || !CanUseDebugGridFixture(entityManager, endpointB)
@@ -1062,11 +1076,11 @@ public static class RuntimeWorldEditorUtility
             return false;
         }
 
-        return !TryFindSnakeTendonEdgeBetween(entityManager, endpointA, endpointB, out _)
-            && !HasPendingSnakeTendonCreateRequest(entityManager, endpointA, endpointB);
+        return !TryFindForcedAdjacencyConstraintEdgeBetween(entityManager, endpointA, endpointB, out _)
+            && !HasPendingForcedAdjacencyConstraintCreateRequest(entityManager, endpointA, endpointB);
     }
 
-    public static bool TryFindSnakeTendonEdgeBetween(
+    public static bool TryFindForcedAdjacencyConstraintEdgeBetween(
         EntityManager entityManager,
         Entity endpointA,
         Entity endpointB,
@@ -1075,7 +1089,7 @@ public static class RuntimeWorldEditorUtility
         edgeEntity = Entity.Null;
         using var query = entityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphEdge>(),
-            ComponentType.ReadOnly<SnakeTendonEdgeTag>());
+            ComponentType.ReadOnly<ForcedAdjacencyConstraintEdgeTag>());
         using var edges = query.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < edges.Length; i++)
@@ -1101,11 +1115,11 @@ public static class RuntimeWorldEditorUtility
         return false;
     }
 
-    private static bool HasPendingSnakeTendonCreateRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
+    private static bool HasPendingForcedAdjacencyConstraintCreateRequest(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
         using var query = entityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphCreateRequest>(),
-            ComponentType.ReadOnly<SnakeTendonEdgeTag>());
+            ComponentType.ReadOnly<ForcedAdjacencyConstraintEdgeTag>());
         using var requests = query.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < requests.Length; i++)
@@ -1121,7 +1135,7 @@ public static class RuntimeWorldEditorUtility
         return false;
     }
 
-    private static string GetSnakeTendonCreateRejectReason(EntityManager entityManager, Entity endpointA, Entity endpointB)
+    private static string GetForcedAdjacencyConstraintCreateRejectReason(EntityManager entityManager, Entity endpointA, Entity endpointB)
     {
         if (!CanUseDebugGridFixture(entityManager, endpointA))
         {
@@ -1138,12 +1152,12 @@ public static class RuntimeWorldEditorUtility
             return "same-entity";
         }
 
-        if (TryFindSnakeTendonEdgeBetween(entityManager, endpointA, endpointB, out var existingEdge))
+        if (TryFindForcedAdjacencyConstraintEdgeBetween(entityManager, endpointA, endpointB, out var existingEdge))
         {
             return "existing-pair edge=" + FormatEntityForLog(existingEdge);
         }
 
-        if (HasPendingSnakeTendonCreateRequest(entityManager, endpointA, endpointB))
+        if (HasPendingForcedAdjacencyConstraintCreateRequest(entityManager, endpointA, endpointB))
         {
             return "pending-create-request";
         }
@@ -1157,7 +1171,7 @@ public static class RuntimeWorldEditorUtility
             || (leftA == rightB && leftB == rightA);
     }
 
-    private static string DescribeSnakeEndpoint(EntityManager entityManager, Entity entity)
+    private static string DescribeForcedAdjacencyEndpoint(EntityManager entityManager, Entity entity)
     {
         if (entity == Entity.Null)
         {
@@ -1197,9 +1211,9 @@ public static class RuntimeWorldEditorUtility
         return text;
     }
 
-    private static void SnakeTendonLog(string message)
+    private static void ForcedAdjacencyLog(string message)
     {
-        Debug.Log(SnakeTendonLogPrefix + " " + message);
+        Debug.Log(ForcedAdjacencyLogPrefix + " " + message);
     }
 
     public static Entity CreateFirstSelectedRopeEdgeRequest(
@@ -1269,15 +1283,15 @@ public static class RuntimeWorldEditorUtility
         return inspection;
     }
 
-    public static RuntimeWorldEditorSnakeTendonInspection InspectSnakeTendons(EntityManager entityManager, Entity selected)
+    public static RuntimeWorldEditorForcedAdjacencyInspection InspectForcedAdjacencyConstraints(EntityManager entityManager, Entity selected)
     {
-        var inspection = new RuntimeWorldEditorSnakeTendonInspection
+        var inspection = new RuntimeWorldEditorForcedAdjacencyInspection
         {
             Selected = selected
         };
         using var query = entityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphEdge>(),
-            ComponentType.ReadOnly<SnakeTendonEdgeTag>());
+            ComponentType.ReadOnly<ForcedAdjacencyConstraintEdgeTag>());
         using var edges = query.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < edges.Length; i++)
@@ -1473,7 +1487,7 @@ public static class RuntimeWorldEditorUtility
         path = Path.Combine(directory, normalized + LayoutExtension);
         var document = selection.ToLayoutDocument(normalized);
         AppendSelectedRopeRelations(entityManager, selection, document);
-        AppendSelectedSnakeTendonRelations(entityManager, selection, document);
+        AppendSelectedForcedAdjacencyRelations(entityManager, selection, document);
         var json = JsonConvert.SerializeObject(document, Formatting.Indented);
         File.WriteAllText(path, json);
         return true;
@@ -1514,6 +1528,11 @@ public static class RuntimeWorldEditorUtility
         if (document.RopeRelations == null)
         {
             document.RopeRelations = new List<RuntimeWorldEditorLayoutRopeRelationEntry>();
+        }
+
+        if (document.ForcedAdjacencyRelations == null)
+        {
+            document.ForcedAdjacencyRelations = new List<RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry>();
         }
 
         if (document.SnakeTendonRelations == null)
@@ -1591,7 +1610,7 @@ public static class RuntimeWorldEditorUtility
         }
 
         PlaceLayoutRopeRelations(entityManager, document, anchor);
-        PlaceLayoutSnakeTendonRelations(entityManager, document, anchor);
+        PlaceLayoutForcedAdjacencyRelations(entityManager, document, anchor);
 
         return count;
     }
@@ -1653,12 +1672,12 @@ public static class RuntimeWorldEditorUtility
         }
     }
 
-    private static void AppendSelectedSnakeTendonRelations(
+    private static void AppendSelectedForcedAdjacencyRelations(
         EntityManager entityManager,
         RuntimeWorldEditorSelectionSet selection,
         RuntimeWorldEditorLayoutDocument document)
     {
-        document.SnakeTendonRelations = new List<RuntimeWorldEditorLayoutSnakeTendonRelationEntry>();
+        document.ForcedAdjacencyRelations = new List<RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry>();
         var snapshots = selection.Snapshots();
 
         if (snapshots.Count < 2)
@@ -1676,7 +1695,7 @@ public static class RuntimeWorldEditorUtility
 
         using var query = entityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphEdge>(),
-            ComponentType.ReadOnly<SnakeTendonEdgeTag>());
+            ComponentType.ReadOnly<ForcedAdjacencyConstraintEdgeTag>());
         using var edges = query.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < edges.Length; i++)
@@ -1696,16 +1715,12 @@ public static class RuntimeWorldEditorUtility
                 continue;
             }
 
-            document.SnakeTendonRelations.Add(new RuntimeWorldEditorLayoutSnakeTendonRelationEntry
+            document.ForcedAdjacencyRelations.Add(new RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry
             {
                 AOffsetX = aOffset.x,
                 AOffsetY = aOffset.y,
                 BOffsetX = bOffset.x,
-                BOffsetY = bOffset.y,
-                LeaderOffsetX = aOffset.x,
-                LeaderOffsetY = aOffset.y,
-                FollowerOffsetX = bOffset.x,
-                FollowerOffsetY = bOffset.y
+                BOffsetY = bOffset.y
             });
         }
     }
@@ -1731,7 +1746,7 @@ public static class RuntimeWorldEditorUtility
         return 4;
     }
 
-    public static int CreateSnakeTendonTestScene(EntityManager entityManager, int2 anchor)
+    public static int CreateForcedAdjacencyConstraintTestScene(EntityManager entityManager, int2 anchor)
     {
         var a = CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, anchor, RuntimeWorldEditorDirection.Right);
         var b = CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, anchor + new int2(-1, 0), RuntimeWorldEditorDirection.Right);
@@ -1739,10 +1754,10 @@ public static class RuntimeWorldEditorUtility
         CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Wall, anchor + new int2(1, 0), RuntimeWorldEditorDirection.Right);
         new RelationCrud(entityManager)
             .CreateEdge(a, b)
-            .WithEdgeTag<SnakeTendonEdgeTag>();
+            .WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>();
         new RelationCrud(entityManager)
             .CreateEdge(b, c)
-            .WithEdgeTag<SnakeTendonEdgeTag>();
+            .WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>();
         CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay | TickPipelineFlags.BehaviorVm | TickPipelineFlags.Commit);
         return 4;
     }
@@ -1776,11 +1791,24 @@ public static class RuntimeWorldEditorUtility
         }
     }
 
-    private static void PlaceLayoutSnakeTendonRelations(
+    private static void PlaceLayoutForcedAdjacencyRelations(
         EntityManager entityManager,
         RuntimeWorldEditorLayoutDocument document,
         int2 anchor)
     {
+        if (document.ForcedAdjacencyRelations != null)
+        {
+            for (var i = 0; i < document.ForcedAdjacencyRelations.Count; i++)
+            {
+                var relation = document.ForcedAdjacencyRelations[i];
+                CreateLayoutForcedAdjacencyRelation(
+                    entityManager,
+                    anchor,
+                    new int2(relation.AOffsetX, relation.AOffsetY),
+                    new int2(relation.BOffsetX, relation.BOffsetY));
+            }
+        }
+
         if (document.SnakeTendonRelations == null)
         {
             return;
@@ -1789,27 +1817,38 @@ public static class RuntimeWorldEditorUtility
         for (var i = 0; i < document.SnakeTendonRelations.Count; i++)
         {
             var relation = document.SnakeTendonRelations[i];
-            var aOffset = ReadSnakeLinkOffsetA(relation);
-            var bOffset = ReadSnakeLinkOffsetB(relation);
-            var endpointA = FindGridEntityAt(entityManager, anchor + aOffset);
-            var endpointB = FindGridEntityAt(entityManager, anchor + bOffset);
-
-            if (endpointA == Entity.Null
-                || endpointB == Entity.Null
-                || endpointA == endpointB
-                || !CanCreateSnakeTendonEdgeRequest(entityManager, endpointA, endpointB))
-            {
-                continue;
-            }
-
-            new RelationCrud(entityManager)
-                .CreateEdge(endpointA, endpointB)
-                .WithEdgeTag<SnakeTendonEdgeTag>();
-            CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
+            CreateLayoutForcedAdjacencyRelation(
+                entityManager,
+                anchor,
+                ReadLegacyForcedAdjacencyOffsetA(relation),
+                ReadLegacyForcedAdjacencyOffsetB(relation));
         }
     }
 
-    private static int2 ReadSnakeLinkOffsetA(RuntimeWorldEditorLayoutSnakeTendonRelationEntry relation)
+    private static void CreateLayoutForcedAdjacencyRelation(
+        EntityManager entityManager,
+        int2 anchor,
+        int2 aOffset,
+        int2 bOffset)
+    {
+        var endpointA = FindGridEntityAt(entityManager, anchor + aOffset);
+        var endpointB = FindGridEntityAt(entityManager, anchor + bOffset);
+
+        if (endpointA == Entity.Null
+            || endpointB == Entity.Null
+            || endpointA == endpointB
+            || !CanCreateForcedAdjacencyConstraintEdgeRequest(entityManager, endpointA, endpointB))
+        {
+            return;
+        }
+
+        new RelationCrud(entityManager)
+            .CreateEdge(endpointA, endpointB)
+            .WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>();
+        CreateOrMergeDebugTickRequest(entityManager, TickPipelineFlags.ActiveGameplay);
+    }
+
+    private static int2 ReadLegacyForcedAdjacencyOffsetA(RuntimeWorldEditorLayoutSnakeTendonRelationEntry relation)
     {
         if (relation.AOffsetX != 0 || relation.AOffsetY != 0 || relation.BOffsetX != 0 || relation.BOffsetY != 0)
         {
@@ -1819,7 +1858,7 @@ public static class RuntimeWorldEditorUtility
         return new int2(relation.LeaderOffsetX, relation.LeaderOffsetY);
     }
 
-    private static int2 ReadSnakeLinkOffsetB(RuntimeWorldEditorLayoutSnakeTendonRelationEntry relation)
+    private static int2 ReadLegacyForcedAdjacencyOffsetB(RuntimeWorldEditorLayoutSnakeTendonRelationEntry relation)
     {
         if (relation.AOffsetX != 0 || relation.AOffsetY != 0 || relation.BOffsetX != 0 || relation.BOffsetY != 0)
         {
@@ -1968,7 +2007,7 @@ public static class RuntimeWorldEditorUtility
             RuntimeWorldEditorSlot.PushBox => new Color(1f, 0.86f, 0.18f, alpha),
             RuntimeWorldEditorSlot.Wall => new Color(1f, 0.35f, 0.2f, alpha),
             RuntimeWorldEditorSlot.Delete => new Color(1f, 0.2f, 0.2f, alpha),
-            RuntimeWorldEditorSlot.SnakeTendon => new Color(0.2f, 1f, 0.65f, alpha),
+            RuntimeWorldEditorSlot.ForcedAdjacencyConstraint => new Color(0.2f, 1f, 0.65f, alpha),
             RuntimeWorldEditorSlot.Select => new Color(0.95f, 1f, 0.45f, alpha),
             RuntimeWorldEditorSlot.Drag => new Color(0.6f, 0.8f, 1f, alpha),
             _ => new Color(0.9f, 0.9f, 0.9f, alpha)
@@ -2762,7 +2801,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         DrawSlotButton(RuntimeWorldEditorSlot.Select, "Q Select");
         DrawSlotButton(RuntimeWorldEditorSlot.Drag, "Drag");
         DrawSlotButton(RuntimeWorldEditorSlot.Delete, "Delete");
-        DrawSlotButton(RuntimeWorldEditorSlot.SnakeTendon, "SnakeTendon");
+        DrawSlotButton(RuntimeWorldEditorSlot.ForcedAdjacencyConstraint, "ForcedAdjacency");
         GUILayout.EndHorizontal();
         GUILayout.BeginHorizontal();
         DrawSlotButton(RuntimeWorldEditorSlot.Actor, "1 Actor");
@@ -2877,33 +2916,33 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
 
         GUILayout.EndHorizontal();
         DrawRopeInspection(entityManager);
-        DrawSnakeTendonControls(entityManager);
+        DrawForcedAdjacencyConstraintControls(entityManager);
     }
 
-    private void DrawSnakeTendonControls(EntityManager entityManager)
+    private void DrawForcedAdjacencyConstraintControls(EntityManager entityManager)
     {
         GUILayout.Space(8f);
-        GUILayout.Label("Snake Tendon");
+        GUILayout.Label("Forced Adjacency");
         GUILayout.BeginHorizontal();
 
         if (GUILayout.Button("Tool"))
         {
-            state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+            state.SelectSlot(RuntimeWorldEditorSlot.ForcedAdjacencyConstraint);
         }
 
         if (GUILayout.Button("Scene"))
         {
-            state.LastResult = "snake tendon scene fixtures: " + RuntimeWorldEditorUtility.CreateSnakeTendonTestScene(entityManager, state.HoverCell);
+            state.LastResult = "forced adjacency scene fixtures: " + RuntimeWorldEditorUtility.CreateForcedAdjacencyConstraintTestScene(entityManager, state.HoverCell);
         }
 
         GUILayout.EndHorizontal();
-        DrawSnakeTendonInspection(entityManager);
+        DrawForcedAdjacencyConstraintInspection(entityManager);
     }
 
-    private void DrawSnakeTendonInspection(EntityManager entityManager)
+    private void DrawForcedAdjacencyConstraintInspection(EntityManager entityManager)
     {
-        var inspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, state.SelectedEntity);
-        GUILayout.Label("SnakeTendon pending=" + FormatEntity(state.PendingSnakeTendonEndpoint)
+        var inspection = RuntimeWorldEditorUtility.InspectForcedAdjacencyConstraints(entityManager, state.SelectedEntity);
+        GUILayout.Label("ForcedAdjacency pending=" + FormatEntity(state.PendingForcedAdjacencyEndpoint)
             + " links=" + inspection.LinkCount
             + " edge=" + FormatEntity(inspection.FirstEdge)
             + " neighbor=" + FormatEntity(inspection.FirstNeighbor));
@@ -3325,7 +3364,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         DrawOwnedPortArrows(camera, entityManager);
         DrawHardEdgeLines(camera, entityManager);
         DrawRopeEdgeLines(camera, entityManager);
-        DrawSnakeTendonEdgeLines(camera, entityManager);
+        DrawForcedAdjacencyConstraintEdgeLines(camera, entityManager);
     }
 
     private void DrawOwnedPortArrows(Camera camera, EntityManager entityManager)
@@ -3445,11 +3484,11 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         }
     }
 
-    private void DrawSnakeTendonEdgeLines(Camera camera, EntityManager entityManager)
+    private void DrawForcedAdjacencyConstraintEdgeLines(Camera camera, EntityManager entityManager)
     {
         using var query = entityManager.CreateEntityQuery(
             ComponentType.ReadOnly<GraphEdge>(),
-            ComponentType.ReadOnly<SnakeTendonEdgeTag>());
+            ComponentType.ReadOnly<ForcedAdjacencyConstraintEdgeTag>());
         using var edges = query.ToEntityArray(Allocator.Temp);
 
         for (var i = 0; i < edges.Length; i++)
@@ -3477,7 +3516,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
                 continue;
             }
 
-            DrawSnakeTendonEdgeBetween(rectA, rectB);
+            DrawForcedAdjacencyConstraintEdgeBetween(rectA, rectB);
         }
     }
 
@@ -3565,7 +3604,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         DrawRect(new Rect(minX, ay - thickness * 0.5f, maxX - minX, thickness), color);
     }
 
-    private static void DrawSnakeTendonEdgeBetween(Rect a, Rect b)
+    private static void DrawForcedAdjacencyConstraintEdgeBetween(Rect a, Rect b)
     {
         var color = new Color(0.2f, 1f, 0.65f, 0.92f);
         var thickness = Mathf.Max(2f, Mathf.Min(a.height, b.height) * 0.08f);
@@ -3609,7 +3648,7 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
         }
         else if (Input.GetKeyDown(KeyCode.T))
         {
-            state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+            state.SelectSlot(RuntimeWorldEditorSlot.ForcedAdjacencyConstraint);
         }
 
         if (Input.GetKeyDown(KeyCode.R))
@@ -3703,9 +3742,9 @@ public sealed class RuntimeWorldEditor : MonoBehaviour
             return;
         }
 
-        if (state.CurrentSlot == RuntimeWorldEditorSlot.SnakeTendon)
+        if (state.CurrentSlot == RuntimeWorldEditorSlot.ForcedAdjacencyConstraint)
         {
-            RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, target);
+            RuntimeWorldEditorUtility.ClickForcedAdjacencyConstraintTool(entityManager, state, target);
             return;
         }
 

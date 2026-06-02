@@ -454,18 +454,18 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void CreateSnakeTendonEdge_CreatesGraphCreateRequestWithoutPorts()
+    public void CreateForcedAdjacencyEdge_CreatesGraphCreateRequestWithoutPorts()
     {
         var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
 
-        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, endpointA, endpointB);
+        var request = RuntimeWorldEditorUtility.CreateForcedAdjacencyConstraintEdgeRequest(entityManager, endpointA, endpointB);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         var create = entityManager.GetComponentData<GraphCreateRequest>(request);
         Assert.That(create.A, Is.EqualTo(endpointA));
         Assert.That(create.B, Is.EqualTo(endpointB));
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(request), Is.True);
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
         Assert.That(CountBuffer<OwnedGameplayTag>(), Is.EqualTo(0));
         using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
@@ -474,114 +474,114 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void CreateSnakeTendonEdge_AllowsExistingEndpointNeighborWithoutGraphAuthority()
+    public void CreateForcedAdjacencyEdge_AllowsExistingEndpointNeighborWithoutGraphAuthority()
     {
         var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var other = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-2, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
         entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
-        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        entityManager.AddComponentData(edge, new ForcedAdjacencyConstraintEdgeTag());
 
-        var request = RuntimeWorldEditorUtility.CreateSnakeTendonEdgeRequest(entityManager, endpointA, other);
+        var request = RuntimeWorldEditorUtility.CreateForcedAdjacencyConstraintEdgeRequest(entityManager, endpointA, other);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         var create = entityManager.GetComponentData<GraphCreateRequest>(request);
         Assert.That(create.A, Is.EqualTo(endpointA));
         Assert.That(create.B, Is.EqualTo(other));
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(request), Is.True);
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
     }
 
     [Test]
-    public void DeleteSnakeTendonEdge_CreatesGraphDestroyRequestOnly()
+    public void DeleteForcedAdjacencyEdge_CreatesGraphDestroyRequestOnly()
     {
         var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
         entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
-        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        entityManager.AddComponentData(edge, new ForcedAdjacencyConstraintEdgeTag());
 
-        var request = RuntimeWorldEditorUtility.DeleteSnakeTendonEdgeRequest(entityManager, edge);
+        var request = RuntimeWorldEditorUtility.DeleteForcedAdjacencyConstraintEdgeRequest(entityManager, edge);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
         Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(edge), Is.True);
         Assert.That(Count<DestroyRequest>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void SnakeTendonClickTool_ClickEndpointsCreatesRequest()
+    public void ForcedAdjacencyClickTool_ClickEndpointsCreatesRequest()
     {
         var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var state = new RuntimeWorldEditorState();
-        state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+        state.SelectSlot(RuntimeWorldEditorSlot.ForcedAdjacencyConstraint);
 
-        var first = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointA);
-        var second = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointB);
+        var first = RuntimeWorldEditorUtility.ClickForcedAdjacencyConstraintTool(entityManager, state, endpointA);
+        var second = RuntimeWorldEditorUtility.ClickForcedAdjacencyConstraintTool(entityManager, state, endpointB);
 
         Assert.That(first, Is.EqualTo(Entity.Null));
-        Assert.That(state.PendingSnakeTendonEndpoint, Is.EqualTo(Entity.Null));
+        Assert.That(state.PendingForcedAdjacencyEndpoint, Is.EqualTo(Entity.Null));
         Assert.That(state.SelectedEntity, Is.EqualTo(endpointA));
         Assert.That(second, Is.Not.EqualTo(Entity.Null));
         var create = entityManager.GetComponentData<GraphCreateRequest>(second);
         Assert.That(create.A, Is.EqualTo(endpointA));
         Assert.That(create.B, Is.EqualTo(endpointB));
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(second), Is.True);
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(second), Is.True);
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void SnakeTendonClickTool_ClickExistingPairDeletesLink()
+    public void ForcedAdjacencyClickTool_ClickExistingPairDeletesLink()
     {
         var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
         entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
-        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        entityManager.AddComponentData(edge, new ForcedAdjacencyConstraintEdgeTag());
         var state = new RuntimeWorldEditorState();
-        state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+        state.SelectSlot(RuntimeWorldEditorSlot.ForcedAdjacencyConstraint);
 
-        RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointB);
-        var request = RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpointA);
+        RuntimeWorldEditorUtility.ClickForcedAdjacencyConstraintTool(entityManager, state, endpointB);
+        var request = RuntimeWorldEditorUtility.ClickForcedAdjacencyConstraintTool(entityManager, state, endpointA);
 
         Assert.That(request, Is.Not.EqualTo(Entity.Null));
         Assert.That(entityManager.GetComponentData<GraphDestroyRequest>(request).Edge, Is.EqualTo(edge));
         Assert.That(entityManager.HasComponent<GraphEdge>(edge), Is.True);
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
-        Assert.That(state.PendingSnakeTendonEndpoint, Is.EqualTo(Entity.Null));
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(edge), Is.True);
+        Assert.That(state.PendingForcedAdjacencyEndpoint, Is.EqualTo(Entity.Null));
     }
 
     [Test]
-    public void SnakeTendonClickTool_CancelClearsPendingWithoutRequest()
+    public void ForcedAdjacencyClickTool_CancelClearsPendingWithoutRequest()
     {
         var endpoint = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var state = new RuntimeWorldEditorState();
-        state.SelectSlot(RuntimeWorldEditorSlot.SnakeTendon);
+        state.SelectSlot(RuntimeWorldEditorSlot.ForcedAdjacencyConstraint);
 
-        RuntimeWorldEditorUtility.ClickSnakeTendonTool(entityManager, state, endpoint);
+        RuntimeWorldEditorUtility.ClickForcedAdjacencyConstraintTool(entityManager, state, endpoint);
         state.CancelTransient();
 
-        Assert.That(state.PendingSnakeTendonEndpoint, Is.EqualTo(Entity.Null));
+        Assert.That(state.PendingForcedAdjacencyEndpoint, Is.EqualTo(Entity.Null));
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphDestroyRequest>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void SnakeTendonInspection_ReadsUndirectedFactsWithoutWritingAuthority()
+    public void ForcedAdjacencyInspection_ReadsUndirectedFactsWithoutWritingAuthority()
     {
         var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(0, 0), RuntimeWorldEditorDirection.Right);
         var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(-1, 0), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
         entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
-        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        entityManager.AddComponentData(edge, new ForcedAdjacencyConstraintEdgeTag());
         var beforeGraphEdges = Count<GraphEdge>();
 
-        var aInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, endpointA);
-        var bInspection = RuntimeWorldEditorUtility.InspectSnakeTendons(entityManager, endpointB);
+        var aInspection = RuntimeWorldEditorUtility.InspectForcedAdjacencyConstraints(entityManager, endpointA);
+        var bInspection = RuntimeWorldEditorUtility.InspectForcedAdjacencyConstraints(entityManager, endpointB);
 
         Assert.That(aInspection.LinkCount, Is.EqualTo(1));
         Assert.That(aInspection.FirstNeighbor, Is.EqualTo(endpointB));
@@ -594,9 +594,9 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void SnakeTendonTestScene_CreatesRequestsWithoutGraphAuthority()
+    public void ForcedAdjacencyTestScene_CreatesRequestsWithoutGraphAuthority()
     {
-        var count = RuntimeWorldEditorUtility.CreateSnakeTendonTestScene(entityManager, new int2(5, 5));
+        var count = RuntimeWorldEditorUtility.CreateForcedAdjacencyConstraintTestScene(entityManager, new int2(5, 5));
 
         Assert.That(count, Is.EqualTo(4));
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(2));
@@ -605,8 +605,8 @@ public sealed class RuntimeWorldEditorTests
         using (var createQuery = entityManager.CreateEntityQuery(typeof(GraphCreateRequest)))
         using (var requests = createQuery.ToEntityArray(Allocator.Temp))
         {
-            Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(requests[0]), Is.True);
-            Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(requests[1]), Is.True);
+            Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(requests[0]), Is.True);
+            Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(requests[1]), Is.True);
         }
 
         using var query = entityManager.CreateEntityQuery(typeof(TickDriverRequest));
@@ -745,11 +745,52 @@ public sealed class RuntimeWorldEditorTests
     }
 
     [Test]
-    public void LayoutSnakeTendonRelations_PlaceCreatesGraphRequestsOnly()
+    public void LayoutForcedAdjacencyRelations_PlaceCreatesGraphRequestsOnly()
     {
         var document = new RuntimeWorldEditorLayoutDocument
         {
-            Name = "snake-layout",
+            Name = "forced-adjacency-layout",
+            Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
+            {
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    ClassId = "Actor",
+                    OffsetX = 0,
+                    OffsetY = 0
+                },
+                new RuntimeWorldEditorLayoutEntry
+                {
+                    ClassId = "PushBox",
+                    OffsetX = -1,
+                    OffsetY = 0
+                }
+            },
+            ForcedAdjacencyRelations = new System.Collections.Generic.List<RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry>
+            {
+                new RuntimeWorldEditorLayoutForcedAdjacencyRelationEntry
+                {
+                    AOffsetX = 0,
+                    AOffsetY = 0,
+                    BOffsetX = -1,
+                    BOffsetY = 0
+                }
+            }
+        };
+
+        RuntimeWorldEditorUtility.PlaceLayout(entityManager, document, new int2(5, 5));
+
+        Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
+        var request = GetSingleEntity<GraphCreateRequest>();
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(request), Is.True);
+        Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void LegacySnakeTendonRelations_PlaceCreatesForcedAdjacencyGraphRequestsOnly()
+    {
+        var document = new RuntimeWorldEditorLayoutDocument
+        {
+            Name = "legacy-forced-adjacency-layout",
             Entries = new System.Collections.Generic.List<RuntimeWorldEditorLayoutEntry>
             {
                 new RuntimeWorldEditorLayoutEntry
@@ -769,10 +810,10 @@ public sealed class RuntimeWorldEditorTests
             {
                 new RuntimeWorldEditorLayoutSnakeTendonRelationEntry
                 {
-                    AOffsetX = 0,
-                    AOffsetY = 0,
-                    BOffsetX = -1,
-                    BOffsetY = 0
+                    LeaderOffsetX = 0,
+                    LeaderOffsetY = 0,
+                    FollowerOffsetX = -1,
+                    FollowerOffsetY = 0
                 }
             }
         };
@@ -781,38 +822,41 @@ public sealed class RuntimeWorldEditorTests
 
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(1));
         var request = GetSingleEntity<GraphCreateRequest>();
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(request), Is.True);
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(request), Is.True);
         Assert.That(Count<GraphEdge>(), Is.EqualTo(0));
     }
 
     [Test]
-    public void SaveLayout_PreservesSelectedSnakeTendonRelationDebugDataWithoutWritingAuthority()
+    public void SaveLayout_PreservesSelectedForcedAdjacencyRelationDebugDataWithoutWritingAuthority()
     {
         var endpointA = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.Actor, new int2(2, 2), RuntimeWorldEditorDirection.Right);
         var endpointB = RuntimeWorldEditorUtility.CreateEntity(entityManager, RuntimeWorldEditorEntityKind.PushBox, new int2(1, 2), RuntimeWorldEditorDirection.Right);
         var edge = entityManager.CreateEntity();
         entityManager.AddComponentData(edge, new GraphEdge { A = endpointA, B = endpointB });
-        entityManager.AddComponentData(edge, new SnakeTendonEdgeTag());
+        entityManager.AddComponentData(edge, new ForcedAdjacencyConstraintEdgeTag());
         var selection = new RuntimeWorldEditorSelectionSet();
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, endpointA, out var endpointASnapshot);
         RuntimeWorldEditorUtility.TrySnapshot(entityManager, endpointB, out var endpointBSnapshot);
         selection.Add(endpointASnapshot);
         selection.Add(endpointBSnapshot);
-        var directory = System.IO.Path.Combine(Application.temporaryCachePath, "runtime-world-editor-tests-snake-layouts");
+        var directory = System.IO.Path.Combine(Application.temporaryCachePath, "runtime-world-editor-tests-forced-adjacency-layouts");
 
         if (System.IO.Directory.Exists(directory))
         {
             System.IO.Directory.Delete(directory, true);
         }
 
-        var saved = RuntimeWorldEditorUtility.SaveLayout(entityManager, selection, directory, "snake", out var path, out var reason);
+        var saved = RuntimeWorldEditorUtility.SaveLayout(entityManager, selection, directory, "forced-adjacency", out var path, out var reason);
         var loaded = RuntimeWorldEditorUtility.TryLoadLayout(path, out var document, out var loadReason);
+        var json = System.IO.File.ReadAllText(path);
 
         Assert.That(saved, Is.True, reason);
         Assert.That(loaded, Is.True, loadReason);
-        Assert.That(document.SnakeTendonRelations.Count, Is.EqualTo(1));
-        Assert.That(document.SnakeTendonRelations[0].AOffsetX, Is.EqualTo(1));
-        Assert.That(document.SnakeTendonRelations[0].BOffsetX, Is.EqualTo(0));
+        Assert.That(document.ForcedAdjacencyRelations.Count, Is.EqualTo(1));
+        Assert.That(document.ForcedAdjacencyRelations[0].AOffsetX, Is.EqualTo(1));
+        Assert.That(document.ForcedAdjacencyRelations[0].BOffsetX, Is.EqualTo(0));
+        Assert.That(json.Contains("ForcedAdjacencyRelations"), Is.True);
+        Assert.That(json.Contains("SnakeTendonRelations"), Is.False);
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
         Assert.That(Count<GraphEdge>(), Is.EqualTo(1));
     }

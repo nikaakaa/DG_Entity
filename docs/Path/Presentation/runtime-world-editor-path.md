@@ -38,7 +38,7 @@ Client/DG_ECS_Client/Assets/Tests/EditMode/ECS/MovePushDebugPlaytestTests.cs
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Tag\gameplay-tag-path.md：Runtime World Editor inspection 只读 `OwnedGameplayTag` 展示 port 状态。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Domain\Relation\relation-protocol-path.md：Runtime World Editor 创建 / 删除 rope edge 只通过 RelationCrud 提交 Graph request，不直接写 `GraphEdge` / `RopeEdgeTag`。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-rope-constraint-path.md：Runtime World Editor 的 Ropeable / rope edge debug 入口服务于 rope constraint 手动验证，但不参与 rope 求解。
-- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-snake-tendon-follow-path.md：Runtime World Editor 的 SnakeTendon 点击工具服务于无向 SnakeLink 手动验证，但不代表最终玩家 UI。
+- D:\Unity_Project_1\DG_Entity\docs\Path\Service\Behavior\behavior-movement-forced-adjacency-constraint-path.md：Runtime World Editor 的 ForcedAdjacency 点击工具服务于强制相邻约束手动验证，但不代表最终玩家 UI。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Service\Gameplay\Relation\rigid-body-relation-adapter-path.md：Runtime World Editor 依赖 Gameplay RigidBody relation adapter 在 ActiveGameplay tick 中把 `BodySource.Rigid` 与 port tag view 翻译为 Relation Protocol input。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Infrastructure\Destroy\deferred-destroy-path.md：Delete 只创建 runtime debug destroy request，后续通过 EntityLifecycle 和 Deferred Destroy 落地。
 - D:\Unity_Project_1\DG_Entity\docs\Path\Presentation\presentation-layer-path.md：Runtime World Editor 只写 source entity 上的 debug node view，不创建 presentation entity 或 GameObject proxy。
@@ -67,7 +67,7 @@ RuntimeWorldEditorLayoutEntry
 RuntimeWorldEditorLayoutRopeRelationEntry
 RuntimeWorldEditorRopeInspection
 RuntimeWorldEditorRopeEdgeSnapshot
-RuntimeWorldEditorSnakeTendonInspection
+RuntimeWorldEditorForcedAdjacencyInspection
 PlayerControllerBodySource
 ```
 
@@ -140,19 +140,19 @@ Delete First Rope
 
 RWE 一键 rope 测试场景只创建 Actor / PushBox / Wall debug fixtures、Ropeable GE apply request、GraphCreateRequest(RopeEdgeTag + RopeDefinitionRef) 和 debug tick request；GE tag view 与 Graph edge 仍要由 ActiveGameplay tick 中的正式系统落地。
 
-Snake Tendon debug：
+Forced Adjacency debug：
 
 ```text
-SnakeTendon slot / Tool
+ForcedAdjacency slot / Tool
 -> 第一次点击 debug fixture A
--> RuntimeWorldEditorState.PendingSnakeTendonEndpoint = A
+-> RuntimeWorldEditorState.PendingForcedAdjacencyEndpoint = A
 -> RuntimeWorldEditorState.SelectedEntity = A
 -> 不写 ECS facts
 -> 第二次点击 debug fixture B
--> RelationCrud.CreateEdge(A, B).WithEdgeTag<SnakeTendonEdgeTag>()
--> 保持 RuntimeWorldEditorState.SelectedEntity = A，便于立即对 endpoint 发起 Move selected 验证 SnakeLink scope
+-> RelationCrud.CreateEdge(A, B).WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>()
+-> 保持 RuntimeWorldEditorState.SelectedEntity = A，便于立即对 endpoint 发起 Move selected 验证强制相邻约束 scope
 -> 创建或合并 TickDriverRequest(ActiveGameplay)
--> 不直接写 GraphEdge / SnakeTendonEdgeTag
+-> 不直接写 GraphEdge / ForcedAdjacencyConstraintEdgeTag
 
 点击已有 unordered endpoint pair
 -> RelationCrud.DestroyEdge(edge)
@@ -160,7 +160,7 @@ SnakeTendon slot / Tool
 -> 不直接 DestroyEntity / PendingDestroy
 ```
 
-SnakeTendon debug 不读取 4 向 port，不要求 Ropeable，也不决定最终玩家道具 / tile / 材料形态。overlay 只读 `GraphEdge + SnakeTendonEdgeTag + GridPosition`，画无向 endpoint 连接线。一个 endpoint 可以拥有多个 SnakeLink neighbor；只有 exact unordered duplicate pair 会被跳过或通过点击 pair 删除。
+ForcedAdjacency debug 不读取 4 向 port，不要求 Ropeable，也不决定最终玩家道具 / tile / 材料形态。overlay 只读 `GraphEdge + ForcedAdjacencyConstraintEdgeTag + GridPosition`，画无向 endpoint 连接线。一个 endpoint 可以拥有多个强制相邻约束 neighbor；只有 exact unordered duplicate pair 会被跳过或通过点击 pair 删除。
 
 GE 单源：Runtime World Editor 把 `ActiveGameplayEffect` 视为 layout 中所有 GE 状态的唯一权威。`TrySnapshot` 通过 `ActiveGameplayEffect` query 反查 `Target == entity && State == Active`，把所有命中的 `SpecId` 收集为 `snapshot.ActiveSpecIds : List<GameplayEffectSpecId>`，按 spec id 数字升序去重。`RuntimeWorldEditorEntityMetadata` 仅保留 `Kind` / `Direction`，不再缓存任何 GE / port 状态。Save layout 写出的 `ActiveSpecIds` 因此就是 entity 当前真实的全部 GE 状态。
 
@@ -181,7 +181,7 @@ RuntimeWorldEditorUtility.PlaceLayout / CopySelectionTo
 
 layout 可以保存 `RopeRelations` 调试数据，字段只记录两个 endpoint 相对 offset 与静态 `DefinitionId`。加载时先重建 fixture 与 `ActiveSpecIds` apply request，再把 `RopeRelations` 翻译为 Relation Protocol GraphCreateRequest；这不会把 layout 数据当作 Graph authority，也不会伪造 GE / OwnedGameplayTag。
 
-layout 可以保存 `SnakeTendonRelations` 调试数据，字段只记录 endpoint A 与 endpoint B 的相对 offset；旧 `LeaderOffset*` / `FollowerOffset*` 字段只作为旧 layout 兼容读取。蛇腱链接不是 GE 状态，不写入 `ActiveSpecIds`，也不要求 port GE / Ropeable GE。加载时先重建 fixture，再把 `SnakeTendonRelations` 翻译为 `RelationCrud.CreateEdge(endpointA, endpointB).WithEdgeTag<SnakeTendonEdgeTag>()`；这只创建 GraphCreateRequest，并请求 ActiveGameplay tick，不直接写 `GraphEdge` / `SnakeTendonEdgeTag` authority fact。
+layout 可以保存 `ForcedAdjacencyRelations` 调试数据，字段只记录 endpoint A 与 endpoint B 的相对 offset。旧 `SnakeTendonRelations`、`LeaderOffset*` / `FollowerOffset*` 字段只作为 legacy layout 兼容输入读取，新保存不再写旧 snake 字段。强制相邻约束不是 GE 状态，不写入 `ActiveSpecIds`，也不要求 port GE / Ropeable GE。加载时先重建 fixture，再把 `ForcedAdjacencyRelations` 或旧兼容字段翻译为 `RelationCrud.CreateEdge(endpointA, endpointB).WithEdgeTag<ForcedAdjacencyConstraintEdgeTag>()`；这只创建 GraphCreateRequest，并请求 ActiveGameplay tick，不直接写 `GraphEdge` / `ForcedAdjacencyConstraintEdgeTag` authority fact。
 
 `RuntimeWorldEditorEntityMetadata` 不再持有任何 GE / port 状态字段；layout 的 GE 通用化让 PushBox / Wall / Actor 在 layout 中可以任意叠加多个已注册 spec id，而不局限于 port。
 
@@ -246,16 +246,17 @@ RopeInspection_ReadsRopeFactsWithoutWritingAuthority
 RopeTestScene_CreatesRequestsWithoutGraphOrTagAuthority
 LayoutRopeRelations_PlaceCreatesGeAndGraphRequestsOnly
 SaveLayout_PreservesSelectedRopeRelationDebugDataWithoutWritingAuthority
-LayoutSnakeTendonRelations_PlaceCreatesGraphRequestsOnly
-SaveLayout_PreservesSelectedSnakeTendonRelationDebugDataWithoutWritingAuthority
-CreateSnakeTendonEdge_CreatesGraphCreateRequestWithoutPorts
-CreateSnakeTendonEdge_AllowsExistingEndpointNeighborWithoutGraphAuthority
-DeleteSnakeTendonEdge_CreatesGraphDestroyRequestOnly
-SnakeTendonClickTool_ClickEndpointsCreatesRequest
-SnakeTendonClickTool_ClickExistingPairDeletesLink
-SnakeTendonClickTool_CancelClearsPendingWithoutRequest
-SnakeTendonInspection_ReadsUndirectedFactsWithoutWritingAuthority
-SnakeTendonTestScene_CreatesRequestsWithoutGraphAuthority
+LayoutForcedAdjacencyRelations_PlaceCreatesGraphRequestsOnly
+LegacySnakeTendonRelations_PlaceCreatesForcedAdjacencyGraphRequestsOnly
+SaveLayout_PreservesSelectedForcedAdjacencyRelationDebugDataWithoutWritingAuthority
+CreateForcedAdjacencyEdge_CreatesGraphCreateRequestWithoutPorts
+CreateForcedAdjacencyEdge_AllowsExistingEndpointNeighborWithoutGraphAuthority
+DeleteForcedAdjacencyEdge_CreatesGraphDestroyRequestOnly
+ForcedAdjacencyClickTool_ClickEndpointsCreatesRequest
+ForcedAdjacencyClickTool_ClickExistingPairDeletesLink
+ForcedAdjacencyClickTool_CancelClearsPendingWithoutRequest
+ForcedAdjacencyInspection_ReadsUndirectedFactsWithoutWritingAuthority
+ForcedAdjacencyTestScene_CreatesRequestsWithoutGraphAuthority
 ```
 
 ## 手动端到端验证
@@ -279,7 +280,7 @@ SnakeTendonTestScene_CreatesRequestsWithoutGraphAuthority
 16. 使用旧 `debug-selection.dgentitylayout.json` 加载，确认 PushBox 五连仍正常重建。
 17. 手工编辑 layout json 写入未注册 spec id，确认 PlaceLayout 仍创建 fixture，但不创建 ApplyRequest。
 18. 全程确认没有正式 tile、没有绕过 TickPipeline / Plan Arbitration / Commit，也没有通过 Trace 创建 Presentation cue。
-19. 切换 SnakeTendon 工具，点击 A 再点击 B，确认只出现 GraphCreateRequest，ActiveGameplay 后显示 A--B overlay。
+19. 切换 ForcedAdjacency 工具，点击 A 再点击 B，确认只出现 GraphCreateRequest，ActiveGameplay 后显示 A--B overlay。
 20. 再点击 A 与 B 这对已有 unordered pair，确认只出现 GraphDestroyRequest，Cleanup 后 overlay 消失。
-21. 全程确认 SnakeTendon 工具不需要 port GE / 4 向 port。
+21. 全程确认 ForcedAdjacency 工具不需要 port GE / 4 向 port。
 ```

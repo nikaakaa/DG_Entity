@@ -6,7 +6,7 @@ public enum BehaviorMovementContributionSourceKind : byte
     None = 0,
     Request = 1,
     RopeConstraint = 2,
-    SnakeTendonFollow = 3,
+    ForcedAdjacencyConstraint = 3,
     Test = 255
 }
 

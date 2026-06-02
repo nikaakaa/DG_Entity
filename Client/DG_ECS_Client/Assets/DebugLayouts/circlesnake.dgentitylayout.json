@@ -1,0 +1,120 @@
+{
+  "Name": "circlesnake",
+  "Entries": [
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 1,
+      "OffsetY": 2,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 2,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 1,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 2,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 1,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 0,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 1,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    },
+    {
+      "ClassId": "PushBox",
+      "OffsetX": 0,
+      "OffsetY": 2,
+      "Direction": "Right",
+      "ActiveSpecIds": [],
+      "EffectClassId": ""
+    }
+  ],
+  "RopeRelations": [],
+  "ForcedAdjacencyRelations": [
+    {
+      "AOffsetX": 1,
+      "AOffsetY": 2,
+      "BOffsetX": 2,
+      "BOffsetY": 2
+    },
+    {
+      "AOffsetX": 2,
+      "AOffsetY": 2,
+      "BOffsetX": 2,
+      "BOffsetY": 1
+    },
+    {
+      "AOffsetX": 2,
+      "AOffsetY": 1,
+      "BOffsetX": 2,
+      "BOffsetY": 0
+    },
+    {
+      "AOffsetX": 2,
+      "AOffsetY": 0,
+      "BOffsetX": 1,
+      "BOffsetY": 0
+    },
+    {
+      "AOffsetX": 1,
+      "AOffsetY": 0,
+      "BOffsetX": 0,
+      "BOffsetY": 0
+    },
+    {
+      "AOffsetX": 0,
+      "AOffsetY": 0,
+      "BOffsetX": 0,
+      "BOffsetY": 1
+    },
+    {
+      "AOffsetX": 0,
+      "AOffsetY": 1,
+      "BOffsetX": 0,
+      "BOffsetY": 2
+    },
+    {
+      "AOffsetX": 0,
+      "AOffsetY": 2,
+      "BOffsetX": 1,
+      "BOffsetY": 2
+    }
+  ]
+}

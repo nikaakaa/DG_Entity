@@ -1,4 +1,4 @@
-using Unity.Entities;
+﻿using Unity.Entities;
 
 public struct GraphEdge : IComponentData
 {
@@ -73,7 +73,7 @@ public struct RopeEdgeTag : IComponentData
 {
 }
 
-public struct SnakeTendonEdgeTag : IComponentData
+public struct ForcedAdjacencyConstraintEdgeTag : IComponentData
 {
 }
 

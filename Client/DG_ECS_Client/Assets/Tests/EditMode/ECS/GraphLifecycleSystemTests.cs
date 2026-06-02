@@ -70,20 +70,20 @@ public sealed class GraphLifecycleSystemTests
     }
 
     [Test]
-    public void CreateRequest_CreatesDirectedSnakeTendonEdge()
+    public void CreateRequest_CreatesForcedAdjacencyConstraintEdge()
     {
-        var leader = entityManager.CreateEntity();
-        var follower = entityManager.CreateEntity();
+        var endpointA = entityManager.CreateEntity();
+        var endpointB = entityManager.CreateEntity();
 
-        CreateGraphCreateRequest(leader, follower, snakeTendon: true);
+        CreateGraphCreateRequest(endpointA, endpointB, forcedAdjacency: true);
         UpdateLifecycle();
 
         var edge = GetSingleEntity<GraphEdge>();
         var graphEdge = entityManager.GetComponentData<GraphEdge>(edge);
 
-        Assert.That(graphEdge.A, Is.EqualTo(leader));
-        Assert.That(graphEdge.B, Is.EqualTo(follower));
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
+        Assert.That(graphEdge.A, Is.EqualTo(endpointA));
+        Assert.That(graphEdge.B, Is.EqualTo(endpointB));
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(edge), Is.True);
         Assert.That(Count<GraphCreateRequest>(), Is.EqualTo(0));
     }
 
@@ -191,15 +191,15 @@ public sealed class GraphLifecycleSystemTests
     }
 
     [Test]
-    public void DestroyRequest_SnakeTendonEdgeUsesDeferredDestroyLifecycle()
+    public void DestroyRequest_ForcedAdjacencyEdgeUsesDeferredDestroyLifecycle()
     {
-        var edge = CreateGraphEdge(snakeTendon: true);
+        var edge = CreateGraphEdge(forcedAdjacency: true);
 
         CreateGraphDestroyRequest(edge);
         UpdateLifecycle();
 
         Assert.That(entityManager.Exists(edge), Is.True);
-        Assert.That(entityManager.HasComponent<SnakeTendonEdgeTag>(edge), Is.True);
+        Assert.That(entityManager.HasComponent<ForcedAdjacencyConstraintEdgeTag>(edge), Is.True);
         Assert.That(Count<DestroyRequest>(), Is.EqualTo(1));
         Assert.That(Count<GraphDestroyRequest>(), Is.EqualTo(0));
 
@@ -619,14 +619,14 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
-        bool snakeTendon = false,
+        bool forcedAdjacency = false,
         bool circuit = false,
         bool contact = false,
         bool deleteBoundary = false)
     {
         var a = entityManager.CreateEntity();
         var b = entityManager.CreateEntity();
-        return CreateGraphEdge(a, b, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
+        return CreateGraphEdge(a, b, structure, hard, health, rope, forcedAdjacency, circuit, contact, deleteBoundary);
     }
 
     private Entity CreateGraphEdge(
@@ -636,7 +636,7 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
-        bool snakeTendon = false,
+        bool forcedAdjacency = false,
         bool circuit = false,
         bool contact = false,
         bool deleteBoundary = false)
@@ -647,7 +647,7 @@ public sealed class GraphLifecycleSystemTests
             A = a,
             B = b
         });
-        AddEdgeTags(edge, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
+        AddEdgeTags(edge, structure, hard, health, rope, forcedAdjacency, circuit, contact, deleteBoundary);
         return edge;
     }
 
@@ -658,7 +658,7 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
-        bool snakeTendon = false,
+        bool forcedAdjacency = false,
         bool circuit = false,
         bool contact = false,
         bool deleteBoundary = false,
@@ -670,7 +670,7 @@ public sealed class GraphLifecycleSystemTests
             A = a,
             B = b
         });
-        AddEdgeTags(request, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
+        AddEdgeTags(request, structure, hard, health, rope, forcedAdjacency, circuit, contact, deleteBoundary);
 
         if (ropeDefinition.Value != 0)
         {
@@ -693,7 +693,7 @@ public sealed class GraphLifecycleSystemTests
         bool hard = false,
         bool health = false,
         bool rope = false,
-        bool snakeTendon = false,
+        bool forcedAdjacency = false,
         bool circuit = false,
         bool contact = false,
         bool deleteBoundary = false)
@@ -703,7 +703,7 @@ public sealed class GraphLifecycleSystemTests
         {
             Edge = edge
         });
-        AddEdgeTags(request, structure, hard, health, rope, snakeTendon, circuit, contact, deleteBoundary);
+        AddEdgeTags(request, structure, hard, health, rope, forcedAdjacency, circuit, contact, deleteBoundary);
     }
 
     private void AddEdgeTags(
@@ -712,7 +712,7 @@ public sealed class GraphLifecycleSystemTests
         bool hard,
         bool health,
         bool rope,
-        bool snakeTendon,
+        bool forcedAdjacency,
         bool circuit,
         bool contact,
         bool deleteBoundary)
@@ -737,9 +737,9 @@ public sealed class GraphLifecycleSystemTests
             entityManager.AddComponentData(entity, new RopeEdgeTag());
         }
 
-        if (snakeTendon)
+        if (forcedAdjacency)
         {
-            entityManager.AddComponentData(entity, new SnakeTendonEdgeTag());
+            entityManager.AddComponentData(entity, new ForcedAdjacencyConstraintEdgeTag());
         }
 
         if (circuit)

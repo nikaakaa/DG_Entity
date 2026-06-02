@@ -45,6 +45,11 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
                 continue;
             }
 
+            if (HasCurrentBlockedByPushableOutcomeForRequest(subjectBodies, outcome.RepresentativeRequestId, tick))
+            {
+                continue;
+            }
+
             if (!TryCollectMembers(subjectBody, out var members))
             {
                 FailRequest(outcome.RepresentativeRequestEntity, tick, "MissingResolvedBody");
@@ -66,6 +71,29 @@ public partial class BehaviorMovementPlanBuildSystem : SystemBase
     {
         return EntityManager.HasComponent<BehaviorMovementPlanBuildGenerated>(subjectBody)
             && EntityManager.GetComponentData<BehaviorMovementPlanBuildGenerated>(subjectBody).Tick == tick;
+    }
+
+    private bool HasCurrentBlockedByPushableOutcomeForRequest(
+        NativeArray<Entity> subjectBodies,
+        BehaviorRequestId requestId,
+        uint tick)
+    {
+        for (int i = 0; i < subjectBodies.Length; i++)
+        {
+            var subjectBody = subjectBodies[i];
+            var outcome = EntityManager.GetComponentData<BehaviorMovementSolveOutcome>(subjectBody);
+
+            if (outcome.Tick == tick
+                && outcome.Status == BehaviorMovementSolveOutcomeStatus.BlockedByPushable
+                && AreSameRequest(outcome.RepresentativeRequestId, requestId)
+                && EntityLifecycle.CanUse(EntityManager, outcome.RepresentativeRequestEntity)
+                && !EntityManager.HasComponent<BehaviorRequestTerminal>(outcome.RepresentativeRequestEntity))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void SetPlanBuildGenerated(Entity subjectBody, uint tick)
@@ -324,6 +352,12 @@ private bool TryCreatePlan(BehaviorMovementSolveOutcome outcome, NativeList<Enti
         }
 
         return false;
+    }
+
+    private static bool AreSameRequest(BehaviorRequestId left, BehaviorRequestId right)
+    {
+        return left.RuntimeId.Value == right.RuntimeId.Value
+            && left.LocalSequence == right.LocalSequence;
     }
 }
 
